@@ -63,8 +63,9 @@ before it, says which version its numbers come from.
       runs with ONT reads, and the tables of [Other results](#other-results) and
       [Assembly](#hifi-assembly) give what they make of them.
     - **Tiberius** has seen genes of this species. *B. cinerea* is one of the species the Tiberius
-      `fungi` model was trained on ([its training list](citation.md#validation-references)). What
-      Tiberius adds here may be more than it adds on a species it has not seen.
+      `fungi` model was trained on ([its training list](citation.md#validation-references)). On
+      three species it had not been trained on, with proteins of related species as evidence, it
+      added more than here ([Accuracy on species Tiberius has not seen](#unseen-species)).
     - **A stored AUGUSTUS model** for *B. cinerea*, `botrytis_cinerea`, is in the funannotate
       database. Only one comparison run used it. Every other run trained AUGUSTUS on the genome's
       own BUSCO genes.
@@ -89,7 +90,9 @@ The page is a record of what FunFlux 2.1.0 and 2.0.0 produced in these runs, wit
 It checks that each mode gives a sensible genome and gene set, and it measures how much two
 annotations of the same genome, with the same gene-finder settings, differ. It is not a
 benchmark, because it has one genome per read type and one replicate. Nor is it a comparison with
-other tools or pipelines, or a measure of accuracy on a species the gene finders have not seen.
+other tools or pipelines, or a measure of accuracy on a species Tiberius was not trained on.
+[AUGUSTUS models and Tiberius](../methods/augustus-models-and-tiberius.md) gives such a measure
+for three other public genomes ([Accuracy on species Tiberius has not seen](#unseen-species)).
 
 B05.10 was chosen because it has a gapless genome, a gene set and public reads of the strain
 itself. The assembly, the genes, the mitochondrion and the β-tubulin change can therefore be set
@@ -411,12 +414,45 @@ AUGUSTUS model adds 71. Read these numbers with the head start described in the 
 !!! note "Tiberius and the stored AUGUSTUS model had a head start on this species"
 
     Tiberius was trained on *B. cinerea* among many other fungi, and the stored AUGUSTUS model is a
-    *B. cinerea* model. Both may therefore add more here than on a species they have not seen.
-    Every run also had the reference's own proteins as evidence, which brings all runs closer to
-    the reference and may hide part of what the gene finders add. These runs are consistent with
-    Tiberius being on by default and GeneMark-ES being optional
+    *B. cinerea* model. Both could therefore be expected to add more here than on a species they
+    have not seen. Every run also had the reference's own proteins as evidence, which brings all
+    runs closer to the reference and may hide part of what the gene finders add. These runs are
+    consistent with Tiberius being on by default and GeneMark-ES being optional
     ([Gene prediction](../analysis/gene-prediction.md#tiberius)), but they do not measure what
-    Tiberius adds on a new species.
+    Tiberius adds on a new species. The next section summarises a benchmark that does: there,
+    with proteins of related species as evidence, Tiberius added more than here.
+
+## Accuracy on species Tiberius has not seen { #unseen-species }
+
+Tiberius was trained on *B. cinerea*, so the runs above cannot show what it adds on a new
+species. A separate benchmark measured this with FunFlux 2.1.0 on three public genomes with
+curated annotations, none of them among Tiberius's training species, and tested stored AUGUSTUS
+models at the same time ([AUGUSTUS models and Tiberius](../methods/augustus-models-and-tiberius.md)).
+The protein evidence came from two related species of each genome, not from the reference:
+
+| Gene F1, outside the BUSCO training genes | *Fusarium graminearum* | *Aspergillus nidulans* | *Cryphonectria parasitica* |
+|---|---|---|---|
+| Default settings | 72.8 | 54.3 | 45.3 |
+| Tiberius off | 65.5 | 46.2 | 35.2 |
+| A stored AUGUSTUS model of another class or phylum instead of training, Tiberius on: change | −1.1 to +1.6 | −1.3 to −0.4 | −0.4 to +0.7 |
+
+- **Gene F1** balances the share of reference genes with a matching FunFlux gene and the share
+  of FunFlux genes that match a reference gene, from 0 to 100. It leaves out the conserved
+  genes AUGUSTUS is trained on, about a tenth of the genes.
+- **Tiberius** added 7 to 10 points, the most on *C. parasitica*, which has no relative of
+  its genus or family among Tiberius's training species. *C. parasitica* also had the most
+  distant protein evidence, two species of another family, which leaves more to the gene
+  finders. On B05.10, switching Tiberius off cost 366 matching genes, about 3 points of a
+  comparable F1: the reference's own proteins probably kept the genes close to the
+  reference there.
+- **No stored AUGUSTUS model**, and not the optimised training either, gave better gene models
+  on all three genomes, so leaving column 4 empty remains the advice. The table leaves out the
+  models of each genome's own species or genus, which the benchmark reported but did not count.
+- **The scores are lower than the matching shares on B05.10**, probably because the evidence came
+  from related species instead of the reference itself, Tiberius had not been trained on these
+  species, and two of the references lack conserved genes. The benchmark did not separate these
+  causes. Leaving out the conserved genes accounts for only about 2 points
+  ([What the default gets right](../methods/augustus-models-and-tiberius.md#baseline)).
 
 ## Other results { #other-results }
 

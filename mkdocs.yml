@@ -73,10 +73,15 @@ markdown_extensions:
   - attr_list                  # attributes on page elements, such as { .class }
   - def_list                   # definition lists
   - footnotes
+  - md_in_html                 # Markdown inside HTML blocks, used by the card grids
   - tables
   - toc:
       permalink: true          # a link anchor next to every heading
   - pymdownx.details           # boxes that open and close (??? note)
+  - pymdownx.emoji:            # icons such as :material-dna: in the card grids
+      # Both settings name code inside mkdocs-material itself, so no other package is needed.
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
   - pymdownx.highlight:
       anchor_linenums: true    # line numbers in code blocks can be linked to
   - pymdownx.inlinehilite      # syntax colouring inside `inline code`
@@ -141,6 +146,7 @@ nav:
       - Adapter trimming and the adapter screen: methods/adapter-trimming.md
       - Filtlong guidance in hybrid mode: methods/filtlong-guidance.md
       - The Medaka model: methods/medaka-model.md
+      - AUGUSTUS models and Tiberius: methods/augustus-models-and-tiberius.md
       - Run-to-run differences: methods/run-to-run-differences.md
   - Reference:
       - Configuration: reference/configuration.md

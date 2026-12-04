@@ -198,10 +198,10 @@ cannot be submitted to GenBank as they are.
 
 ## The AUGUSTUS model { #augustus-model }
 
-Column 4 of the annotation table decides which parameters AUGUSTUS runs with. The choice matters
-because AUGUSTUS models with strong evidence (more than 90 % of their exons supported) carry
-weight 2 in EVidenceModeler. That is the highest weight of any gene finder here, and every other
-model counts 1.
+Column 4 of the annotation table decides which parameters AUGUSTUS runs with. The choice could
+matter, because AUGUSTUS models with strong evidence (more than 90 % of their exons supported)
+carry weight 2 in EVidenceModeler. That is the highest weight of any gene finder here, and every
+other model counts 1.
 
 | Column 4 | What AUGUSTUS does | The log says |
 |---|---|---|
@@ -209,10 +209,28 @@ model counts 1.
 | a stored AUGUSTUS model, such as `fusarium_graminearum` | uses that species' parameters from `<funannotate_db>/trained_species/` as they are; it is not trained on this genome | `augustus pretrained` |
 | empty, with `prediction.augustus_optimize: true` | the same, then `optimize_augustus.pl` tunes the model's meta-parameters by 8-fold cross-validation, and AUGUSTUS is trained again (details below) | `augustus busco` |
 
-The default, an empty column 4, trains AUGUSTUS on the genome itself and needs no choice. Name a
-stored AUGUSTUS model instead when you know one that suits the genome, typically one of the same
-species or genus, or when the genome yields too few BUSCO models for training (below). The choice
-changes a large share of the final gene models, so FunFlux records it for every sample.
+The default, an empty column 4, trains AUGUSTUS on the genome itself and needs no choice. A
+benchmark on three public genomes measured how much the choice changes the final gene models,
+by their gene F1: the balance of the share of reference genes that FunFlux finds and the share
+of FunFlux genes that match a reference gene, from 0 to 100
+([AUGUSTUS models and Tiberius](../methods/augustus-models-and-tiberius.md)). No stored AUGUSTUS
+model, at any distance from the genome, gave better final gene models on all three genomes,
+and the optimisation described below changed gene F1 by 0.2 point at most. With Tiberius on,
+about 90 % of the final gene models are Tiberius's, so a stored model changed only 6 to 13 % of
+them, and gene F1 by less than 2 points. What the benchmark suggests:
+
+The advice comes from three finished ascomycete genomes, annotated with Tiberius on unless a row
+says otherwise.
+
+| Situation | Column 4 | Why |
+|---|---|---|
+| No stored model of your species exists, as for most new genomes | leave it empty | no stored model, at any distance, gave better final gene models on all three genomes |
+| A stored model of your genus exists | leave it empty | the two same-genus models, tested on *A. nidulans* only, changed gene F1 by +0.1 and −0.1 |
+| A stored model of your own species exists | either; the benchmark cannot settle it | own-species models gained 1.9 points on one genome and 0.1 on the other, and both may have been trained on the very genes scored |
+| Training stops with fewer than 200 BUSCO models (below) | a stored model of the same phylum | no stored model lost more than 1.3 points; the Basidiomycota models never raised gene F1 on these ascomycetes, and lost up to 5.7 points with Tiberius off. A genome that stops was not tested |
+| Tiberius is switched off | leave it empty | stored models moved gene F1 by −5.7 to +2.7 points, and no distance helped on every genome; the own-species models gained 1.5 and 2.2 points, with the caveat above |
+| Your fungus is not an ascomycete | leave it empty; untested | all three genomes are Ascomycota |
+| `augustus_optimize` | leave it `false` | it changed gene F1 by 0.2 point at most, for about a quarter of an hour more per sample |
 
 !!! warning "Training AUGUSTUS on fewer than 200 BUSCO models stops the prediction late"
 
@@ -328,8 +346,10 @@ For a fungal genome of about 40 Mb, Tiberius needs:
 | CPU | all of `resources.threads`; roughly half an hour on 24 to 32 threads |
 | graphics card | not used: Tiberius runs on the CPU |
 
-The weight of Tiberius in EVidenceModeler is fixed at 1, the weight of the other gene finders, and
-other values have not been tested.
+The weight of Tiberius in EVidenceModeler is fixed at 1, the weight of the other gene finders.
+Weights 2 and 3 were tested on three genomes Tiberius had not been trained on. They raised gene F1
+on all three, but on one by less than 1 point, the bar set before the test, so the weight stays
+1 ([Tiberius's weight in EVidenceModeler](../methods/augustus-models-and-tiberius.md#tiberius-weight)).
 
 The logs are `logs/tiberius_model.log`, `logs/tiberius_prediction_{sample}.log` and
 `logs/tiberius_gff3_{sample}.log`. The last one stays empty when the step works.

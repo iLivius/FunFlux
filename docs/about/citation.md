@@ -223,14 +223,19 @@ the v2 rewrite would not have been realistic without it.
 80. Zhang, Z., et al. (2000). A greedy algorithm for aligning DNA sequences. *Journal of Computational Biology*, 7(1–2), 203–214. <https://doi.org/10.1089/10665270050081478>
 81. Zheng, J., et al. (2023). dbCAN3: automated carbohydrate-active enzyme and substrate annotation. *Nucleic Acids Research*, 51(W1), W115–W121. <https://doi.org/10.1093/nar/gkad328>
 
-## References of the validation page { #validation-references }
+## References of the validation and benchmark pages { #validation-references }
 
-[Validation on public genomes](validation.md) cites these works besides the tools above. On that
-page, Liftoff, gffread and gffcompare compared FunFlux's genes with the reference. These three
-tools are not part of FunFlux.
+[Validation on public genomes](validation.md) and
+[AUGUSTUS models and Tiberius](../methods/augustus-models-and-tiberius.md) cite these works
+besides the tools above. On the first page, Liftoff, gffread and gffcompare compared FunFlux's
+genes with the reference; on the second, gffcompare did. These three tools are not part of
+FunFlux.
 
+- Crouch, J. A., et al. (2020). Genome sequence of the chestnut blight fungus *Cryphonectria parasitica* EP155: a fundamental resource for an archetypical invasive plant pathogen. *Phytopathology*, 110(6), 1180–1188. <https://doi.org/10.1094/PHYTO-12-19-0478-A> (the reference genome assembly Crypa2 and its annotation, RefSeq GCF_011745365.1)
+- King, R., et al. (2015). The completed genome sequence of the pathogenic ascomycete fungus *Fusarium graminearum*. *BMC Genomics*, 16, 544. <https://doi.org/10.1186/s12864-015-1756-1> (the reference genome assembly GZPH1RResV1 and its annotation of 2017, GenBank GCA_900044135.1)
 - Liu, M., et al. (2026). A chromosome-scale nuclear genome and complete mitogenome of the bio-control fungus *Cordyceps cateniannulata*. *Scientific Data*, 13, 871. <https://doi.org/10.1038/s41597-026-07231-1> (the reference genome assembly ASM5650595v1, GenBank GCA_056505955.1)
 - Pertea, G., & Pertea, M. (2020). GFF Utilities: GffRead and GffCompare. *F1000Research*, 9, ISCB Comm J-304. <https://doi.org/10.12688/f1000research.23297.2> (gffread 0.12.9, gffcompare 0.12.10)
 - Shumate, A., & Salzberg, S. L. (2021). Liftoff: accurate mapping of gene annotations. *Bioinformatics*, 37(12), 1639–1643. <https://doi.org/10.1093/bioinformatics/btaa1016> (Liftoff 1.6.3)
-- Tiberius `fungi` model: its parameter file `model_cfg/fungi.yaml` (it dates the model 2026-02-06; the model file FunFlux downloads is of 8 February 2026; weights trained by K. Hoff), which lists the species used for training, validation and testing; *Botrytis cinerea* is among the training species, no *Cordyceps* species is, and *Akanthomyces muscarius* and *Beauveria bassiana* are its only training species of the family Cordycipitaceae. <https://github.com/Gaius-Augustus/Tiberius/blob/0db79a92ab78037a636439d7b880ac942e931084/model_cfg/fungi.yaml>
+- Tiberius `fungi` model: its parameter file `model_cfg/fungi.yaml` (it dates the model 2026-02-06; the model file FunFlux downloads is of 8 February 2026; weights trained by K. Hoff), which lists the species used for training, validation and testing; *Botrytis cinerea* is among the training species, no *Cordyceps* species is, and *Akanthomyces muscarius* and *Beauveria bassiana* are its only training species of the family Cordycipitaceae. *Fusarium graminearum*, *Aspergillus nidulans* and *Cryphonectria parasitica* are neither training nor validation species; *C. parasitica* is one of its six test species, and the file also reports the model's accuracy on 35 Basidiomycota and 44 Sordariomycetes held out from training. <https://github.com/Gaius-Augustus/Tiberius/blob/0db79a92ab78037a636439d7b880ac942e931084/model_cfg/fungi.yaml>
 - Van Kan, J. A., et al. (2017). A gapless genome sequence of the fungus *Botrytis cinerea*. *Molecular Plant Pathology*, 18(1), 75–89. <https://doi.org/10.1111/mpp.12384> (the reference genome assembly ASM14353v4, RefSeq GCF_000143535.2)
+- Wortman, J. R., et al. (2009). The 2008 update of the *Aspergillus nidulans* genome annotation: a community effort. *Fungal Genetics and Biology*, 46(Suppl 1), S2–S13. <https://doi.org/10.1016/j.fgb.2008.12.003> (the reference annotation, RefSeq GCF_000011425.1, assembly ASM1142v1)
