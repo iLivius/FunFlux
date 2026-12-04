@@ -185,7 +185,7 @@ what the run costs:
     hour for a genome of about 40 Mb on 24 threads.
 
 `parameters.contigs.screen: true` runs the screen of the read-based modes on the supplied FASTA.
-`filter_contigs` then writes `contigs_filt.fasta` instead of `contigs_final.fasta`, and eight jobs
+`filter_contigs` then writes `contigs_filt.fasta` instead of `contigs_final.fasta`, and nine jobs
 per sample are added:
 
 | Rule | Does |
@@ -196,7 +196,8 @@ per sample are added:
 | `screen_mitochondria` | a contig is confirmed mitochondrial when a BLAST hit to a mitochondrial genome in core_nt covers at least `parameters.mitochondria.min_direct_blast_qcov` percent of it (35); BLAST is the only evidence in this mode. A contig whose best mitochondrial hit is an animal's or a plant's, such as a contig of human mitochondrial DNA, is classed `foreign_mitochondrial` instead: it is not confirmed and not split off |
 | `select_contigs` | applies `parameters.decontamination` (default `off`: every contig kept) and writes a decision for every contig; with the default `parameters.mitochondria.mode: separate_confirmed`, confirmed mitochondrial contigs are always kept, while a `foreign_mitochondrial` contig is kept or removed like any other contig |
 | `finalize_assembly` | copies `contaminants/contigs_decontam.fasta` to `contigs_all.fasta` |
-| `separate_mitochondria` | splits `contigs_all.fasta` into `contigs_final.fasta` (nuclear) and `contigs_mitochondrial.fasta` |
+| `separate_mitochondria` | splits `contigs_all.fasta` into `contigs_final.fasta` (nuclear) and `mitochondria/contigs_mitochondrial_uncut.fasta` |
+| `cut_mitochondria_to_one_copy` | compares each mitochondrial contig with itself and cuts it down to one copy of its genome where the evidence is clear, as in the long-read modes; writes `contigs_mitochondrial.fasta` and `mitochondria/mitochondrial_copies.tsv` ([One copy per contig](../analysis/mitochondria.md#one-copy)) |
 
 In this mode BLAST therefore decides both the genus of each contig and whether it is
 mitochondrial.
@@ -257,10 +258,10 @@ that is not written:
 |---|---|---|
 | `contigs_filt.fasta` | | the filtered input; the draft the screen examines |
 | `contaminants/` | | `blastout`, `bestscore.blob.blobDB.table.txt`, `contig_taxonomy_decisions.tsv`, `{sample}_composition.txt`, `contigs.list`, `contigs_decontam.fasta` |
-| `mitochondria/` | | `mitochondrial_screen.tsv`, `confirmed_mitochondrial.ids` |
+| `mitochondria/` | | `mitochondrial_screen.tsv`, `confirmed_mitochondrial.ids`, `contigs_mitochondrial_uncut.fasta`, `mitochondrial_copies.tsv`, `mitochondrial_self_hits.tsv`, `mitochondrial_nuclear_hits.tsv` |
 | `contigs_all.fasta` | | the screened genome, mitochondrion included |
 | `contigs_final.fasta` | the filtered input | the nuclear genome |
-| `contigs_mitochondrial.fasta` | | confirmed mitochondrial contigs; empty file when none |
+| `contigs_mitochondrial.fasta` | | confirmed mitochondrial contigs, each cut to one copy where the evidence is clear; empty file when none |
 | `eval/quast/`, `eval/busco/` | yes | yes |
 | `eval/telomere_candidates.tsv`, `eval/telomere_unit.txt`, `eval/telomere_ends.tsv` | yes | yes |
 | `eval/adapter_blast.tsv`, `eval/adapter_screen.tsv`, `eval/adapter_screen_mqc.tsv` | yes: the adapter screen of your assembly | yes |

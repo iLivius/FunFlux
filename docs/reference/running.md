@@ -66,10 +66,15 @@ Snakemake plans any job, so a dry run takes seconds:
 | a missing eggNOG or InterProScan path (these are only tested for existence) | prints a `[FunFlux] NOTE:`; the run fails later, in that rule |
 | a missing `directories.blast_db`, with the screen on | prints the same NOTE, then stops with `MissingInputException in rule blob_json` (`blob_guide_json` in `hybrid` mode): the screen needs `nodes.dmp` and `names.dmp` from that folder |
 
-The word after `[FunFlux]` tells the kind of line: `ERROR` means that the run stops, `WARNING`
-that a step failed or was skipped while the run goes on (these lines go to the step's log),
-`NOTE` that something is worth knowing, and a line with none of these words is a routine summary
-([Where to look](../troubleshooting.md#where-to-look)).
+The word after `[FunFlux]` tells the kind of line
+([Where to look](../troubleshooting.md#where-to-look) gives examples):
+
+| Word | Meaning |
+|---|---|
+| `ERROR` | the run stops |
+| `WARNING` | the run goes on, but a step failed or was skipped, or something needs a look. Most warnings go only to the step's log. A few steps print theirs on the console too: `genemark_check`, when the GeneMark-ES licence key nears its end; `cut_mitochondria_to_one_copy` and `choose_mitochondrion`, when the mitochondrion needs checking; and the steps of the second assembly of the mitochondrion, when Flye, Medaka or Polypolish failed on it |
+| `NOTE` | something worth knowing |
+| none of these | a routine summary |
 
 !!! warning "A missing eggNOG or InterProScan path does not stop the dry run"
 
@@ -121,10 +126,10 @@ resistance-mutation screen) off, the first run of one sample plans:
 
 | Mode | Per sample | Once per run | First run, one sample |
 |---|---|---|---|
-| `illumina` | 35 | 12 | 47 |
-| `longread` | 35, plus `find_ont_adapter`, `trim_ont_adapters` and `check_ont_trimming` for an ONT sample (unless `ont_adapter` is `off`), and `check_medaka_model` and `long_read_consensus` for an ONT sample with Medaka | 10 | 45 (PacBio HiFi) or 50 (ONT with Medaka) |
-| `hybrid` | 50, plus the same five for an ONT sample | 12 | 62 (PacBio HiFi) or 67 (ONT with Medaka) |
-| `contigs` | 21; the screen adds 8 | 10 | 31; 39 with the screen |
+| `illumina` | 36 | 12 | 48 |
+| `longread` | 40, plus `find_ont_adapter`, `trim_ont_adapters` and `check_ont_trimming` for an ONT sample (unless `ont_adapter` is `off`), and `check_medaka_model`, `long_read_consensus` and `polish_mitochondrion_medaka` for an ONT sample with Medaka | 10 | 50 (PacBio HiFi) or 56 (ONT with Medaka) |
+| `hybrid` | 56, plus the same six for an ONT sample | 12 | 68 (PacBio HiFi) or 74 (ONT with Medaka) |
+| `contigs` | 21; the screen adds 9 | 10 | 31; 40 with the screen |
 
 `illumina` and `hybrid` add `download_phix` and `build_phix` to the jobs that run once per run.
 The other once-per-run jobs are `normalize_funannotate_db`, `antismash_db` or
@@ -151,12 +156,12 @@ The optional steps change these counts in every mode:
 | AMR screen on | 1 more (`amr_chroquetas`) | `chroquetas_db` added |
 | `parameters.its.unite_identified_only: false` | | `unite_identified` left out |
 | `parameters.busco.lineage` names a lineage | | `busco_data` added |
-| `parameters.contigs.screen: true` (`contigs` mode only) | 8 more | |
+| `parameters.contigs.screen: true` (`contigs` mode only) | 9 more | |
 | `parameters.<mode>.ont_adapter: off` (ONT samples in `longread` and `hybrid`) | 3 fewer | |
 
 For example, the first run of one `contigs` sample without the screen plans 31 jobs, and 33 with
-the AMR screen on. A batch of one ONT sample, with Medaka, and one PacBio sample plans 85 jobs in
-`longread` mode and 117 in `hybrid` mode, and 88 and 120 with the AMR screen on. On a finished output folder, a dry run prints
+the AMR screen on. A batch of one ONT sample, with Medaka, and one PacBio sample plans 96 jobs in
+`longread` mode and 130 in `hybrid` mode, and 99 and 133 with the AMR screen on. On a finished output folder, a dry run prints
 `Nothing to be done (all requested files are present and up to date).`
 
 ## CPU cores and threads
@@ -233,7 +238,7 @@ licensed tools are installed by hand, as described on
 [Licensed and external tools](../getting-started/external-tools.md).
 
 Building needs network access, once per environment. A `contigs` run builds 15 environments by
-default and a `hybrid` run up to 27. The full list is on
+default and a `hybrid` run up to 29. The full list is on
 [Installation](../getting-started/installation.md#sdm-conda).
 
 The environments are stored in `.snakemake/conda/` of the launch folder. `--conda-prefix` stores
@@ -475,10 +480,10 @@ rebuilt. The final results are the files every run makes sure exist:
 | Mode | Final results |
 |---|---|
 | every mode | `eval/quast/`, `eval/busco/`, `eval/contig_summary.tsv`, `eval/adapter_screen.tsv`, the seven ITS files, `contigs_clean.fasta`, `contigs_sort.fasta`, `contigs_mask.fasta`, `funannotate/`, `iprscan/interproscan_out.xml`, `eggnog/`, `antismash/`, `signalp6/prediction_results.txt` (SignalP 6 on) and `.cleanup_complete.txt` of every sample, `05.amr/{sample}/amr_summary.tsv` (AMR screen on), plus `00.resources/funannotate_db_paths.normalized.json` and `06.report/multiqc_report.html` |
-| `contigs` | also `contigs_final.fasta`; with the screen also `contigs_mitochondrial.fasta` and `mitochondria/mitochondrial_screen.tsv` |
-| `illumina` | also the three genome files, always (`contigs_final.fasta`, `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_screen.tsv`); `01.reads/{sample}/illumina/{sample}_fastp.json` and `eval/qualimap/` |
-| `longread` | also the three genome files; `01.reads/{sample}/long/{sample}_filtered.fastq`, `raw_qc/`, `filtered_qc/`, for ONT samples `adapters/{sample}_adapter_check.tsv` (unless `ont_adapter: off`), `assembly_provenance.tsv`, `eval/qualimap/` and, for ONT samples with Medaka, `medaka/consensus.fasta` |
-| `hybrid` | also the three genome files; all of the `longread` files plus the fastp JSON, the two selected read files, `polypolish/polished.fasta` and `guide/eval/qualimap/` |
+| `contigs` | also `contigs_final.fasta`; with the screen also `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_screen.tsv` and `mitochondria/mitochondrial_copies.tsv` |
+| `illumina` | also the four genome files and tables, always (`contigs_final.fasta`, `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_screen.tsv`, `mitochondria/mitochondrial_copies.tsv`); `01.reads/{sample}/illumina/{sample}_fastp.json` and `eval/qualimap/` |
+| `longread` | also the four genome files and tables; `01.reads/{sample}/long/{sample}_filtered.fastq`, `raw_qc/`, `filtered_qc/`, for ONT samples `adapters/{sample}_adapter_check.tsv` (unless `ont_adapter: off`), `assembly_provenance.tsv`, `eval/qualimap/` and, for ONT samples with Medaka, `medaka/consensus.fasta` |
+| `hybrid` | also the four genome files and tables; all of the `longread` files plus the fastp JSON, the two selected read files, `polypolish/polished.fasta` and `guide/eval/qualimap/` |
 
 `--list-changes params` (or `code`, `input`) lists the output files whose parameters, code or
 inputs changed since they were made.
@@ -649,7 +654,9 @@ Each Slurm job writes a log of its own, `<Slurm job id>.log`, under
 log is one folder further down, in a folder named after the sample. When a job fails, the
 `Error in rule` block names that file. The plugin deletes the logs of jobs that succeeded, and any
 log older than 10 days. The messages of the tool itself are in `logs/` of the output folder, as on
-a single computer.
+a single computer. So are the lines that a step prints on the console of a single computer, such
+as the flags of the mitochondrial cut. In this run they go to the job's Slurm log, so once a job
+has succeeded, only `logs/` still has them.
 
 #### How the settings reach Slurm { #cluster-resources }
 

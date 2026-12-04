@@ -922,10 +922,15 @@ ASSEMBLY_DIR = DIR_ASSEMBLY + "/{sample}"
 #                   extraction and funannotate read this file and nothing else about
 #                   the assembly. A fungal mitochondrion uses a different genetic
 #                   code (code 4) and must not go through the nuclear gene predictor.
-#   MITO_CONTIGS  : the confirmed mitochondrial contig(s); an empty file when none
-#                   was confirmed. A delivered result, read by the contig summary (for
-#                   the contig names; section 9h) and, when it is on, by the AMR screen
-#                   (rule amr_chroquetas, for cytochrome b; section 9i).
+#   MITO_CONTIGS  : the confirmed mitochondrial contig(s), each cut down to one copy of
+#                   the genome where the evidence is clear (rule
+#                   cut_mitochondria_to_one_copy); in the long-read modes, the new
+#                   assembly of the mitochondrial reads instead, when it passes every
+#                   check (rule choose_mitochondrion; the mitochondrion paths below say
+#                   more about both). An empty file when none was confirmed.
+#                   A delivered result, read by the contig summary (for the contig names;
+#                   section 9h) and, when it is on, by the AMR screen (rule
+#                   amr_chroquetas, for cytochrome b; section 9i).
 # Without the screen (contigs mode, screen: false) only FINAL_CONTIGS exists, and
 # the contig filter (rule filter_contigs) writes it directly.
 CONTIGS_ALL   = ASSEMBLY_DIR + "/contigs_all.fasta"
@@ -1015,6 +1020,71 @@ BLOB_TABLE        = BLOB_TABLE_PREFIX + ".blob.blobDB.table.txt"
 MITO_DIR           = ASSEMBLY_DIR + "/mitochondria"
 MITO_SCREEN_TSV    = MITO_DIR + "/mitochondrial_screen.tsv"
 CONFIRMED_MITO_IDS = MITO_DIR + "/confirmed_mitochondrial.ids"
+
+# The split and the cut to one copy. Rule separate_mitochondria writes the confirmed
+# mitochondrial contigs exactly as the assembly made them (MITO_CONTIGS_UNCUT, kept so
+# that the cut can always be checked against the original). Rule
+# cut_mitochondria_to_one_copy then compares each of them with itself (MITO_SELF_HITS,
+# the BLAST matches) and with the nuclear genome (MITO_NUCLEAR_HITS), writes MITO_CONTIGS
+# (above: one copy of the genome per contig, or the contig as it came, flagged) and a
+# table that says, one row per contig, what was found, what was done and what needs a
+# person's eye (MITO_COPIES_TSV, a delivered file).
+MITO_CONTIGS_UNCUT = MITO_DIR + "/contigs_mitochondrial_uncut.fasta"
+MITO_SELF_HITS     = MITO_DIR + "/mitochondrial_self_hits.tsv"
+MITO_NUCLEAR_HITS  = MITO_DIR + "/mitochondrial_nuclear_hits.tsv"
+MITO_COPIES_TSV    = MITO_DIR + "/mitochondrial_copies.tsv"
+
+# The mitochondrion assembled again from its own reads (longread and hybrid only; the
+# rules are in 15_mitochondria.smk). The cut above works on the contig the assembler of
+# the whole genome made. In the long-read modes the reads of the mitochondrion are also
+# assembled on their own, and rule choose_mitochondrion keeps the better of the two:
+#   MITO_CONTIGS_CUT     the cut's one-copy FASTA. In the long-read modes the cut writes
+#                        here, and rule choose_mitochondrion writes MITO_CONTIGS: the new
+#                        assembly when it passes every check, otherwise this file as it
+#                        is. In illumina and contigs mode there are no long reads to
+#                        assemble from, so the cut writes MITO_CONTIGS itself.
+#                        MITO_CUT_FASTA names the file the cut writes in this run.
+#   MITO_READS_ALL       every read whose main alignment lies on a confirmed
+#                        mitochondrial contig (rule collect_mitochondrial_reads;
+#                        temporary)
+#   MITO_READS           the best of those reads, about MITO_REASSEMBLY_DEPTH times the
+#                        length of the genome (rule subsample_mitochondrial_reads); kept
+#                        (16 MB for an 82 kb genome), so the new assembly can be repeated
+#   MITO_FLYE_DIR        Flye's folder (rule assemble_mitochondrion), with its assembly
+#                        (MITO_FLYE_FASTA) and its table of contigs (MITO_FLYE_INFO:
+#                        length, depth, and whether Flye closed the contig into a circle)
+#   MITO_MEDAKA_DIR      Medaka's folder, for ONT samples that use Medaka (rule
+#                        polish_mitochondrion_medaka); the polished assembly is
+#                        MITO_MEDAKA_FASTA
+#   MITO_POLYPOLISH_DIR  hybrid only: Polypolish's folder (rule
+#                        polish_mitochondrion_polypolish); the polished assembly is
+#                        MITO_POLYPOLISH_FASTA
+#   MITO_REASSEMBLY_*    the checks of rule choose_mitochondrion: the new assembly
+#                        against itself (SELF_HITS) and against the cut's file
+#                        (CUT_HITS), and the cut's file against itself
+#                        (CUT_SELF_HITS: which of its contigs are versions of a
+#                        longer one, not pieces of the genome)
+#   MITO_CHOICE_TSV      what rule choose_mitochondrion found and kept, and why (a
+#                        delivered file in the long-read modes)
+MITO_CONTIGS_CUT = MITO_DIR + "/contigs_mitochondrial_cut.fasta"
+if HAS_LONG_READS:
+    MITO_CUT_FASTA = MITO_CONTIGS_CUT
+else:
+    MITO_CUT_FASTA = MITO_CONTIGS
+MITO_REASSEMBLY_DIR       = MITO_DIR + "/reassembly"
+MITO_READS_ALL            = MITO_REASSEMBLY_DIR + "/reads_on_mitochondrion.fastq"
+MITO_READS                = MITO_REASSEMBLY_DIR + "/reads_for_assembly.fastq"
+MITO_FLYE_DIR             = MITO_REASSEMBLY_DIR + "/flye"
+MITO_FLYE_FASTA           = MITO_FLYE_DIR + "/assembly.fasta"
+MITO_FLYE_INFO            = MITO_FLYE_DIR + "/assembly_info.txt"
+MITO_MEDAKA_DIR           = MITO_REASSEMBLY_DIR + "/medaka"
+MITO_MEDAKA_FASTA         = MITO_MEDAKA_DIR + "/consensus.fasta"
+MITO_POLYPOLISH_DIR       = MITO_REASSEMBLY_DIR + "/polypolish"
+MITO_POLYPOLISH_FASTA     = MITO_POLYPOLISH_DIR + "/polished.fasta"
+MITO_REASSEMBLY_SELF_HITS = MITO_REASSEMBLY_DIR + "/self_hits.tsv"
+MITO_REASSEMBLY_CUT_HITS  = MITO_REASSEMBLY_DIR + "/hits_against_cut.tsv"
+MITO_REASSEMBLY_CUT_SELF_HITS = MITO_REASSEMBLY_DIR + "/hits_between_cut_contigs.tsv"
+MITO_CHOICE_TSV           = MITO_DIR + "/mitochondrial_choice.tsv"
 
 # Polishing, in the order it happens (longread and hybrid only). Medaka corrects ONT
 # assemblies with the long reads (rule long_read_consensus, which writes its files
@@ -1212,6 +1282,8 @@ MULTIQC_REPORT = DIR_REPORT + "/multiqc_report.html"   # the run's MultiQC page 
 #   SELECT_TAXONOMY_SCRIPT  : rule select_contigs
 #   MEDAKA_CHECK_SCRIPT     : rule check_medaka_model (12_medaka_check.smk)
 #   MITOCHONDRIA_SCRIPT     : rules screen_mitochondria and separate_mitochondria
+#   MITO_COPIES_SCRIPT      : rule cut_mitochondria_to_one_copy
+#   MITO_CHOICE_SCRIPT      : rule choose_mitochondrion (longread and hybrid)
 #   TELOMERE_UNITS_SCRIPT   : rule telomere_units (25_contig_summary.smk)
 #   CONTIG_SUMMARY_SCRIPT   : rule contig_summary (25_contig_summary.smk)
 #   ADAPTER_SCREEN_SCRIPT   : rule screen_adapters (25_contig_summary.smk)
@@ -1232,6 +1304,8 @@ ONT_ADAPTER_SCRIPT      = os.path.join(SCRIPTS_DIR, "05_ont_adapters", "find_ont
 SELECT_TAXONOMY_SCRIPT  = os.path.join(SCRIPTS_DIR, "10_decontam", "select_contigs_by_taxonomy.py")
 MEDAKA_CHECK_SCRIPT     = os.path.join(SCRIPTS_DIR, "12_medaka_check", "medaka_model_check.py")
 MITOCHONDRIA_SCRIPT     = os.path.join(SCRIPTS_DIR, "15_mitochondria", "mitochondria.py")
+MITO_COPIES_SCRIPT      = os.path.join(SCRIPTS_DIR, "15_mitochondria", "mito_copies.py")
+MITO_CHOICE_SCRIPT      = os.path.join(SCRIPTS_DIR, "15_mitochondria", "mito_choice.py")
 TELOMERE_UNITS_SCRIPT   = os.path.join(SCRIPTS_DIR, "25_contig_summary", "telomere_units.py")
 CONTIG_SUMMARY_SCRIPT   = os.path.join(SCRIPTS_DIR, "25_contig_summary", "contig_summary.py")
 ADAPTER_SCREEN_SCRIPT   = os.path.join(SCRIPTS_DIR, "25_contig_summary", "adapter_screen.py")
@@ -1798,6 +1872,31 @@ if SCREEN:
         f"Mitochondrion screen: {MITO_MODE} (direct BLAST coverage >= {MITO_MIN_QCOV:g}%, "
         f"assembler coverage ratio >= {MITO_MIN_RATIO:g}, near-complete hit >= {MITO_VERY_STRONG_QCOV:g}%)."
     )
+
+# What the cut to one copy may do (rule cut_mitochondria_to_one_copy, 15_mitochondria.smk;
+# it goes to the script's --cuts). Long-read assemblers can go round the mitochondrial
+# circle more than once, so in the long-read modes, and in contigs mode (contigs from any
+# assembler), every cut the evidence supports is made: "all". SPAdes, the assembler of
+# illumina mode, does not go round a circle twice. It builds contigs from overlapping
+# words of k bases, and at the two ends of a closed circle it leaves an overlap of k bases
+# (k is the largest word length in SPADES_KMERS, section 9g, 127 by default; the public
+# B05.10 contig overlaps by exactly 127 bp). In illumina mode only such an overlap is
+# removed, and only when the two ends are identical; any other finding there is flagged
+# and the contig left as it came: "exact_end_overlaps".
+if MODE == "illumina":
+    MITO_CUTS = "exact_end_overlaps"
+else:
+    MITO_CUTS = "all"
+
+# How many reads go into the new assembly of the mitochondrion (rule
+# subsample_mitochondrial_reads, longread and hybrid only): about 100 times the length of
+# the genome, the best reads by length and quality. The mitochondrion is present in many
+# copies per cell, so its reads often add up to thousands of times its length. All of them
+# would slow Flye down, and reads several hundred times deeper than the genome can even
+# make it assemble nothing (the ERROR message of rule long_read_assembly says the same for
+# the whole genome). 100 times is plenty to assemble a small circle, and keeping the
+# longest reads helps Flye across the repeats of the genome.
+MITO_REASSEMBLY_DEPTH = 100
 
 # ── 8c. BLAST hit depth (docs/methods/blast-hit-depth.md) ──
 # One BLAST run per draft assembly, with every draft contig as a query (in hybrid mode
@@ -2384,7 +2483,7 @@ print(
 # Three of the rule's inputs exist in every mode and are always given to the script: the ITS
 # windows table, the BUSCO folder and the annotated genome with its GFF3. Five more depend
 # on the mode, and they are worked out here, once, so that the rule file does not have to:
-#   the three files of the screen   MITO_CONTIGS (the mitochondrial contigs the split wrote),
+#   the three files of the screen   MITO_CONTIGS (the mitochondrial contigs, from the cut),
 #                                   CONTIG_DECISIONS (every contig kept or removed, with its
 #                                   genus) and MITO_SCREEN_TSV (the mitochondrion screen's
 #                                   report): every run with the screen (SCREEN).
@@ -3687,23 +3786,29 @@ def _frontend_targets():
     targets = []
     if MODE == "contigs":
         # With the screen off, filter_contigs writes the final genome directly. With it
-        # on, the genome is split into nuclear and mitochondrial files, and the screen's
-        # table is delivered next to them.
+        # on, the genome is split into nuclear and mitochondrial files, and two tables are
+        # delivered next to them: the screen's (which contigs are mitochondrial) and the
+        # cut's (what was found in each mitochondrial contig and what was done with it).
         targets += expand(FINAL_CONTIGS, sample=SAMPLES)
         if CONTIGS_SCREEN:
             targets += expand(MITO_CONTIGS, sample=SAMPLES)
             targets += expand(MITO_SCREEN_TSV, sample=SAMPLES)
+            targets += expand(MITO_COPIES_TSV, sample=SAMPLES)
     elif MODE == "illumina":
-        # The screen always runs, so the three genome files always exist. The fastp
+        # The screen always runs, so the three genome files always exist, with the
+        # screen's table and the cut's table next to them. The fastp
         # report (rule trim_adapters) and Qualimap on the trimmed reads mapped to the
         # draft (rule map_evaluation) are the QC results of this mode.
         targets += expand(FINAL_CONTIGS, sample=SAMPLES)
         targets += expand(MITO_CONTIGS, sample=SAMPLES)
         targets += expand(MITO_SCREEN_TSV, sample=SAMPLES)
+        targets += expand(MITO_COPIES_TSV, sample=SAMPLES)
         targets += expand(FASTP_JSON, sample=SAMPLES)
         targets += expand(QUALIMAP_DIR, sample=SAMPLES)
     elif MODE == "longread":
-        # The three genome files; the filtered long reads, which are kept (rule
+        # The three genome files and the three mitochondrion tables (the screen's, the
+        # cut's and the choice between the cut and the new assembly of the mitochondrial
+        # reads), with the cut's one-copy file; the filtered long reads, which are kept (rule
         # filter_long_reads); NanoPlot on the raw and on the filtered reads; the
         # assembler's provenance table (rule long_read_assembly); Qualimap on the
         # filtered reads mapped to the draft; and the Medaka consensus of the ONT samples
@@ -3712,6 +3817,9 @@ def _frontend_targets():
         targets += expand(FINAL_CONTIGS, sample=SAMPLES)
         targets += expand(MITO_CONTIGS, sample=SAMPLES)
         targets += expand(MITO_SCREEN_TSV, sample=SAMPLES)
+        targets += expand(MITO_COPIES_TSV, sample=SAMPLES)
+        targets += expand(MITO_CONTIGS_CUT, sample=SAMPLES)
+        targets += expand(MITO_CHOICE_TSV, sample=SAMPLES)
         targets += expand(FILTERED_LONG, sample=SAMPLES)
         targets += expand(NANOPLOT_RAW_DIR, sample=SAMPLES)
         targets += expand(NANOPLOT_FILTERED_DIR, sample=SAMPLES)
@@ -3727,6 +3835,9 @@ def _frontend_targets():
         targets += expand(FINAL_CONTIGS, sample=SAMPLES)
         targets += expand(MITO_CONTIGS, sample=SAMPLES)
         targets += expand(MITO_SCREEN_TSV, sample=SAMPLES)
+        targets += expand(MITO_COPIES_TSV, sample=SAMPLES)
+        targets += expand(MITO_CONTIGS_CUT, sample=SAMPLES)
+        targets += expand(MITO_CHOICE_TSV, sample=SAMPLES)
         targets += expand(FILTERED_LONG, sample=SAMPLES)
         targets += expand(NANOPLOT_RAW_DIR, sample=SAMPLES)
         targets += expand(NANOPLOT_FILTERED_DIR, sample=SAMPLES)

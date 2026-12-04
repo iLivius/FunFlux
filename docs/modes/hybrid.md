@@ -95,11 +95,14 @@ reads and, for ONT samples, polishes the assembly with Medaka. Polypolish then c
 | Read depth per contig (long-read draft) | `contig_depth` | samtools 1.21 | `contaminants/{sample}_depth.tsv` |
 | Long-read polishing (ONT with Medaka) | `long_read_consensus` | Medaka 2.2.2 | `medaka/consensus.fasta` |
 | Short-read polishing | `short_read_correction` | Polypolish 0.6.1, bwa 0.7.19 | `polypolish/polished.fasta` |
-| Genome files | `finalize_assembly`, `separate_mitochondria` | | `contigs_all.fasta`, `contigs_final.fasta`, `contigs_mitochondrial.fasta` |
+| Genome files | `finalize_assembly`, `separate_mitochondria` | | `contigs_all.fasta`, `contigs_final.fasta`, `mitochondria/contigs_mitochondrial_uncut.fasta` |
+| Mitochondrion cut to one copy | `cut_mitochondria_to_one_copy` | BLAST+ 2.16.0, FunFlux script | `mitochondria/contigs_mitochondrial_cut.fasta`, `mitochondria/mitochondrial_copies.tsv` |
+| Mitochondrion assembled again from its reads | `collect_mitochondrial_reads`, `subsample_mitochondrial_reads`, `assemble_mitochondrion`, `polish_mitochondrion_medaka` (ONT with Medaka), `polish_mitochondrion_polypolish` | samtools 1.21, Filtlong 0.3.1, Flye 2.9.6, Medaka 2.2.2, Polypolish 0.6.1, bwa 0.7.19 | `mitochondria/reassembly/` |
+| Mitochondrion chosen | `choose_mitochondrion` | BLAST+ 2.16.0, FunFlux script | `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_choice.tsv` |
 | Adapter screen of the long-read draft | `blast_adapters`, `screen_adapters` | BLAST+ 2.16.0, FunFlux script | `eval/adapter_blast.tsv`, `adapter_screen.tsv`, `adapter_screen_mqc.tsv` |
 
-Paths without a stage prefix are under `02.assembly/{sample}/`. One PacBio HiFi sample plans 62
-jobs, an ONT sample with Medaka 67, and the resistance-mutation screen adds 2
+Paths without a stage prefix are under `02.assembly/{sample}/`. One PacBio HiFi sample plans 68
+jobs, an ONT sample with Medaka 74, and the resistance-mutation screen adds 2
 ([Dry run](../reference/running.md#dry-run)). The threads of each step are listed on
 [CPU cores and threads](../reference/running.md#cpu-cores-and-threads).
 
@@ -224,13 +227,17 @@ The guide and the long-read assembly are screened independently, with the same
 The guide screen chooses the Illumina reads and the long-read screen the genome, so Qualimap
 reports twice per sample.
 
-!!! warning "A mitochondrial genome joined to itself is not trimmed"
+!!! note "A mitochondrial genome joined to itself is cut to one copy"
 
-    The long-read assembler can join two copies of the mitochondrial genome end to end into one
-    contig. FunFlux does not trim such a contig. It flags it in
-    `mitochondria/mitochondrial_screen.tsv` (`concatemer_flag` Y), except when the assembler
-    recorded the contig as circular, so check `length_ratio` as well: see
-    [Mitochondria](../analysis/mitochondria.md).
+    The long-read assembler can go round the mitochondrial genome more than once and join the
+    copies into one contig: the B05.10 `hybrid` run of the validation page gave a contig of
+    122,980 bp, one and a half copies. `cut_mitochondria_to_one_copy` cuts such a contig down
+    to one copy where the evidence is clear, and flags it where it is not. The contig as it
+    came stays in `mitochondria/contigs_mitochondrial_uncut.fasta`: see
+    [One copy per contig](../analysis/mitochondria.md#one-copy). Flye then assembles the reads
+    of the mitochondrion again, Polypolish corrects that assembly with the Illumina pairs, and
+    it replaces the cut contig when it is one closed circle of the same genome
+    ([A second assembly from the reads](../analysis/mitochondria.md#reassembly)).
 
 ## Polypolish
 
@@ -260,9 +267,12 @@ of GB each for a deep library. They are deleted with the other working files whe
 many alignments the filter kept and how many positions were changed.
 
 `contigs_all.fasta` is then `polished.fasta`, and `separate_mitochondria` splits it into
-`contigs_final.fasta` and `contigs_mitochondrial.fasta`. One QUAST report holds the screened guide
-(`guide/contaminants/contigs_decontam.fasta`, label `{sample}_guide`) and the final genome
-(`{sample}`).
+`contigs_final.fasta` and the mitochondrial contigs, which `cut_mitochondria_to_one_copy` cuts to
+one copy where the evidence is clear. `choose_mitochondrion` then writes
+`contigs_mitochondrial.fasta`: the second assembly of the mitochondrial reads when it passes its
+checks, otherwise the cut contigs. One QUAST report holds
+the screened guide (`guide/contaminants/contigs_decontam.fasta`, label `{sample}_guide`) and the
+final genome (`{sample}`).
 
 ## Configuration
 
@@ -303,7 +313,7 @@ stops the run. `links.phix_link` and `directories.blast_db` are required. Every 
     ├── hifiasm/ or flye/                 the assembler's own files
     ├── assembly.fasta  assembly_evidence.tsv  assembly_provenance.tsv
     ├── {sample}_medaka_model.txt         ONT samples with Medaka
-    ├── contaminants/  mitochondria/      screen of the long-read assembly
+    ├── contaminants/  mitochondria/      screen of the long-read assembly; mitochondria/ also holds contigs_mitochondrial_uncut.fasta, contigs_mitochondrial_cut.fasta, mitochondrial_copies.tsv, mitochondrial_self_hits.tsv, mitochondrial_nuclear_hits.tsv, mitochondrial_choice.tsv and reassembly/ (the second assembly)
     ├── medaka/consensus.fasta            ONT samples with Medaka
     ├── polypolish/polished.fasta         working files temporary
     ├── contigs_all.fasta  contigs_final.fasta  contigs_mitochondrial.fasta

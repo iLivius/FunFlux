@@ -10,8 +10,9 @@ the script:
   2. the evidence readers  Flye assembly_info.txt and hifiasm GFA, including the
                          hifiasm contig-name suffix (c = circular, l = linear)
   3. read_blast()        picks the best direct organelle hit and keeps both lengths
-  4. the concatemer flag  Y for a contig that is two genome copies end to end,
-                         N otherwise, and proof that it changes nothing else
+  4. the report columns  the older columns keep their places, the length of the
+                         best reference comes last but one, and that length
+                         changes no decision
   5. split               writes the right two FASTA files, fails clearly when a
                          confirmed ID is missing
   6. the command line    what the Snakemake rules actually run, including the
@@ -55,7 +56,7 @@ OLD_REPORT_COLUMNS = [
     "assembler_circular", "assembler_coverage", "assembler_coverage_ratio",
     "assembler_repeat", "assembler_alt_group",
 ]
-NEW_REPORT_COLUMNS = ["best_mito_slen", "length_ratio", "concatemer_flag", "best_mito_kingdom"]
+NEW_REPORT_COLUMNS = ["best_mito_slen", "best_mito_kingdom"]
 
 # Reference titles as they appear in the last BLAST column (stitle).
 MITO_TITLE = "Example fungus mitochondrion, complete sequence"
@@ -141,11 +142,6 @@ def rows_by_contig(path):
     """Read a report into {contig name: row dictionary}."""
     column_names, rows = read_table(path)
     return {row["contig"]: row for row in rows}
-
-
-def new_column_values(row):
-    """The three concatemer values of one report row, as (best_mito_slen, length_ratio, flag)."""
-    return (row["best_mito_slen"], row["length_ratio"], row["concatemer_flag"])
 
 
 def run_cli(*arguments):
@@ -692,58 +688,15 @@ def test_read_blast_fails_clearly_on_a_damaged_number(tmp_path):
 
 
 # =============================================================================
-# 4. The concatemer flag (informational columns at the end of the report)
+# 4. The report columns
 # =============================================================================
-# A contig that is two copies of the mitochondrial genome end to end is a known
-# assembler artefact. It still matches the organelle reference, so
-# it is rightly confirmed as mitochondrial, but it is about twice as long as the
-# reference. The report now says so in three extra columns. They are for the
-# reader only: they must never change a classification, a reason, the list of
-# confirmed IDs or the split.
-
-def test_concatemer_columns_two_copies_end_to_end_is_flagged():
-    # A 54,000 bp contig against a 30,000 bp reference: ratio 1.80.
-    evidence = make_hit(100.0)
-    assert mito.concatemer_columns(54000, evidence, None) == ("30000", "1.80", "Y")
-    # A linear contig according to the assembler is flagged the same way.
-    assert mito.concatemer_columns(54000, evidence, make_assembler(175.0, circular=False)) == ("30000", "1.80", "Y")
-
-
-def test_concatemer_columns_one_copy_is_not_flagged():
-    # One genome copy: a 29,980 bp contig against a 30,000 bp reference.
-    assert mito.concatemer_columns(29980, make_hit(100.0), None) == ("30000", "1.00", "N")
-
-
-def test_concatemer_columns_a_circular_contig_is_not_flagged():
-    # The same long contig, but the assembler closed it into a circle: it is
-    # taken to be a genuine larger genome, so no flag.
-    result = mito.concatemer_columns(54000, make_hit(100.0), make_assembler(170.0, circular=True))
-    assert result == ("30000", "1.80", "N")
-
-
-def test_concatemer_columns_threshold_is_above_1_5():
-    # A reference of 100 bases keeps the arithmetic easy to follow.
-    reference_100 = {"best_slen": 100}
-    # Exactly 1.5 times the reference is not "above 1.5".
-    assert mito.concatemer_columns(150, reference_100, None) == ("100", "1.50", "N")
-    # 1.51 times is.
-    assert mito.concatemer_columns(151, reference_100, None) == ("100", "1.51", "Y")
-
-
-def test_concatemer_flag_is_judged_on_the_rounded_ratio_that_is_printed():
-    # 1504 / 1000 = 1.504 is shown as 1.50, so it is not flagged: the flag can
-    # always be checked against the number a reader sees in the report.
-    reference_1000 = {"best_slen": 1000}
-    assert mito.concatemer_columns(1504, reference_1000, None) == ("1000", "1.50", "N")
-
-
-def test_concatemer_columns_a_fragment_shorter_than_its_reference_is_not_flagged():
-    assert mito.concatemer_columns(60, {"best_slen": 100}, None) == ("100", "0.60", "N")
-
-
-def test_concatemer_columns_without_a_direct_hit_are_empty():
-    assert mito.concatemer_columns(54000, None, None) == ("", "", "N")
-
+# FunFlux v2 adds its columns at the end of the report, so every column of the
+# original screen keeps its place. best_mito_slen, the length of the reference
+# genome that the best direct hit matches, is information for the reader: it
+# must never change a classification, a reason, the list of confirmed IDs or the
+# split. (FunFlux 2.0 and 2.1 also wrote length_ratio and concatemer_flag after
+# it, a length rule for contigs that hold their genome twice. FunFlux 2.2.0
+# dropped both; mito_copies.py now checks the contig against itself.)
 
 def test_screen_report_ends_with_the_new_columns(tmp_path):
     # Three contigs: a nuclear contig without hit, a single-copy mitogenome, and a
@@ -766,26 +719,27 @@ def test_screen_report_ends_with_the_new_columns(tmp_path):
     assert result.returncode == 0, result.stderr
 
     column_names, rows = read_table(report_path)
-    # The 13 older columns keep their places; the four new ones come last.
+    # The 13 older columns keep their places; the two new ones come last.
     assert column_names == OLD_REPORT_COLUMNS + NEW_REPORT_COLUMNS
+    assert "length_ratio" not in column_names
+    assert "concatemer_flag" not in column_names
 
     by_contig = rows_by_contig(report_path)
-    # No direct organelle hit: nothing to compare with, so empty values and N.
-    assert new_column_values(by_contig["nuclear_1"]) == ("", "", "N")
-    # One copy of the genome: ratio 29,980 / 30,000 = 1.00, not flagged.
-    assert new_column_values(by_contig["mito_single"]) == ("30000", "1.00", "N")
-    # Two copies end to end: ratio 54,000 / 30,000 = 1.80, flagged.
-    assert new_column_values(by_contig["mito_double"]) == ("30000", "1.80", "Y")
+    # No direct organelle hit: no reference, so the length is empty.
+    assert by_contig["nuclear_1"]["best_mito_slen"] == ""
+    # Both mitochondrial contigs match the same 30,000 bp reference.
+    assert by_contig["mito_single"]["best_mito_slen"] == "30000"
+    assert by_contig["mito_double"]["best_mito_slen"] == "30000"
 
 
-def test_concatemer_flag_changes_no_decision(tmp_path):
+def test_reference_length_changes_no_decision(tmp_path):
     # The same 54,000 bp contig with the same BLAST hit, once against a 30,000 bp
-    # reference (ratio 1.80, flagged Y) and once against a 54,000 bp reference
-    # (ratio 1.00, flagged N). Everything except the three new columns must be
-    # identical: classification, reason, the confirmed-ID file and the split.
+    # reference and once against a 54,000 bp reference. Everything except
+    # best_mito_slen must be identical: classification, reason, the confirmed-ID
+    # file and the split.
     contigs_path = write_contigs(tmp_path / "contigs.fasta", [("nuclear_1", 5000), ("mito_x", 54000)])
     outcomes = {}
-    for label, reference_length in (("flagged", 30000), ("not_flagged", 54000)):
+    for label, reference_length in (("short_reference", 30000), ("long_reference", 54000)):
         blast_path = write_blast(tmp_path / ("blastout_" + label), [
             blast_line("mito_x", MITO_TITLE, 100, qlen=54000, slen=reference_length),
         ])
@@ -808,30 +762,32 @@ def test_concatemer_flag_changes_no_decision(tmp_path):
         row = rows_by_contig(report_path)["mito_x"]
         outcomes[label] = {
             "old_columns": [row[name] for name in OLD_REPORT_COLUMNS],
-            "flag": row["concatemer_flag"],
+            "reference_length": row["best_mito_slen"],
             "ids": ids_path.read_text(),
             "nuclear": nuclear_path.read_text(),
             "mito": mito_path.read_text(),
         }
 
-    assert outcomes["flagged"]["flag"] == "Y"
-    assert outcomes["not_flagged"]["flag"] == "N"
+    short_reference = outcomes["short_reference"]
+    long_reference = outcomes["long_reference"]
+    assert short_reference["reference_length"] == "30000"
+    assert long_reference["reference_length"] == "54000"
     # Still confirmed, still selected, still split off, with the same reason.
-    assert outcomes["flagged"]["old_columns"][2:4] == ["confirmed_mitochondrial", "strong_direct_blast"]
-    assert outcomes["flagged"]["old_columns"] == outcomes["not_flagged"]["old_columns"]
-    assert outcomes["flagged"]["ids"] == outcomes["not_flagged"]["ids"] == "mito_x\n"
-    assert outcomes["flagged"]["nuclear"] == outcomes["not_flagged"]["nuclear"]
-    assert outcomes["flagged"]["mito"] == outcomes["not_flagged"]["mito"]
-    assert outcomes["flagged"]["mito"].startswith(">mito_x\n")
+    assert short_reference["old_columns"][2:4] == ["confirmed_mitochondrial", "strong_direct_blast"]
+    assert short_reference["old_columns"] == long_reference["old_columns"]
+    assert short_reference["ids"] == long_reference["ids"] == "mito_x\n"
+    assert short_reference["nuclear"] == long_reference["nuclear"]
+    assert short_reference["mito"] == long_reference["mito"]
+    assert short_reference["mito"].startswith(">mito_x\n")
 
 
-def test_hifiasm_c_suffix_decides_the_concatemer_flag_end_to_end(tmp_path):
+def test_hifiasm_c_suffix_decides_circularity_end_to_end(tmp_path):
     # The whole long-read chain on hand-written files: hifiasm GFA ->
     # evidence-hifiasm -> screen. Three mitochondrial-looking contigs, all with a
     # full-length BLAST hit to a 30,000 bp reference:
-    #   ptg000007c  29,980 bp   closed circle (c)     one copy        -> flag N
-    #   ptg000008l  54,000 bp   linear (l)             two copies      -> flag Y
-    #   ptg000009c  54,000 bp   closed circle (c)      long but a circle -> flag N
+    #   ptg000007c  29,980 bp   closed circle (c)   -> assembler_circular Y
+    #   ptg000008l  54,000 bp   linear (l)          -> assembler_circular N
+    #   ptg000009c  54,000 bp   closed circle (c)   -> assembler_circular Y
     # Six nuclear contigs at depth 20 come with them. They have to be the clear
     # majority, as in a real assembly, because the median depth of all contigs
     # is the "normal" depth that the three deep contigs are compared with.
@@ -875,20 +831,12 @@ def test_hifiasm_c_suffix_decides_the_concatemer_flag_end_to_end(tmp_path):
     assert rows["ptg000007c"]["assembler_circular"] == "Y"
     assert rows["ptg000008l"]["assembler_circular"] == "N"
     assert rows["ptg000009c"]["assembler_circular"] == "Y"
-    # The concatemer flag follows from length ratio and circularity.
-    assert rows["ptg000007c"]["length_ratio"] == "1.00"
-    assert rows["ptg000007c"]["concatemer_flag"] == "N"
-    assert rows["ptg000008l"]["length_ratio"] == "1.80"
-    assert rows["ptg000008l"]["concatemer_flag"] == "Y"
-    assert rows["ptg000009c"]["length_ratio"] == "1.80"
-    assert rows["ptg000009c"]["concatemer_flag"] == "N"
     # All three are confirmed for the same reason: depth supports the BLAST hit.
     for contig in ("ptg000007c", "ptg000008l", "ptg000009c"):
         assert rows[contig]["classification"] == "confirmed_mitochondrial"
         assert rows[contig]["reason"] == "direct_blast_plus_high_coverage"
     # The nuclear contigs are untouched.
     assert rows["ptg000001l"]["classification"] == "not_mitochondrial"
-    assert rows["ptg000001l"]["concatemer_flag"] == "N"
     assert ids_path.read_text() == "ptg000007c\nptg000008l\nptg000009c\n"
 
 

@@ -1,0 +1,38 @@
+# The exact package builds of this environment are fixed by mitochondrion.linux-64.pin.txt next to
+# this file; Snakemake creates the environment from that list.
+#
+# What it is for. The steps that check and annotate the mitochondrial genome after it has been set
+# apart from the nuclear genome (rules/shared/15_mitochondria.smk). It holds only tools that other
+# FunFlux environments already fix, at the same versions, gathered in one place so that these
+# steps do not depend on the environments of unrelated tools:
+#   BLAST+ 2.16.0        compares each mitochondrial contig with itself (as in blast.yaml)
+#   miniprot 0.14        aligns reference proteins to find the protein genes (as in chroquetas.yaml)
+#   tRNAscan-SE 2.0.13   finds the tRNA genes (as in the funannotate environment)
+#   Infernal 1.1.5       finds the rRNA genes and intron groups with RNA models (as in funannotate)
+#   HMMER 3.4            finds Pfam domains in the ORFs inside introns (as in funannotate)
+#   EMBOSS 6.6.0         its getorf finds open reading frames (as in chroquetas.yaml)
+#   Biopython 1.87       writes GenBank and GFF3 files, with Python 3.12 (as in busco.yaml)
+#
+# Biopython brings numpy, whose maths library (OpenBLAS) starts one thread per CPU core when it
+# loads. The rules that use Biopython set OPENBLAS_NUM_THREADS=1, so that a one-thread step uses
+# one core.
+#
+# The list was made on 2026-12-03 (conda 26.9.4) with
+#   conda create -p <env> --override-channels -c conda-forge -c bioconda python=3.12 \
+#       biopython=1.87 blast=2.16.0 miniprot=0.14 trnascan-se=2.0.13 infernal=1.1.5 hmmer=3.4 \
+#       emboss=6.6.0
+# and then conda list -p <env> --explicit wrote the list. An environment rebuilt from the list gave
+# the same 105 packages.
+name: mitochondrion
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.12
+  - biopython=1.87
+  - blast=2.16.0
+  - miniprot=0.14
+  - trnascan-se=2.0.13
+  - infernal=1.1.5
+  - hmmer=3.4
+  - emboss=6.6.0

@@ -80,7 +80,7 @@ point to the list under [References](#references).
 | | Filtlong (0.3.1) | 77 |
 | | NanoPlot (1.46.2) | 25 |
 | | hifiasm (0.25.0), the default assembler | 21, 22, 23 |
-| | Flye (2.9.6), the alternative assembler | 38 |
+| | Flye (2.9.6), the alternative assembler, and the second assembly of the mitochondrion (also in `hybrid`) | 38 |
 | | minimap2 (2.30) and SAMtools (1.21) for read mapping, Qualimap (2.3) | 45, 46, 24, 56 |
 | | Medaka (2.2.2), ONT samples only | 57 |
 | Reads and assembly, `hybrid` | the `illumina` and `longread` tools above | as above |

@@ -57,9 +57,13 @@ apart as the sample's mitochondrion.
 #                                                              (rule separate_mitochondria)
 #        contigs_final.fasta          the nuclear genome -> QUAST, BUSCO, the ITS
 #                                     search and funannotate
-#        contigs_mitochondrial.fasta  the mitochondrial contig(s), a deliverable
-#                                     (empty when none); only the optional AMR
-#                                     screen reads it, for cytochrome b
+#        mitochondria/contigs_mitochondrial_uncut.fasta
+#                                     the mitochondrial contig(s) as they are (empty
+#                                     when none) -> rule cut_mitochondria_to_one_copy
+#                                     (mito_copies.py) cuts each down to one copy of
+#                                     the genome and writes contigs_mitochondrial.fasta,
+#                                     a deliverable, which the contig summary and the
+#                                     optional AMR screen (for cytochrome b) read
 #
 # The two evidence subcommands serve the long-read modes: rule assembly_evidence
 # (rules/longread/20_assembly.smk, and its copy rules/hybrid/40_long_assembly.smk)
@@ -171,12 +175,6 @@ VALID_MODES = {"off", "report", "separate_confirmed"}
 # parameters.mitochondria.very_strong_qcov). With the default, behaviour is
 # unchanged.
 DEFAULT_VERY_STRONG_QCOV = 70.0
-
-# CHANGED in FunFlux v2: a contig that is more than this many times longer than
-# the reference mitochondrial genome it matches is flagged as a possible
-# concatemer (see concatemer_columns). One copy of the genome gives a ratio near
-# 1.0, two copies end to end give about 2.0; 1.5 sits safely between the two.
-CONCATEMER_RATIO = 1.5
 
 # CHANGED in FunFlux 2.1.0: the three kingdoms of the species check, by their NCBI
 # taxonomy IDs. A contig whose best direct organelle hit comes from an animal (Metazoa)
@@ -375,12 +373,12 @@ def read_blast(path):
             qcov = as_float(row[8], "BLAST qcovs")
             # CHANGED in FunFlux v2: also read the contig length (qlen, column 7)
             # and the length of the reference organelle genome (slen, column 8).
-            # concatemer_columns() divides the contig length by slen to notice a
-            # contig that is two genome copies end to end. It is given the contig
-            # length counted from the FASTA, so best_qlen is stored but not used
-            # by this script. A reference length of zero or less cannot be real
-            # and would break that division, so it stops the run with a clear
-            # message, just as text that is not a number does.
+            # The report shows slen as best_mito_slen, so that a reader can set the
+            # contig length beside the length of the genome it matches. best_qlen
+            # is stored but not used by this script (the report takes the contig
+            # length from the FASTA). A reference length of zero or less cannot be
+            # real, so it stops the run with a clear message, just as text that is
+            # not a number does.
             query_length = as_float(row[6], "BLAST qlen")
             subject_length = as_float(row[7], "BLAST slen")
             if subject_length <= 0:
@@ -729,7 +727,7 @@ def evidence_hifiasm(args):
     )
 
 
-# ── Deciding one contig: classify() and the concatemer columns ───────────────
+# ── Deciding one contig: classify() ──────────────────────────────────────────
 
 def classify(evidence, assembler_record, median_depth, minimum_qcov, minimum_ratio, mode,
              very_strong_qcov=DEFAULT_VERY_STRONG_QCOV):
@@ -831,56 +829,6 @@ def classify(evidence, assembler_record, median_depth, minimum_qcov, minimum_rat
     return "not_mitochondrial", "no_mitochondrial_evidence", coverage_ratio
 
 
-def concatemer_columns(contig_length, evidence, assembler_record):
-    """Work out the three concatemer columns of the screen report for one contig.
-
-    CHANGED in FunFlux v2: this whole function is new.
-
-    Background: an assembler can occasionally join two copies of the
-    mitochondrial genome end to end into one contig (a tandem duplicate, also
-    called a concatemer). Such a contig still matches the organelle
-    reference (so it is rightly confirmed as mitochondrial) but it is about
-    twice as long as the reference, which is how it can be noticed.
-
-    Called by screen() once per contig. Takes in:
-      contig_length     length of the contig in bases, counted from the FASTA
-      evidence          the dictionary read_blast() made for this contig
-                        (None when there was no direct organelle hit)
-      assembler_record  the assembler's record for this contig (None when there
-                        is none, as for every contig in contigs and illumina
-                        modes)
-    Gives back three pieces of text for the report, in this order:
-      best_mito_slen   length of the reference genome of the best direct hit
-      length_ratio     contig length divided by that length, rounded to 2 decimals
-      concatemer_flag  Y when the ratio is above CONCATEMER_RATIO and the contig
-                       is not recorded as circular (a contig that the assembler
-                       closed into a circle is most likely a genuine, larger
-                       mitochondrial genome), otherwise N
-    Without a direct organelle hit there is no reference to compare with: the
-    first two are empty and the flag is N. The flag is judged on the rounded
-    ratio, so it always agrees with the number written in the report.
-
-    These columns are information for the person reading the report. screen()
-    never uses them to classify, to confirm or to split.
-    """
-    if not evidence:
-        return "", "", "N"
-
-    reference_length = evidence["best_slen"]
-    length_ratio = round(contig_length / reference_length, 2)
-
-    # No assembler record for this contig (always so in contigs and illumina
-    # modes) means circularity is unknown, which counts as "not recorded as
-    # circular".
-    recorded_circular = bool(assembler_record and assembler_record["circular"])
-    if length_ratio > CONCATEMER_RATIO and not recorded_circular:
-        concatemer_flag = "Y"
-    else:
-        concatemer_flag = "N"
-
-    return str(reference_length), f"{length_ratio:.2f}", concatemer_flag
-
-
 # ── The screen and split subcommands ─────────────────────────────────────────
 
 def screen(args):
@@ -908,12 +856,16 @@ def screen(args):
                        assembler_source, assembler_circular, assembler_coverage,
                        assembler_coverage_ratio, assembler_repeat,
                        assembler_alt_group (empty without assembler evidence);
-                       and, CHANGED in FunFlux v2, three informational columns at
-                       the end: best_mito_slen, length_ratio, concatemer_flag
-                       (see concatemer_columns); and, CHANGED in FunFlux 2.1.0,
-                       best_mito_kingdom: Fungi, Metazoa or Viridiplantae for the
-                       organism of the best direct hit, empty when that cannot be
-                       told or the check did not run.
+                       and, CHANGED in FunFlux v2, best_mito_slen at the end: the
+                       length of the reference genome of the best direct hit,
+                       empty without one (CHANGED in FunFlux 2.2.0: the two
+                       columns that came after it in 2.0 and 2.1, length_ratio
+                       and concatemer_flag, are gone; whether a contig holds its
+                       genome more than once is now checked by mito_copies.py,
+                       in rule cut_mitochondria_to_one_copy); and, CHANGED in
+                       FunFlux 2.1.0, best_mito_kingdom: Fungi, Metazoa or
+                       Viridiplantae for the organism of the best direct hit,
+                       empty when that cannot be told or the check did not run.
       --confirmed-ids  confirmed_mitochondrial.ids, one confirmed contig per line
                        (empty unless --mode is separate_confirmed). Read by rule
                        select_contigs, which keeps these contigs whatever the
@@ -955,9 +907,9 @@ def screen(args):
             "direct_mito_hits", "best_mito_title", "assembler_source",
             "assembler_circular", "assembler_coverage", "assembler_coverage_ratio",
             "assembler_repeat", "assembler_alt_group",
-            # CHANGED in FunFlux v2: three informational columns added at the END,
-            # so the position of every older column stays the same.
-            "best_mito_slen", "length_ratio", "concatemer_flag",
+            # CHANGED in FunFlux v2: an informational column added at the END, so
+            # the position of every older column stays the same.
+            "best_mito_slen",
             # CHANGED in FunFlux 2.1.0: one more column at the end.
             "best_mito_kingdom",
         ])
@@ -999,21 +951,19 @@ def screen(args):
                     reason = "best_direct_hit_animal_or_plant"
             if classification == "confirmed_mitochondrial":
                 confirmed.append(contig)
-            # CHANGED in FunFlux v2: compute the three informational concatemer
-            # columns. They are written to the report only; nothing below uses them.
-            best_mito_slen, length_ratio, concatemer_flag = concatemer_columns(
-                len(sequence), evidence, assembler_record
-            )
-
-            # The three BLAST columns: empty (and 0 hits) without a direct organelle hit.
+            # The four BLAST columns: empty (and 0 hits) without a direct organelle hit.
+            # best_mito_slen is the length of the reference genome that hit matches;
+            # it is information for the reader, and nothing in this script uses it.
             if evidence:
                 best_mito_qcovs = f"{evidence['best_qcov']:.2f}"
                 direct_mito_hits = evidence["direct_hits"]
                 best_mito_title = evidence["best_title"]
+                best_mito_slen = str(evidence["best_slen"])
             else:
                 best_mito_qcovs = ""
                 direct_mito_hits = 0
                 best_mito_title = ""
+                best_mito_slen = ""
 
             # The assembler columns: Y/N and depths when the contig has an
             # assembler record, all empty when it has none.
@@ -1054,8 +1004,6 @@ def screen(args):
                 assembler_repeat,
                 assembler_alt_group,
                 best_mito_slen,
-                length_ratio,
-                concatemer_flag,
                 best_mito_kingdom,
             ])
 
@@ -1091,8 +1039,10 @@ def split(args):
       --nuclear-fasta       every contig that is not on the list: the nuclear
                             genome (contigs_final.fasta) that goes on to QUAST,
                             BUSCO, the ITS search and gene prediction
-      --mitochondrial-fasta the listed contigs (contigs_mitochondrial.fasta; an
-                            empty file when the list is empty)
+      --mitochondrial-fasta the listed contigs, as they are
+                            (contigs_mitochondrial_uncut.fasta, which rule
+                            cut_mitochondria_to_one_copy then cuts down to one
+                            copy; an empty file when the list is empty)
     The contigs keep their order and their headers. Stops with a clear message,
     before writing anything, if a listed name is missing from the FASTA or if
     nothing would be left for the nuclear assembly. Prints one summary line.

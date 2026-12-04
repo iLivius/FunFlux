@@ -26,7 +26,8 @@
 #       --> contigs_decontam.fasta  (DECONTAM_CONTIGS)
 #       --finalize_assembly--> contigs_all.fasta  (CONTIGS_ALL)
 #       --> shared/15_mitochondria.smk splits it into contigs_final.fasta (the nuclear
-#           genome) and contigs_mitochondrial.fasta.
+#           genome) and contigs_mitochondrial.fasta (the mitochondrial contigs, cut down
+#           to one copy where the evidence is clear).
 #     This is the same chain the read-based modes run after their assembler.
 #
 # Everything referenced here is defined once in 00_common.smk: CONTIGS_DIR,

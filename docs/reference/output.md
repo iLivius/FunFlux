@@ -31,8 +31,10 @@ modes that write it.
 | File | What it answers | Modes |
 |---|---|---|
 | `02.assembly/{sample}/contigs_final.fasta` | The nuclear genome. QUAST, BUSCO, the ITS search and funannotate read this file and no other version of the assembly. | all |
-| `02.assembly/{sample}/contigs_mitochondrial.fasta` | The confirmed mitochondrial contig(s); an empty file when none was confirmed. | screen |
+| `02.assembly/{sample}/contigs_mitochondrial.fasta` | The confirmed mitochondrial contig(s), each cut to one copy of the genome where the evidence is clear; in `longread` and `hybrid`, the second assembly of the mitochondrial reads instead when it is one closed circle of the same genome; an empty file when none was confirmed. | screen |
 | `02.assembly/{sample}/mitochondria/mitochondrial_screen.tsv` | Why each contig was or was not called mitochondrial. | screen |
+| `02.assembly/{sample}/mitochondria/mitochondrial_copies.tsv` | Whether each mitochondrial contig held more than one copy of the genome, what was cut, and what to check by eye. | screen |
+| `02.assembly/{sample}/mitochondria/mitochondrial_choice.tsv` | Whether the mitochondrial genome file holds the second assembly or the cut contigs, and why. | longread, hybrid |
 | `02.assembly/{sample}/contaminants/contig_taxonomy_decisions.tsv` | Genus, keep or remove, and the reason, for every contig. | screen |
 | `02.assembly/{sample}/eval/busco/short_summary.specific.<lineage>.{sample}.txt` | Completeness of the genome. | all |
 | `02.assembly/{sample}/eval/quast/report.tsv` | Contig count, total length, N50, GC content. | all |
@@ -71,7 +73,7 @@ label covers only `qualimap/`. A line without a label is written in every mode, 
 │   ├── contigs_mitochondrial.fasta                                                [screen]
 │   ├── contigs_filt.fasta               the draft the screen examines   [contigs + screen, illumina]
 │   ├── contaminants/                    BLAST, BlobTools, keep/remove decisions   [screen]
-│   ├── mitochondria/                    mitochondrion screen                      [screen]
+│   ├── mitochondria/                    mitochondrion screen and cut to one copy  [screen]; second assembly of the mitochondrion [longread, hybrid]
 │   ├── spades/                                                                    [illumina]
 │   ├── hifiasm/ or flye/, assembly.fasta, assembly_evidence.tsv, assembly_provenance.tsv   [longread, hybrid]
 │   ├── {sample}_medaka_model.txt, medaka/            [longread, hybrid: ONT samples with Medaka]
@@ -241,7 +243,7 @@ folder holds only `contigs_final.fasta` and `eval/`.
 |---|---|---|---|---|
 | `contigs_final.fasta` | the nuclear genome | `filter_contigs` (no screen) or `separate_mitochondria` | deliverable | all |
 | `contigs_all.fasta` | the screened genome, mitochondrion included. In `hybrid` mode and after Medaka it has one line per sequence, while `contigs_final.fasta` has 80 bases per line and can be the larger file, so compare sequences, not file sizes | `finalize_assembly` | deliverable | screen |
-| `contigs_mitochondrial.fasta` | the confirmed mitochondrial contigs, headers unchanged; an empty file when none was confirmed or `parameters.mitochondria.mode` is `off` or `report`. A contig whose best mitochondrial BLAST hit is an animal's or a plant's, such as a contig of human mitochondrial DNA, is classed `foreign_mitochondrial` and is not confirmed: it stays in the assembly, where the contamination screen keeps or removes it like any other contig | `separate_mitochondria` | deliverable | screen |
+| `contigs_mitochondrial.fasta` | the confirmed mitochondrial contigs, each cut to one copy of the genome where the evidence is clear ([One copy per contig](../analysis/mitochondria.md#one-copy)), names and headers unchanged; in `longread` and `hybrid`, the second assembly of the mitochondrial reads instead when it passes its checks, under the name of the longest cut contig with `reassembled_from_reads` in its header ([A second assembly from the reads](../analysis/mitochondria.md#reassembly)); an empty file when none was confirmed or `parameters.mitochondria.mode` is `off` or `report`. A contig whose best mitochondrial BLAST hit is an animal's or a plant's, such as a contig of human mitochondrial DNA, is classed `foreign_mitochondrial` and is not confirmed: it stays in the assembly, where the contamination screen keeps or removes it like any other contig | `cut_mitochondria_to_one_copy` (`contigs`, `illumina`), `choose_mitochondrion` (`longread`, `hybrid`) | deliverable | screen |
 | `contigs_filt.fasta` | the draft the screen examines: your FASTA after the contig filter (`contigs`), or the SPAdes contigs of at least 500 bp and 2x coverage (`illumina`) | `filter_contigs` | intermediate | contigs + screen, illumina |
 | `spades/` | SPAdes' working folder: the unfiltered `contigs.fasta`, `scaffolds.fasta`, the assembly graph, one `K<k>/` folder per k-mer size, `spades.log`; emptied whenever SPAdes runs again | `illumina_assembly` | intermediate | illumina |
 | `hifiasm/` or `flye/` | the assembler's own files: hifiasm's graphs (`hifiasm.p_ctg.gfa`, the primary contigs; `hifiasm.a_ctg.gfa`) and `.bin` files, or Flye's `assembly.fasta`, `assembly_info.txt`, graph and working files; emptied whenever the assembler runs again | `long_read_assembly` | intermediate | longread, hybrid |
@@ -293,14 +295,26 @@ explained on [Decontamination](../analysis/decontamination.md).
 
 ### mitochondria/
 
-`mitochondria/` holds the result of the mitochondrion screen.
+`mitochondria/` holds the results of the mitochondrion screen and of the cut of each mitochondrial
+contig to one copy of its genome, and, in `longread` and `hybrid`, the second assembly of the
+mitochondrial reads and the choice between it and the cut.
 
 | Path | Content | Written by | Status |
 |---|---|---|---|
-| `mitochondrial_screen.tsv` | one row per contig: class, reason, best organelle hit and its query cover, the assembler columns, `concatemer_flag`, and `best_mito_kingdom` (the kingdom of the organism of the best hit: `Fungi`, `Metazoa` or `Viridiplantae`; empty when that cannot be told) | `screen_mitochondria` | deliverable |
+| `mitochondrial_screen.tsv` | one row per contig: class, reason, best organelle hit and its query cover, the assembler columns, the length of the best hit's reference genome, and `best_mito_kingdom` (the kingdom of the organism of the best hit: `Fungi`, `Metazoa` or `Viridiplantae`; empty when that cannot be told) | `screen_mitochondria` | deliverable |
 | `confirmed_mitochondrial.ids` | the confirmed contig IDs, one per line; empty unless `mitochondria.mode: separate_confirmed` | `screen_mitochondria` | intermediate |
+| `contigs_mitochondrial_uncut.fasta` | the confirmed mitochondrial contigs as they are in `contigs_all.fasta` (polished, where polishing runs), before the cut; an empty file when none was confirmed | `separate_mitochondria` | deliverable |
+| `mitochondrial_copies.tsv` | one row per mitochondrial contig, 19 columns: how many copies of the genome it held, where the copies differ, the action (`unchanged`, `cut_to_one_copy` or `not_cut`), the bases kept, the flags and a note in sentences; a header line alone when there is no mitochondrial contig | `cut_mitochondria_to_one_copy` | deliverable |
+| `mitochondrial_self_hits.tsv`, `mitochondrial_nuclear_hits.tsv` | BLAST of each mitochondrial contig against itself and against `contigs_final.fasta`, the evidence behind each decision; no header line | `cut_mitochondria_to_one_copy` | intermediate |
+| `contigs_mitochondrial_cut.fasta` | `longread` and `hybrid`: the confirmed mitochondrial contigs, each cut to one copy or as it came (in the other modes the cut writes `contigs_mitochondrial.fasta` directly) | `cut_mitochondria_to_one_copy` | intermediate |
+| `reassembly/reads_for_assembly.fastq` | `longread` and `hybrid`: the reads of the mitochondrion that Flye assembled, the best of them up to 100 times the genome length | `subsample_mitochondrial_reads` | intermediate |
+| `reassembly/flye/` | `longread` and `hybrid`: Flye's assembly of those reads, `assembly.fasta`, and its table of contigs, `assembly_info.txt` | `assemble_mitochondrion` | intermediate |
+| `reassembly/medaka/consensus.fasta` | ONT samples with Medaka: the second assembly polished by Medaka | `polish_mitochondrion_medaka` | intermediate |
+| `reassembly/polypolish/polished.fasta` | `hybrid`: the second assembly polished by Polypolish | `polish_mitochondrion_polypolish` | intermediate |
+| `reassembly/hits_between_cut_contigs.tsv`, `reassembly/self_hits.tsv`, `reassembly/hits_against_cut.tsv` | BLAST of the cut's file against itself, and of the second assembly against itself and against the cut's file, the evidence behind the choice; no header line | `choose_mitochondrion` | intermediate |
+| `mitochondrial_choice.tsv` | `longread` and `hybrid`: one row, 19 columns: what was kept (`reassembly` or `cut`), the reason, the measures of the second assembly, the flag and a note in sentences; a header line alone when there is no mitochondrial contig | `choose_mitochondrion` | deliverable |
 
-The columns, classes and reasons are explained on [Mitochondria](../analysis/mitochondria.md).
+The columns, classes, reasons and flags are explained on [Mitochondria](../analysis/mitochondria.md).
 
 ### eval/
 
@@ -489,8 +503,9 @@ Some messages go only to the logs:
 | ChroQueTas's messages of both runs, among them the targets it could not extract (the `[FunFlux] amr_chroquetas` summary line and its NOTE, or the `[FunFlux] ERROR` line of a failed step, reach the console too) | `amr_chroquetas_{sample}.log` |
 
 The word after `[FunFlux]` tells what a line means: `ERROR` for a stop, `WARNING` for a step that
-failed or was skipped while the run went on, `NOTE` for information, and none of these words for a
-routine summary ([Where to look](../troubleshooting.md#where-to-look)).
+failed or was skipped, or for something to check, while the run went on, `NOTE` for information,
+and none of these words for a routine summary. [Where to look](../troubleshooting.md#where-to-look)
+explains each kind and names the warnings that also reach the console.
 
 Snakemake writes its own log of each run to `.snakemake/log/` in the launch folder. See
 [Troubleshooting](../troubleshooting.md).

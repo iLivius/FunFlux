@@ -32,7 +32,10 @@
 #       --finalize_assembly----> contigs_all.fasta       (CONTIGS_ALL)
 #     every other sample (PacBio HiFi, or Medaka off):
 #       --finalize_assembly----> contigs_all.fasta       (CONTIGS_ALL)
-#   contigs_all.fasta --> rule separate_mitochondria --> contigs_final.fasta + contigs_mitochondrial.fasta
+#   contigs_all.fasta --> rule separate_mitochondria --> contigs_final.fasta + the mitochondrial contigs,
+#     which rule cut_mitochondria_to_one_copy cuts down to one copy --> mitochondria/contigs_mitochondrial_cut.fasta;
+#     rule choose_mitochondrion then keeps that file or the mitochondrion assembled again from
+#     its own reads --> contigs_mitochondrial.fasta (both rules in shared/15_mitochondria.smk)
 #
 # Who gets Medaka is decided once, when Snakemake reads the workflow: MEDAKA_SAMPLES
 # (00_common.smk, section 13) holds the ONT samples of the batch when

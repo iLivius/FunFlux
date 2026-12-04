@@ -94,10 +94,11 @@ screened. The last step writes the nuclear genome, which QC, the ITS search and 
 | Mapping QC | `map_evaluation` | Qualimap 2.3 | `eval/qualimap/` |
 | Read depth per contig | `contig_depth` | samtools 1.21 | `contaminants/{sample}_depth.tsv` |
 | Screen | `blast_contigs`, `blob_json`, `blob_table`, `screen_mitochondria`, `select_contigs` | BLAST+ 2.16.0, BlobTools 1.1.1 | `contaminants/`, `mitochondria/` |
-| Genome files | `finalize_assembly`, `separate_mitochondria` | | `contigs_all.fasta`, `contigs_final.fasta`, `contigs_mitochondrial.fasta` |
+| Genome files | `finalize_assembly`, `separate_mitochondria` | | `contigs_all.fasta`, `contigs_final.fasta`, `mitochondria/contigs_mitochondrial_uncut.fasta` |
+| Mitochondrion cut to one copy | `cut_mitochondria_to_one_copy` | BLAST+ 2.16.0, FunFlux script | `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_copies.tsv` |
 | Adapter screen of the draft | `blast_adapters`, `screen_adapters` | BLAST+ 2.16.0, FunFlux script | `eval/adapter_blast.tsv`, `adapter_screen.tsv`, `adapter_screen_mqc.tsv` |
 
-Paths without a stage prefix are under `02.assembly/{sample}/`. One sample plans 47 jobs, 49 with
+Paths without a stage prefix are under `02.assembly/{sample}/`. One sample plans 48 jobs, 50 with
 the AMR screen on ([Dry run](../reference/running.md#dry-run)). The threads of each step are
 listed on [CPU cores and threads](../reference/running.md#cpu-cores-and-threads).
 
@@ -214,8 +215,13 @@ The screen runs on `contigs_filt.fasta`, in four steps:
    whatever the genus filter says.
 
 `contigs_all.fasta` is then the screened assembly, as this mode has no polishing step.
-`separate_mitochondria` splits it into `contigs_final.fasta`, the nuclear genome, and
-`contigs_mitochondrial.fasta`, an empty file when no contig was confirmed.
+`separate_mitochondria` splits it into `contigs_final.fasta`, the nuclear genome, and the
+mitochondrial contigs. SPAdes closes a circle with an overlap of its two ends, which has the
+length of SPAdes' longest word, the largest k in `parameters.spades_kmers`: 127 bp by default.
+`cut_mitochondria_to_one_copy` removes that overlap when the two ends are identical, and leaves
+anything else for you to look at, with a flag. It writes
+`contigs_mitochondrial.fasta`, an empty file when no contig was confirmed
+([One copy per contig](../analysis/mitochondria.md#one-copy)).
 
 [Decontamination](../analysis/decontamination.md) and [Mitochondria](../analysis/mitochondria.md)
 describe the screen in detail. [BLAST hit depth](../methods/blast-hit-depth.md) explains why BLAST
@@ -250,10 +256,10 @@ Up to `02.assembly`, the output folder of this mode looks like this:
     ├── spades/                           SPAdes output, including the unfiltered contigs.fasta
     ├── contigs_filt.fasta                after the 500 bp / 2x filter
     ├── contaminants/                     BAM and its index, depth table, BLAST table, BlobTools table, decisions, composition, contigs.list, contigs_decontam.fasta
-    ├── mitochondria/                     mitochondrial_screen.tsv, confirmed_mitochondrial.ids
+    ├── mitochondria/                     mitochondrial_screen.tsv, confirmed_mitochondrial.ids, contigs_mitochondrial_uncut.fasta, mitochondrial_copies.tsv, mitochondrial_self_hits.tsv, mitochondrial_nuclear_hits.tsv
     ├── contigs_all.fasta                 screened assembly, mitochondrion included
     ├── contigs_final.fasta               nuclear genome: QUAST, BUSCO, ITS and annotation read this
-    ├── contigs_mitochondrial.fasta       confirmed mitochondrial contigs
+    ├── contigs_mitochondrial.fasta       confirmed mitochondrial contigs, each cut to one copy
     └── eval/quast/  eval/busco/  eval/qualimap/  eval/telomere_*  eval/adapter_*  eval/contig_summary*.tsv
 ```
 

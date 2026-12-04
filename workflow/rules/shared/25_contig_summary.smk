@@ -79,7 +79,8 @@
 #                         BLAST hits gave it; rule select_contigs, 10_decontam.smk),
 #                         MITO_SCREEN_TSV (confirmed mitochondrial or not; rule
 #                         screen_mitochondria, 15_mitochondria.smk) and MITO_CONTIGS (the
-#                         mitochondrial contigs the split wrote; rule separate_mitochondria).
+#                         mitochondrial contigs; rule cut_mitochondria_to_one_copy, or in
+#                         longread and hybrid rule choose_mitochondrion).
 #                         Only in runs with the screen.
 #
 # How the telomere repeat unit is found (rule telomere_units, script telomere_units.py).

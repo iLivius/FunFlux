@@ -132,11 +132,14 @@ it writes the genome files.
 | Read depth per contig | `contig_depth` | samtools 1.21 | `contaminants/{sample}_depth.tsv` |
 | Screen | `blast_contigs`, `blob_json`, `blob_table`, `screen_mitochondria`, `select_contigs` | BLAST+ 2.16.0, BlobTools 1.1.1 | `contaminants/`, `mitochondria/` |
 | Polishing (ONT with Medaka) | `long_read_consensus` | Medaka 2.2.2 | `medaka/consensus.fasta` |
-| Genome files | `finalize_assembly`, `separate_mitochondria` | | `contigs_all.fasta`, `contigs_final.fasta`, `contigs_mitochondrial.fasta` |
+| Genome files | `finalize_assembly`, `separate_mitochondria` | | `contigs_all.fasta`, `contigs_final.fasta`, `mitochondria/contigs_mitochondrial_uncut.fasta` |
+| Mitochondrion cut to one copy | `cut_mitochondria_to_one_copy` | BLAST+ 2.16.0, FunFlux script | `mitochondria/contigs_mitochondrial_cut.fasta`, `mitochondria/mitochondrial_copies.tsv` |
+| Mitochondrion assembled again from its reads | `collect_mitochondrial_reads`, `subsample_mitochondrial_reads`, `assemble_mitochondrion`, `polish_mitochondrion_medaka` (ONT with Medaka) | samtools 1.21, Filtlong 0.3.1, Flye 2.9.6, Medaka 2.2.2 | `mitochondria/reassembly/` |
+| Mitochondrion chosen | `choose_mitochondrion` | BLAST+ 2.16.0, FunFlux script | `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_choice.tsv` |
 | Adapter screen of the draft | `blast_adapters`, `screen_adapters` | BLAST+ 2.16.0, FunFlux script | `eval/adapter_blast.tsv`, `adapter_screen.tsv`, `adapter_screen_mqc.tsv` |
 
-Paths without a stage prefix are under `02.assembly/{sample}/`. One PacBio HiFi sample plans 45
-jobs, an ONT sample with Medaka 50, and the AMR screen adds 2
+Paths without a stage prefix are under `02.assembly/{sample}/`. One PacBio HiFi sample plans 50
+jobs, an ONT sample with Medaka 56, and the AMR screen adds 2
 ([Dry run](../reference/running.md#dry-run)). The threads of each step are listed on
 [CPU cores and threads](../reference/running.md#cpu-cores-and-threads).
 
@@ -381,8 +384,17 @@ medaka_consensus -i <filtered reads> -d contaminants/contigs_decontam.fasta -x -
 `contigs_all.fasta` is then the Medaka consensus for ONT samples with Medaka, and
 `contigs_decontam.fasta` for PacBio HiFi samples or with Medaka off.
 `logs/finalize_assembly_{sample}.log` names the file that was copied. `separate_mitochondria`
-splits `contigs_all.fasta` into `contigs_final.fasta` and `contigs_mitochondrial.fasta`, and QUAST
-reports on `contigs_final.fasta`.
+splits `contigs_all.fasta` into `contigs_final.fasta` and the mitochondrial contigs, and QUAST
+reports on `contigs_final.fasta`. hifiasm and Flye often go round the circle of the
+mitochondrial genome more than once, so that the contig holds one and a half or two copies.
+`cut_mitochondria_to_one_copy` cuts each mitochondrial contig down to one copy where the
+evidence is clear, and flags it where it is not
+([One copy per contig](../analysis/mitochondria.md#one-copy)). Then Flye assembles the reads of
+the mitochondrion again, on their own, Medaka polishes that assembly for ONT samples with Medaka,
+and `choose_mitochondrion` writes `contigs_mitochondrial.fasta`: the second assembly when it is
+one closed circle of the same genome, otherwise the cut contigs
+([A second assembly from the reads](../analysis/mitochondria.md#reassembly)). This second assembly
+always uses Flye, whichever assembler built the genome.
 
 ## Configuration
 
@@ -431,7 +443,8 @@ Each sample has its reads in `01.reads` and its assembly in `02.assembly`:
     ├── assembly.fasta  assembly_evidence.tsv  assembly_provenance.tsv
     ├── {sample}_medaka_model.txt         ONT samples with Medaka
     ├── contaminants/                     BAM and its index, depth table, BLAST table, BlobTools table, decisions, composition, contigs.list, contigs_decontam.fasta
-    ├── mitochondria/                     mitochondrial_screen.tsv, confirmed_mitochondrial.ids
+    ├── mitochondria/                     mitochondrial_screen.tsv, confirmed_mitochondrial.ids, contigs_mitochondrial_uncut.fasta, contigs_mitochondrial_cut.fasta, mitochondrial_copies.tsv, mitochondrial_self_hits.tsv, mitochondrial_nuclear_hits.tsv, mitochondrial_choice.tsv
+    │   └── reassembly/                   reads_for_assembly.fastq, flye/, medaka/ (ONT samples with Medaka), hits_between_cut_contigs.tsv, self_hits.tsv, hits_against_cut.tsv
     ├── medaka/consensus.fasta            ONT samples with Medaka
     ├── contigs_all.fasta  contigs_final.fasta  contigs_mitochondrial.fasta
     └── eval/quast/  eval/busco/  eval/qualimap/  eval/telomere_*  eval/adapter_*  eval/contig_summary*.tsv

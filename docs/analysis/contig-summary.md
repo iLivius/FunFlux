@@ -33,7 +33,7 @@ strand, and the right end reads `TTAGGG`.
 |---|---|---|---|---|
 | **whole chromosome**, telomere to telomere | at both ends | the depth of the bulk of the genome | along its whole length | size says nothing: an accessory chromosome or a minichromosome of 200 to 300 kb is a chromosome like a 4-Mb one |
 | **chromosome arm** | at one end only; the other end is where the assembler stopped, usually at a repeat it could not resolve: the rDNA array, a centromere | as a chromosome | as a chromosome | |
-| **mitochondrion**, a small genome (82 kb in *Botrytis cinerea* B05.10, the [worked example](#worked-example)) present in many copies per cell | | several times the nuclear depth | | a long-read assembler may close it into a circle and flag it as circular, but it may also join copies of it end to end or leave it in pieces ([Concatemers](mitochondria.md#concatemers)) |
+| **mitochondrion**, a small genome (82 kb in *Botrytis cinerea* B05.10, the [worked example](#worked-example)) present in many copies per cell | | several times the nuclear depth | | a long-read assembler may close it into a circle and flag it as circular, but it may also join copies of it end to end or leave it in pieces ([One copy per contig](mitochondria.md#one-copy)) |
 | **piece of the rDNA array** | can carry one at one end, when the array sits at a chromosome end | says little: the reads of all the copies are shared out over however many pieces the assembler made of the array | no BUSCO marker; few or no protein-coding genes | several 5.8S genes in a row (the ITS windows of the taxonomy step, one per rDNA unit) |
 | **alternative copy of a region, or noise**: a second haplotype assembled on its own, a stretch assembled twice, or a leftover of the assembly graph | | well below the genome's, because the reads of the region were split between two copies, or were few | | |
 | **contaminant**: a contig from another organism | | its own, not the genome's | | its own GC content; the screen labelled it with a genus from its BLAST hits and removed it |
@@ -107,7 +107,12 @@ without the screen. Which file is the draft depends on the mode:
 
     Because the table describes the draft, the contigs the screen removed and the mitochondrion
     get a row too, and nothing disappears silently. Evidence a mode cannot produce is `NA`, and
-    the verdict rests on the rest.
+    the verdict rests on the rest. A mitochondrial contig that FunFlux cut down to one copy
+    ([One copy per contig](mitochondria.md#one-copy)) keeps its draft length here; the length
+    after the cut is in the `final_length` column of `mitochondria/mitochondrial_copies.tsv`. In
+    `longread` and `hybrid`, when the second assembly of the mitochondrial reads replaced the
+    cut, its length is in the `reassembly_length` column of `mitochondria/mitochondrial_choice.tsv`
+    ([A second assembly from the reads](mitochondria.md#reassembly)).
 
 ## The verdict
 

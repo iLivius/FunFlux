@@ -28,7 +28,8 @@
 #     --finalize_assembly (a copy)-------------> contigs_all.fasta     (CONTIGS_ALL)
 #       --> shared/15_mitochondria.smk splits it into contigs_final.fasta (the nuclear
 #           genome; QUAST, BUSCO, ITS extraction and funannotate read this) and
-#           contigs_mitochondrial.fasta.
+#           contigs_mitochondrial.fasta (the mitochondrial contigs, cut down to one copy
+#           where the evidence is clear).
 #
 # The contamination screen always runs in this mode (SCREEN is always true for Illumina
 # reads), so all three rules below always exist.

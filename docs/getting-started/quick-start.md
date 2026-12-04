@@ -264,19 +264,20 @@ other settings change the plan as follows:
 | SignalP 6 on | `install_signalp6` once, `signalp6_annotation` per sample |
 | `parameters.tiberius.mode: off` | no `tiberius_model`, and no `tiberius_prediction` and `tiberius_gff3` per sample |
 | `parameters.its.unite_identified_only: false` | no `unite_identified`: SINTAX classifies against the whole UNITE release |
-| `parameters.contigs.screen: true` | 8 per sample: `map_contigs`, `blast_contigs`, `blob_json`, `blob_table`, `select_contigs`, `screen_mitochondria`, `finalize_assembly`, `separate_mitochondria` |
+| `parameters.contigs.screen: true` | 9 per sample: `map_contigs`, `blast_contigs`, `blob_json`, `blob_table`, `select_contigs`, `screen_mitochondria`, `finalize_assembly`, `separate_mitochondria`, `cut_mitochondria_to_one_copy` |
 | `parameters.amr.chroquetas: on` | `chroquetas_db` once, `amr_chroquetas` per sample: the AMR screen for antifungal resistance mutations ([Antifungal resistance mutations](../analysis/amr.md)) |
 
 With the funannotate database present, a local antiSMASH database, and GeneMark-ES and SignalP 6
 on, the plan has 33 jobs. The read-based modes plan more jobs per sample, for the read processing,
-the assembly, the polishing and the mapping QC:
+the assembly, the polishing, the mapping QC and, in `longread` and `hybrid`, a second assembly of
+the mitochondrion from its own reads:
 
 | Mode | Jobs in the first run of one sample |
 |---|---|
 | `contigs`, the example | 31 |
-| `illumina` | 47 |
-| `longread` | 45 (PacBio HiFi) or 50 (ONT with Medaka) |
-| `hybrid` | 62 (PacBio HiFi) or 67 (ONT with Medaka) |
+| `illumina` | 48 |
+| `longread` | 50 (PacBio HiFi) or 56 (ONT with Medaka) |
+| `hybrid` | 68 (PacBio HiFi) or 74 (ONT with Medaka) |
 
 How these counts are made up is explained on [Running FunFlux](../reference/running.md#dry-run).
 

@@ -107,7 +107,7 @@ in `contigs` mode only with `parameters.contigs.screen: true`.
 |---|---|---|---|
 | `contigs_all.fasta` | the assembly after the contamination screen and, in `longread` and `hybrid`, after polishing; mitochondrion included | the same | not written |
 | `contigs_final.fasta` | the nuclear genome: `contigs_all.fasta` without the confirmed mitochondrial contigs | every contig | the input after the contig filter, including a mitochondrial genome if the input contains one |
-| `contigs_mitochondrial.fasta` | the confirmed mitochondrial contigs; an empty file when none was confirmed | an empty file | not written |
+| `contigs_mitochondrial.fasta` | the confirmed mitochondrial contigs, each cut to one copy of the genome where the evidence is clear ([One copy per contig](analysis/mitochondria.md#one-copy)); in `longread` and `hybrid`, the second assembly of the mitochondrial reads instead when it passes its checks ([A second assembly from the reads](analysis/mitochondria.md#reassembly)); an empty file when none was confirmed | an empty file | not written |
 
 !!! note "`contigs_final.fasta` is the genome that QC, ITS and annotation read"
 

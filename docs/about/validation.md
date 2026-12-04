@@ -34,7 +34,6 @@ before it, says which version its numbers come from.
     | **contig summary** | the table `02.assembly/{sample}/eval/contig_summary.tsv`: one row per contig of the draft, with its evidence (telomeres, depth, rDNA units, genes) and a verdict such as `chromosome` or `rDNA_array` |
     | **adapter trimming** | removing the ONT sequencing adapter, and the barcode after it, from the reads before assembly; new in FunFlux 2.1.0 ([Adapter trimming and the adapter screen](../methods/adapter-trimming.md)) |
     | **barcode block** | in a native-barcoded ONT library, the 40 bp that follow the adapter: a short flank, the 24-bp barcode that marks the sample and a second flank; the adapter and this block are the 68 bp trimmed from these reads |
-    | **concatemer** | a contig that holds more than one copy of the mitochondrial genome, joined end to end; flagged (`concatemer_flag` Y) when its `length_ratio`, the contig length divided by that of the mitochondrial genome it best matches in BLAST, is above 1.5 and the assembler did not report it circular; never trimmed |
     | **MGISEQ** | a short-read sequencer from MGI Tech (DNBSEQ technology) that produces paired reads like Illumina's; FunFlux ran such reads as Illumina pairs |
 
 !!! warning "The numbers record what FunFlux does on a well-studied genome, not its accuracy on a new one"
@@ -42,7 +41,7 @@ before it, says which version its numbers come from.
     - **One genome** for ONT and Illumina reads (n = 1). Nothing here shows how FunFlux does with
       ONT or Illumina reads of other fungi. The HiFi runs, on another genome, have their own
       limitations ([below](#pacbio-hifi-reads-cordyceps-cateniannulata-gxu-8616)).
-    - **Two versions of FunFlux.** The nine runs made with FunFlux 2.0.0 were not repeated with
+    - **Versions of FunFlux.** The nine runs made with FunFlux 2.0.0 were not repeated with
       2.1.0. Version 2.1.0 changes nothing in how Illumina, MGISEQ and HiFi reads are filtered and
       assembled. Its new BLAST settings give some contigs another genus in the contamination
       screen, but with the default settings they change no genome file
@@ -57,7 +56,12 @@ before it, says which version its numbers come from.
       read depth. InterProScan asked the lookup service, got no answer and computed every match
       itself, as it now does from the start. Run again with the other changes on the runs' own
       files, the screen gave the same result in all four, and the contig summary the same
-      verdicts.
+      verdicts. FunFlux 2.2.0 cuts a mitochondrial contig that holds its genome more than once
+      down to one copy, and in the long-read modes it assembles the mitochondrial reads again.
+      No run was repeated with it; the cut was run on the runs' own mitochondrial contigs, all
+      but that of the GXU-8616 `hybrid` run, the second assembly on the reads of the four B05.10
+      runs with ONT reads, and the tables of [Other results](#other-results) and
+      [Assembly](#hifi-assembly) give what they make of them.
     - **Tiberius** has seen genes of this species. *B. cinerea* is one of the species the Tiberius
       `fungi` model was trained on ([its training list](citation.md#validation-references)). What
       Tiberius adds here may be more than it adds on a species it has not seen.
@@ -434,7 +438,9 @@ table gives it per run, with the verdicts of the contig summary
 
 | Per run | `longread` 136x | `longread` 136x, Flye | `longread` 42x + Medaka | `illumina` (2.0.0) | `hybrid` |
 |---|---|---|---|---|---|
-| Mitochondrial contigs, in `contigs_mitochondrial.fasta` (bp) | 139,240: a full copy, then 41 kb of it again and a 15.8-kb inverted copy of part of it; flagged as a concatemer | 79,494 and 2,842: together one complete copy | 116,252: a full copy with 34 kb repeated at its ends; not flagged | 82,466, plus three contigs of human mitochondrial DNA, 572 to 1,139 bp | 122,980: a full copy with 41 kb repeated at its ends, one and a half copies; not flagged |
+| Mitochondrial contigs, in `contigs_mitochondrial.fasta` of these runs (bp) | 139,240: a full copy, then 41 kb of it again and, at the end, 15.9 kb of it reversed | 79,494 and 2,842: together one complete copy | 116,252: a full copy with 34 kb repeated at its ends | 82,466, plus three contigs of human mitochondrial DNA, 572 to 1,139 bp | 122,980: a full copy with 41 kb repeated at its ends, one and a half copies |
+| The same, cut to one copy by FunFlux 2.2.0 (bp) | 82,349 | unchanged; flagged as two pieces with no circle shown | 82,370 | 82,339: the 127-bp overlap of the two ends removed | 82,369 |
+| Kept by FunFlux 2.2.0 after the second assembly of the mitochondrial reads (bp) | 82,350, one circle | 82,349, one circle | 82,371, one circle | no second assembly in `illumina` mode: the cut | 82,377, one circle |
 | Contig summary: `chromosome` | 15 | 6 | 14 | 0 | 16 |
 | `chromosome_arm` | 3 | 11 | 4 | 10 | 2 |
 | `rDNA_array` | 13 | 0 | 0 | 0 | 14 |
@@ -464,11 +470,16 @@ the contig went from about two copies to one and a half. On these reads, small c
 input changed the mitochondrion far more than the nuclear genome.
 
 - **Check a mitochondrial contig** before you use it: compare its length with a published
-  mitochondrial genome of the species, if there is one, and read `length_ratio` and
-  `concatemer_flag` in `mitochondrial_screen.tsv`
-  ([Concatemers](../analysis/mitochondria.md#concatemers)). The flag needs a `length_ratio` above
-  1.5, so it misses contigs of about one and a half copies: the `hybrid` contig (ratio 1.50) and
-  the 42x contig (1.41) are not flagged.
+  mitochondrial genome of the species, if there is one, and read the `flags` and `note` columns
+  of `mitochondria/mitochondrial_copies.tsv`
+  ([One copy per contig](../analysis/mitochondria.md#one-copy)). FunFlux 2.1.0 flagged a contig
+  of more than one copy by its length alone: only above 1.5 times the length of the closest
+  reference, and only when the assembler had not marked it circular. Of the three such contigs
+  in these runs it flagged only the 139,240-bp one. FunFlux 2.2.0 finds all three from the
+  sequence and cuts each down to one copy, and each cut covers KC832409 from end to end. Its
+  second assembly of the mitochondrial reads gives one circle of 82,349 to 82,377 bp in all four
+  runs with ONT reads, Flye's two pieces included, and that circle replaces the cut
+  ([A second assembly from the reads](../analysis/mitochondria.md#reassembly-test-data)).
 - **The three small contigs of the `illumina` run** are human mitochondrial DNA: their best BLAST
   hits, over their whole length, are human mitochondrial genomes. They most likely come from a few
   human reads in the Illumina library. FunFlux 2.0.0 confirmed them, because they match
@@ -608,7 +619,8 @@ The next table gives the contig summary verdicts of each run and its mitochondri
 | `unclassified` | 0 | 1 | 0 |
 | `mitochondrion` | 1 | 1 | 1 |
 | All contigs | 19 | 13 | 19 |
-| Mitochondrial contig, in `contigs_mitochondrial.fasta` (bp) | 49,194, circular: about two copies of the genome end to end | 24,597, circular: one copy | as the hifiasm run |
+| Mitochondrial contig, in `contigs_mitochondrial.fasta` of these runs (bp) | 49,194, circular: about two copies of the genome end to end | 24,597, circular: one copy | as the hifiasm run |
+| The same, cut to one copy by FunFlux 2.2.0 (bp) | 24,597: the second copy | 24,597, unchanged | not tested |
 
 With hifiasm, all 14 ends of the reference chromosomes and both ends of the extra contig carry a
 telomere array. With Flye, the 14 reference ends do too, but the extra 1.3 Mb has an array at one
@@ -616,15 +628,15 @@ end only and comes as three `nuclear_contig`s and one `chromosome_arm`. Flye's 0
 chromosome 7 is `unclassified`, because its read depth, 1.74 times the median, is above the 1.5
 limit.
 
-!!! warning "A circular mitochondrial contig of two copies is not flagged as a concatemer"
+!!! note "The two-copy hifiasm contig is cut to Flye's copy"
 
     The mitochondrion published for this strain is 24,712 bp
-    ([Liu et al. 2026](citation.md#validation-references)). Flye gives one copy. hifiasm marks its
-    49,194-bp contig as circular, so the concatemer flag stays `N` although the contig holds about
-    two copies. FunFlux sets the flag to `Y` only when `length_ratio` is above 1.5 and the
-    assembler did not record the contig as circular. `length_ratio` is the contig length divided by
-    the length of the mitochondrial genome it best matches in BLAST
-    ([Concatemers](../analysis/mitochondria.md#concatemers)).
+    ([Liu et al. 2026](citation.md#validation-references)). Flye gives one copy, of 24,597 bp.
+    hifiasm gives a circular contig of 49,194 bp: two copies, which differ over one stretch of
+    558 bp, where the first copy holds DNA that matches a nuclear contig. FunFlux 2.1.0 left the
+    contig as it was and did not flag it, because hifiasm had marked it circular. FunFlux 2.2.0
+    keeps the second copy, which is Flye's contig base for base, started at another point of the
+    circle ([Which copy is kept](../analysis/mitochondria.md#which-copy-is-kept)).
 
 ### Genes { #hifi-genes }
 

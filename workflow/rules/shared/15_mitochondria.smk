@@ -1,5 +1,8 @@
 # FunFlux v2.1.0 — mitochondrion screen (rules/shared/15_mitochondria.smk): find the
-# mitochondrial genome among the contigs and set it apart from the nuclear genome.
+# mitochondrial genome among the contigs, set it apart from the nuclear genome, and cut
+# each mitochondrial contig down to one copy where the assembler put the genome into it
+# more than once. In the long-read modes, also assemble the mitochondrion again from its
+# own reads, and keep that new assembly when it is one clean circle of the same genome.
 #
 # Why. A fungal cell carries two genomes: the nuclear genome (the chromosomes, tens of
 # megabases) and a small mitochondrial genome (usually some tens of kb) that exists in many
@@ -11,7 +14,7 @@
 # finds the mitochondrial contig and writes it to a file of its own, so that QUAST, BUSCO,
 # the ITS search and funannotate only ever see the nuclear genome.
 #
-# Two rules, at two different places in the workflow:
+# Three rules in every mode with the screen, at three different places in the workflow:
 #   screen_mitochondria    runs EARLY, on the draft assembly, right after the BLAST (rule
 #                          blast_contigs in shared/10_decontam.smk). It reads that BLAST
 #                          table, decides which contigs are mitochondrial, and writes a
@@ -19,7 +22,30 @@
 #   separate_mitochondria  runs LATE, when the genome is finished (decontaminated and, in
 #                          the long-read modes, polished). It reads that genome
 #                          (CONTIGS_ALL) and the list, and writes the nuclear genome
-#                          (FINAL_CONTIGS) and the mitochondrial contigs (MITO_CONTIGS).
+#                          (FINAL_CONTIGS) and the mitochondrial contigs as they are
+#                          (MITO_CONTIGS_UNCUT).
+#   cut_mitochondria_to_one_copy
+#                          runs right after the split. It compares each mitochondrial
+#                          contig with itself and with the nuclear genome, cuts it down
+#                          to one copy of the genome where the evidence is clear, flags
+#                          whatever it cannot settle, and writes the one-copy contigs
+#                          (MITO_CUT_FASTA) and a table (MITO_COPIES_TSV). In illumina
+#                          and contigs mode that file is the mitochondrial genome file
+#                          (MITO_CONTIGS).
+# Six more in the long-read modes (longread and hybrid), which assemble the mitochondrion
+# again from its own reads, as a second opinion on the cut (the section "The mitochondrion
+# assembled again from its own reads", below, says why):
+#   collect_mitochondrial_reads      the reads whose main alignment lies on a confirmed
+#                                    mitochondrial contig
+#   subsample_mitochondrial_reads    the best of them, about 100 times the genome length
+#   assemble_mitochondrion           Flye assembles those reads
+#   polish_mitochondrion_medaka      Medaka polishes the result (ONT samples with Medaka)
+#   polish_mitochondrion_polypolish  Polypolish polishes it with the Illumina pairs
+#                                    (hybrid)
+#   choose_mitochondrion             writes the mitochondrial genome file (MITO_CONTIGS):
+#                                    the new assembly when it passes five checks,
+#                                    otherwise the cut's file as it is, and a table that
+#                                    says which, and why (MITO_CHOICE_TSV)
 #
 # The order matters. The list is made on the draft, before the contig selector runs, because
 # the selector (select_contigs in shared/10_decontam.smk) has to read it: it keeps the listed
@@ -36,8 +62,39 @@
 #                             hybrid); then, in every mode, finalize_assembly -> CONTIGS_ALL
 #                             (the finished genome, mitochondrion still in it)
 #   4. separate_mitochondria  CONTIGS_ALL + CONFIRMED_MITO_IDS
-#                             -> FINAL_CONTIGS (the nuclear genome) + MITO_CONTIGS (the
-#                                mitochondrial contigs; an empty file if there are none)
+#                             -> FINAL_CONTIGS (the nuclear genome) + MITO_CONTIGS_UNCUT (the
+#                                mitochondrial contigs as they are; an empty file if there
+#                                are none)
+#   5. cut_mitochondria_to_one_copy
+#                             MITO_CONTIGS_UNCUT + FINAL_CONTIGS + MITO_SCREEN_TSV
+#                             -> MITO_SELF_HITS (BLAST of each contig against itself)
+#                                + MITO_NUCLEAR_HITS (BLAST of each contig against the
+#                                  nuclear genome)
+#                                + MITO_CUT_FASTA (one copy of the genome per contig, or the
+#                                  contig as it came, flagged): MITO_CONTIGS in illumina and
+#                                  contigs mode, MITO_CONTIGS_CUT in the long-read modes
+#                                + MITO_COPIES_TSV (one row per contig: what was found, what
+#                                  was done, and the flags)
+# In the long-read modes the chain goes on:
+#   6. collect_mitochondrial_reads
+#                             DECONTAM_BAM (the long reads aligned to the draft) +
+#                             CONFIRMED_MITO_IDS -> MITO_READS_ALL (temporary)
+#   7. subsample_mitochondrial_reads
+#                             MITO_READS_ALL + MITO_CONTIGS_CUT (for the genome length)
+#                             -> MITO_READS (about 100 times the genome length)
+#   8. assemble_mitochondrion MITO_READS -> MITO_FLYE_FASTA + MITO_FLYE_INFO (Flye's table
+#                             of contigs: which ones it closed into a circle)
+#   9. polishing              polish_mitochondrion_medaka (ONT samples with Medaka)
+#                             -> MITO_MEDAKA_FASTA; then, in hybrid mode,
+#                             polish_mitochondrion_polypolish -> MITO_POLYPOLISH_FASTA
+#  10. choose_mitochondrion   the new assembly + MITO_FLYE_INFO + MITO_READS +
+#                             MITO_CONTIGS_CUT + MITO_COPIES_TSV
+#                             -> MITO_REASSEMBLY_SELF_HITS + MITO_REASSEMBLY_CUT_HITS (BLAST
+#                                of the new assembly against itself and against the cut's
+#                                file) + MITO_REASSEMBLY_CUT_SELF_HITS (BLAST of the cut's
+#                                file against itself: versions of the genome, or pieces)
+#                                + MITO_CONTIGS (the new assembly, or the cut's file as it is)
+#                                + MITO_CHOICE_TSV (one row per sample: what was kept, and why)
 #
 # How a contig is called mitochondrial. The script,
 # workflow/scripts/15_mitochondria/mitochondria.py, never uses circularity or read depth
@@ -70,31 +127,46 @@
 #                       so nothing is protected and nothing is split off. The assembly goes
 #                       on exactly as it was.
 #   separate_confirmed  (default) the confirmed contigs are written to the list.
-# Both rules exist whenever the screen is on, whatever the mode. With off or report they
-# simply produce an empty list and an empty MITO_CONTIGS, so a finished sample has the same
-# set of files in every case.
+# The rules exist whenever the screen is on, whatever parameters.mitochondria.mode says
+# (the six of the long-read modes only in those modes). With off or report they simply
+# produce an empty list, empty mitochondrial FASTA files and tables with their header only,
+# so a finished sample has the same set of files in every case.
 #
-# Both rules are inside `if SCREEN:`. SCREEN (00_common.smk) is true in the three read-based
+# All the rules are inside `if SCREEN:`. SCREEN (00_common.smk) is true in the three read-based
 # modes and, in contigs mode, only when parameters.contigs.screen is true. The `if` is
 # decided once, when Snakemake reads the workflow, before any job runs. When SCREEN is false
 # this file defines no rule, and in contigs mode rule filter_contigs writes the final genome
 # (FINAL_CONTIGS) directly.
 #
 # These names come from 00_common.smk, where each is defined once and never worked out
-# again: SCREEN, HAS_LONG_READS, BLASTOUT, DRAFT_CONTIGS, ASSEMBLY_EVIDENCE, MITO_SCREEN_TSV,
-# CONFIRMED_MITO_IDS, CONTIGS_ALL, FINAL_CONTIGS, MITO_CONTIGS, MITOCHONDRIA_SCRIPT, MITO_MODE,
-# MITO_MIN_QCOV, MITO_MIN_RATIO, MITO_VERY_STRONG_QCOV, BLASTDB (the folder that holds
-# nodes.dmp) and LOGS.
+# again: SCREEN, HAS_LONG_READS, IS_HYBRID, BLASTOUT, DRAFT_CONTIGS, ASSEMBLY_EVIDENCE,
+# MITO_SCREEN_TSV, CONFIRMED_MITO_IDS, CONTIGS_ALL, FINAL_CONTIGS, MITO_CONTIGS_UNCUT,
+# MITO_CONTIGS, MITO_CONTIGS_CUT, MITO_CUT_FASTA, MITO_SELF_HITS, MITO_NUCLEAR_HITS,
+# MITO_COPIES_TSV, the paths of the new assembly (MITO_REASSEMBLY_DIR, MITO_READS_ALL,
+# MITO_READS, MITO_FLYE_DIR, MITO_FLYE_FASTA, MITO_FLYE_INFO, MITO_MEDAKA_DIR,
+# MITO_MEDAKA_FASTA, MITO_POLYPOLISH_DIR, MITO_POLYPOLISH_FASTA, MITO_REASSEMBLY_SELF_HITS,
+# MITO_REASSEMBLY_CUT_HITS, MITO_REASSEMBLY_CUT_SELF_HITS, MITO_CHOICE_TSV),
+# MITOCHONDRIA_SCRIPT, MITO_COPIES_SCRIPT,
+# MITO_CHOICE_SCRIPT, MITO_MODE, MITO_MIN_QCOV, MITO_MIN_RATIO, MITO_VERY_STRONG_QCOV,
+# MITO_CUTS, MITO_REASSEMBLY_DEPTH, BLASTDB (the folder that holds nodes.dmp), the read
+# files and settings the new assembly shares with the main one (DECONTAM_BAM, SEL_R1, SEL_R2,
+# FILTLONG_MIN_LENGTH, FILTLONG_LENGTH_WEIGHT, MEDAKA_SAMPLES, MEDAKA_MODEL_RESOLVED,
+# flye_read_flag(), capped_cpus(), FASTA_HEAD_CMD) and LOGS.
 #
 # conda: the path is written relative to THIS file (workflow/rules/shared/), so
 # "../../envs/python.yaml" climbs shared/ -> rules/ -> workflow/ and then goes into envs/.
-# The script uses only the Python standard library and calls no other program, so both rules
-# run in envs/python.yaml, which holds a pinned Python 3.12 and nothing else. Activating that
-# environment makes `python` that Python, instead of whatever `python` the computer has (a
-# computer with only `python3`, or an old Python, would stop the job).
+# mitochondria.py uses only the Python standard library and calls no other program, so the
+# screen and the split run in envs/python.yaml, which holds a pinned Python 3.12 and nothing
+# else. Activating that environment makes `python` that Python, instead of whatever `python`
+# the computer has (a computer with only `python3`, or an old Python, would stop the job).
+# The cut needs BLAST as well, so it runs in envs/mitochondrion.yaml, the environment of the
+# steps that work on the mitochondrial contigs after the split (BLAST+ and Python 3.12,
+# among others; the file lists them); so does choose_mitochondrion. The other rules of the
+# new assembly use the environments of the same tools in the main chain: minimap.yaml (for
+# samtools), filtlong.yaml, flye.yaml, medaka.yaml and polypolish.yaml.
 
 
-# Both rules below exist only when the contamination and mitochondrion screen is on.
+# The rules below exist only when the contamination and mitochondrion screen is on.
 if SCREEN:
 
     # ── The assembler evidence, or none: decided once for the whole run ──
@@ -173,9 +245,11 @@ if SCREEN:
     # --assembly-evidence "" is passed in the modes without assembler evidence. The script is
     # version 0.2 of the mitochondrial screen with three small changes made for FunFlux v2
     # and the species check added in FunFlux 2.1.0. Its report has the columns assembler_*,
-    # three informational columns at the end (best_mito_slen, length_ratio,
-    # concatemer_flag) and, last, best_mito_kingdom, the answer of the species check
-    # (Fungi, Metazoa, Viridiplantae, or empty). The files go to the sample's mitochondria folder,
+    # best_mito_slen (the length of the reference genome of the best organelle hit) and,
+    # last, best_mito_kingdom, the answer of the species check (Fungi, Metazoa,
+    # Viridiplantae, or empty). Whether a contig holds its genome more than once is not
+    # in this report: rule cut_mitochondria_to_one_copy below compares each mitochondrial
+    # contig with itself. The files go to the sample's mitochondria folder,
     # 02.assembly/<sample>/mitochondria/ (MITO_DIR). The script runs with the pinned Python of
     # envs/python.yaml.
     rule screen_mitochondria:
@@ -230,26 +304,31 @@ if SCREEN:
     # Produces:    FINAL_CONTIGS: the NUCLEAR genome. Every later step that looks at the
     #              assembly (assembly statistics, ITS search, gene prediction) reads this file
     #              and no other.
-    #              MITO_CONTIGS: the confirmed mitochondrial contig(s), kept as a delivered
-    #              file; an empty file when none was confirmed (or the mode is off or report).
+    #              MITO_CONTIGS_UNCUT: the confirmed mitochondrial contig(s) exactly as they
+    #              are in CONTIGS_ALL (so after any polishing), kept as a delivered file so
+    #              that the cut below can always be checked against the original; an empty
+    #              file when none was confirmed (or the mode is off or report).
     # Consumed by: FINAL_CONTIGS by rule genome_assembly_evaluation and rule completeness
-    #              (QUAST and BUSCO, shared/20_qc.smk), rule its_windows (shared/30_taxonomy.smk)
-    #              and rule funannotate_preprocess (shared/40_annotation.smk). With the AMR
-    #              screen on, rule amr_chroquetas (shared/50_amr.smk) reads both files:
-    #              FINAL_CONTIGS for the nuclear targets, MITO_CONTIGS for cytochrome b, which
-    #              the mitochondrion encodes. MITO_CONTIGS is a delivered file; in contigs mode
-    #              rule all asks for it.
+    #              (QUAST and BUSCO, shared/20_qc.smk), rule its_windows (shared/30_taxonomy.smk),
+    #              rule funannotate_preprocess (shared/40_annotation.smk), and, with the AMR
+    #              screen on, rule amr_chroquetas (shared/50_amr.smk) for the nuclear targets.
+    #              Rule cut_mitochondria_to_one_copy below reads both files: it cuts
+    #              MITO_CONTIGS_UNCUT down to one copy. Its result becomes MITO_CONTIGS, the
+    #              file that the later steps read for the mitochondrial genome, directly in
+    #              illumina and contigs mode, and through rule choose_mitochondrion in the
+    #              long-read modes.
     #
-    # Notes: the input is CONTIGS_ALL, and the two outputs sit in the sample's assembly folder,
-    # contigs_final.fasta (the nuclear genome) and contigs_mitochondrial.fasta. The script runs
-    # with the pinned Python of envs/python.yaml.
+    # Notes: the input is CONTIGS_ALL; the nuclear genome goes to the sample's assembly folder
+    # as contigs_final.fasta, the uncut mitochondrial contigs to its mitochondria folder as
+    # contigs_mitochondrial_uncut.fasta. The script runs with the pinned Python of
+    # envs/python.yaml.
     rule separate_mitochondria:
         input:
             contigs = CONTIGS_ALL,
             confirmed_ids = CONFIRMED_MITO_IDS,
         output:
             nuclear = FINAL_CONTIGS,
-            mitochondrial = MITO_CONTIGS,
+            mitochondrial = MITO_CONTIGS_UNCUT,
         params:
             script = MITOCHONDRIA_SCRIPT,
         conda:
@@ -264,3 +343,706 @@ if SCREEN:
               --nuclear-fasta {output.nuclear:q} \
               --mitochondrial-fasta {output.mitochondrial:q} > {log} 2>&1
             """
+
+
+    # ───────────── cut_mitochondria_to_one_copy: one copy of the genome per contig ─────────────
+    # Why. The mitochondrial genome is a small circle present in many copies per cell, so its
+    # reads are far deeper than those of the nuclear genome. Long-read assemblers often go
+    # round such a circle more than once: the contig then holds the genome one and a half or
+    # two times, or one copy with its start repeated at its end, sometimes followed by a
+    # reversed piece. Every gene on it would be there twice. SPAdes (illumina mode) closes a
+    # circle with a short overlap of its two ends instead. This rule finds those contigs and
+    # cuts each down to one copy of the genome, but only where the evidence is clear: the cut
+    # is not proof, so everything it cannot settle is left as it came and flagged.
+    #
+    # Takes in:    MITO_CONTIGS_UNCUT, the mitochondrial contigs from separate_mitochondria
+    #              above (an empty file when none was confirmed, or the mode is off or report);
+    #              FINAL_CONTIGS, the nuclear genome from the same rule; and MITO_SCREEN_TSV,
+    #              the screen's report, for the assembler's mark of a closed circle (column
+    #              assembler_circular, filled in the long-read modes only).
+    # Does:        three steps.
+    #              1. blastn compares every mitochondrial contig with itself: the same file is
+    #                 the query and the subject. Besides the match of each base with itself, a
+    #                 contig that holds its genome more than once matches itself a second time,
+    #                 shifted by the length of one copy, and a reversed piece at one end (a
+    #                 "fold-back") matches its neighbour on the opposite strand.
+    #                   -task megablast  BLAST's default mode, written out: the mode for
+    #                                    near-identical sequences, which copies of one genome
+    #                                    are.
+    #                   -dust no         BLAST normally skips simple, low-complexity sequence
+    #                                    (long runs of A and T, common in fungal mitogenomes)
+    #                                    when it looks for places where a match can start.
+    #                                    Turned off so that every stretch can start one; on
+    #                                    the public B05.10 and GXU-8616 contigs the matches
+    #                                    were the same either way.
+    #                   -evalue 1e-20    keeps only matches far too long to be chance (the
+    #                                    shortest on the B05.10 contigs was 82 bp); a copy is
+    #                                    thousands of bases long.
+    #                   -outfmt          the nine columns mito_copies.py reads, in its order.
+    #              2. blastn compares the same contigs with the nuclear genome, with the same
+    #                 settings. Where two copies differ, this shows whether one version is
+    #                 nuclear DNA that the assembler joined into the mitochondrial contig (in
+    #                 GXU-8616, 558 bp of one copy are identical to a nuclear contig). It takes
+    #                 about a second for an 82 kb mitogenome against a 42 Mb nuclear genome.
+    #                 With an empty MITO_CONTIGS_UNCUT there is nothing to compare, and BLAST
+    #                 would stop with an error on the empty file, so the shell writes two empty
+    #                 tables of matches instead.
+    #              3. python mito_copies.py cut (MITO_COPIES_SCRIPT) reads the matches and calls
+    #                 each contig: one_copy; overlapping_ends (a circle closed with a short
+    #                 overlap, like the 127 bp at the two ends of the SPAdes contig of B05.10);
+    #                 more_than_one_copy; or fold_back (one copy with a reversed piece at one
+    #                 end). It then keeps one whole copy: the first, unless the copies differ
+    #                 over a stretch and only the first copy's version matches the nuclear
+    #                 genome, in which case the last copy is kept. It cuts nothing, and writes
+    #                 the contig as it came, when the copies are less than 99 % identical, when
+    #                 they differ and the nuclear genome does not say which version is right,
+    #                 or, in illumina mode, for anything but two ends that overlap exactly
+    #                 (--cuts, from MITO_CUTS in 00_common.smk). Contig names and FASTA header
+    #                 lines stay as they were. The script's opening text gives every rule and
+    #                 the reason for each limit.
+    # Produces:    MITO_CUT_FASTA: one copy per contig (or the contig as it came, flagged);
+    #              an empty file when there is no mitochondrial contig. In illumina and
+    #              contigs mode this is MITO_CONTIGS, the mitochondrial genome file itself.
+    #              In the long-read modes it is MITO_CONTIGS_CUT, in the mitochondria folder,
+    #              and rule choose_mitochondrion (below) writes MITO_CONTIGS: this file as it
+    #              is, or the new assembly of the mitochondrial reads when that passes every
+    #              check.
+    #              MITO_COPIES_TSV: one row per contig (a header line alone when there is no
+    #              mitochondrial contig): the call, the number of copies, the length of one
+    #              copy, where the copies differ and which version matches the nuclear genome,
+    #              the reversed end piece, the longest repeat inside the genome, whether the
+    #              genome is shown to be a closed circle, the action (unchanged,
+    #              cut_to_one_copy, not_cut), the bases kept, the flags, and a note in plain
+    #              sentences.
+    #              MITO_SELF_HITS and MITO_NUCLEAR_HITS: the BLAST matches, kept as the
+    #              evidence behind each decision.
+    # Consumed by: MITO_CONTIGS (whichever rule writes it) by the contig summary (rule
+    #              contig_summary, shared/25_contig_summary.smk, for the contig names) and,
+    #              with the AMR screen on, rule amr_chroquetas (shared/50_amr.smk, for
+    #              cytochrome b, which the mitochondrion encodes); it is a delivered file,
+    #              which rule all asks for. In the long-read modes MITO_CONTIGS_CUT is read
+    #              by rule subsample_mitochondrial_reads (for the genome length) and rule
+    #              choose_mitochondrion (below), and is delivered too.
+    #              MITO_COPIES_TSV is a delivered file, which rule all asks for; rule
+    #              choose_mitochondrion reads it as well (the copy_length and flags columns).
+    #
+    # Flags. Whatever needs a person's eye gets a word in the table's flags column, a sentence
+    # in its note column, and a "[FunFlux] WARNING" line in the log and on the console:
+    # copies_differ, copies_not_identical, extra_copy_not_removed, reversed_piece_not_removed,
+    # end_overlap_not_removed, long_repeat, circle_not_shown and several_mitochondrial_contigs
+    # (the script's opening text says what each means). Each contig also gets one "[FunFlux]
+    # NOTE" sentence, for example "ptg000029l (122980 bp): 1.49 copies of 82369 bp (...); cut
+    # to one copy, bases 1-82369 (82369 bp)." The shell copies these lines from the log to
+    # the console, as rule telomere_units does (25_contig_summary.smk). The command runs in
+    # envs/mitochondrion.yaml, which pins BLAST+ 2.16.0 (the version of envs/blast.yaml) and
+    # Python 3.12. One thread is enough: both searches together take about two seconds.
+    rule cut_mitochondria_to_one_copy:
+        input:
+            contigs = MITO_CONTIGS_UNCUT,
+            nuclear = FINAL_CONTIGS,
+            screen_report = MITO_SCREEN_TSV,
+        output:
+            self_hits = MITO_SELF_HITS,
+            nuclear_hits = MITO_NUCLEAR_HITS,
+            table = MITO_COPIES_TSV,
+            one_copy = MITO_CUT_FASTA,
+        params:
+            script = MITO_COPIES_SCRIPT,
+            cuts = MITO_CUTS,
+        conda:
+            "../../envs/mitochondrion.yaml"
+        log:
+            LOGS + "/cut_mitochondria_to_one_copy_{sample}.log"
+        shell:
+            """
+            set -euo pipefail
+
+            # Start a fresh log; the steps below add to it. (`: > file` writes an empty
+            # file: ":" is the shell's command that does nothing.)
+            : > {log}
+
+            # Steps 1 and 2: the two comparisons, or two empty tables of matches when
+            # there is no mitochondrial contig ([ -s file ] is true for a file that is
+            # not empty).
+            if [ -s {input.contigs:q} ]; then
+                blastn -task megablast \
+                    -query {input.contigs:q} \
+                    -subject {input.contigs:q} \
+                    -dust no \
+                    -evalue 1e-20 \
+                    -outfmt "6 qseqid sseqid qstart qend sstart send length pident qlen" \
+                    -out {output.self_hits:q} 2>> {log}
+                blastn -task megablast \
+                    -query {input.contigs:q} \
+                    -subject {input.nuclear:q} \
+                    -dust no \
+                    -evalue 1e-20 \
+                    -outfmt "6 qseqid sseqid qstart qend sstart send length pident qlen" \
+                    -out {output.nuclear_hits:q} 2>> {log}
+            else
+                : > {output.self_hits:q}
+                : > {output.nuclear_hits:q}
+            fi
+
+            # Step 3: the decision for each contig. Keep the script's exit status instead
+            # of letting a failure end the shell at once: in strict mode (set -e) the shell
+            # would stop at the failing script, before the grep below, and the ERROR line
+            # would stay in the log. The part after || runs only when the script fails and
+            # stores its status.
+            status=0
+            python {params.script:q} cut \
+                --contigs {input.contigs:q} \
+                --self-hits {output.self_hits:q} \
+                --nuclear-hits {output.nuclear_hits:q} \
+                --screen-report {input.screen_report:q} \
+                --cuts {params.cuts:q} \
+                --table {output.table:q} \
+                --one-copy-fasta {output.one_copy:q} \
+                --sample {wildcards.sample:q} >> {log} 2>&1 || status=$?
+
+            # Copy the script's NOTE and WARNING lines, or its ERROR line, to the console,
+            # then end the job with the script's own status.
+            grep -F '[FunFlux]' {log} >&2 || true
+            exit "$status"
+            """
+
+
+    # ═══════════ The mitochondrion assembled again from its own reads (longread, hybrid) ═══════════
+    # Why. The cut above can only work with the contig the assembler of the whole genome
+    # made. That assembler (hifiasm or Flye) is tuned for the nuclear genome, and the
+    # mitochondrion often comes out of it in an awkward shape: extra copies, a reversed piece
+    # at one end, or a circle broken into two pieces. The cut repairs the clear cases and
+    # flags the rest. In the long-read modes the reads of the mitochondrion are at hand, so
+    # these rules also assemble them on their own, as a second opinion:
+    #   collect_mitochondrial_reads      the reads whose main alignment lies on a confirmed
+    #                                    mitochondrial contig
+    #   subsample_mitochondrial_reads    the best of them, about 100 times the genome length
+    #   assemble_mitochondrion           Flye assembles those reads
+    #   polish_mitochondrion_medaka      Medaka polishes the result (ONT samples with Medaka)
+    #   polish_mitochondrion_polypolish  Polypolish polishes it with the Illumina pairs
+    #                                    (hybrid)
+    #   choose_mitochondrion             keeps the new assembly when it is one circular copy
+    #                                    of the same genome, as long as the cut said one copy
+    #                                    is, and otherwise the cut's result, unchanged
+    # The new assembly uses Flye whatever parameters.<mode>.assembler says: on a small
+    # circle Flye closes the circle and says so in its table of contigs, which the choice
+    # needs. Every step tolerates an empty input (no mitochondrial contig was confirmed, or
+    # an earlier step of this chain could not deliver) and then writes empty files, so the
+    # run goes on and the choice keeps the cut's result. A failure of Flye, Medaka or
+    # Polypolish here is not fatal either, for the same reason: it prints a [FunFlux] WARNING
+    # line, and the cut's result is kept.
+    #
+    # The rules exist only in the long-read modes (HAS_LONG_READS, 00_common.smk): illumina
+    # and contigs mode have no long reads, and there the cut writes the mitochondrial genome
+    # file itself (MITO_CUT_FASTA is then MITO_CONTIGS).
+    if HAS_LONG_READS:
+
+        # ── Which polished file each step reads, per sample ──
+        # The polishing follows the main assembly's chain: Medaka for ONT samples when Medaka
+        # is on (MEDAKA_SAMPLES, 00_common.smk section 13), then, in hybrid mode, Polypolish
+        # for every sample. A PacBio HiFi sample in longread mode is not polished, as its whole
+        # genome is not. Three small functions answer, for one sample, what a step reads or
+        # reports; Snakemake calls them with the sample's name.
+        #   mito_polypolish_input: what Polypolish corrects (hybrid only): the Medaka result,
+        #                          or Flye's assembly when Medaka does not run for the sample
+        #   mito_reassembly:       the finished new assembly that choose_mitochondrion judges
+        #   mito_polishing:        the polishing that followed Flye, in the words the table
+        #                          of choose_mitochondrion uses: medaka, polypolish,
+        #                          medaka,polypolish or none
+        def mito_polypolish_input(wildcards):
+            if wildcards.sample in MEDAKA_SAMPLES:
+                return MITO_MEDAKA_FASTA.format(sample=wildcards.sample)
+            return MITO_FLYE_FASTA.format(sample=wildcards.sample)
+
+        def mito_reassembly(wildcards):
+            if IS_HYBRID:
+                return MITO_POLYPOLISH_FASTA.format(sample=wildcards.sample)
+            if wildcards.sample in MEDAKA_SAMPLES:
+                return MITO_MEDAKA_FASTA.format(sample=wildcards.sample)
+            return MITO_FLYE_FASTA.format(sample=wildcards.sample)
+
+        def mito_polishing(wildcards):
+            steps = []
+            if wildcards.sample in MEDAKA_SAMPLES:
+                steps.append("medaka")
+            if IS_HYBRID:
+                steps.append("polypolish")
+            if not steps:
+                return "none"
+            return ",".join(steps)
+
+
+        # ───────────── collect_mitochondrial_reads: the reads of the mitochondrion ─────────────
+        # Takes in:    DECONTAM_BAM and its index, the filtered long reads aligned to the
+        #              draft assembly (rule map_contigs, shared/10_decontam.smk), and
+        #              CONFIRMED_MITO_IDS, the draft contigs the screen confirmed as
+        #              mitochondrial (rule screen_mitochondria above).
+        # Does:        1. samtools idxstats lists every contig of the draft with its length
+        #                 (from the BAM's index); awk keeps the confirmed contigs and writes
+        #                 each as one line of a BED file (name, 0, length): the whole contig as
+        #                 a region. A BED file instead of names on the command line, because
+        #                 samtools would read a name that contains ":" or "-" as a position.
+        #              2. samtools view -F 0x904 takes the alignments on those regions, except
+        #                 three kinds (0x904 is the sum of the three flags): reads that did not
+        #                 align (0x4), and the secondary (0x100) and supplementary (0x800)
+        #                 alignments of a read. What is left is each read's MAIN alignment, so
+        #                 a read is taken when its best place in the whole draft is the
+        #                 mitochondrion. A nuclear read that only carries a short piece of
+        #                 mitochondrial DNA (a NUMT, a nuclear insertion of mitochondrial DNA)
+        #                 has its main alignment on its nuclear contig and stays out.
+        #                 --region-file uses the BAM's index to jump to the regions.
+        #              3. samtools fastq writes those reads back as FASTQ.
+        #              With no confirmed contig the list is empty, and an empty file is written.
+        # Produces:    MITO_READS_ALL (temporary: Snakemake deletes it once the next rule has
+        #              read it), and the BED file, also temporary.
+        # Consumed by: subsample_mitochondrial_reads below.
+        # Threads: one. The BAM's index makes this a matter of seconds to minutes.
+        rule collect_mitochondrial_reads:
+            input:
+                bam = DECONTAM_BAM,
+                bai = DECONTAM_BAM + ".bai",
+                confirmed_ids = CONFIRMED_MITO_IDS,
+            output:
+                regions = temp(MITO_REASSEMBLY_DIR + "/mitochondrial_contigs.bed"),
+                reads = temp(MITO_READS_ALL),
+            conda:
+                "../../envs/minimap.yaml"
+            log:
+                LOGS + "/collect_mitochondrial_reads_{sample}.log"
+            shell:
+                """
+                set -euo pipefail
+                : > {log}
+
+                # 1. The confirmed contigs as whole-contig regions. awk reads two inputs:
+                # first the list of confirmed names (NR == FNR is true only while it reads
+                # the first file), then the idxstats table from the pipe ("-"), whose
+                # columns are name, length, mapped reads, unmapped reads.
+                samtools idxstats {input.bam:q} 2>> {log} | \
+                    awk 'NR == FNR {{ wanted[$1] = 1; next }} ($1 in wanted) {{ print $1 "\t0\t" $2 }}' \
+                        {input.confirmed_ids:q} - > {output.regions:q}
+
+                # 2. and 3. The main alignments on those regions, as FASTQ; or an empty
+                # file when no contig was confirmed ([ -s file ] is true for a file that is
+                # not empty).
+                if [ -s {output.regions:q} ]; then
+                    samtools view -u -F 0x904 --region-file {output.regions:q} {input.bam:q} 2>> {log} | \
+                        samtools fastq - > {output.reads:q} 2>> {log}
+                else
+                    : > {output.reads:q}
+                fi
+                read_count=$(( $(wc -l < {output.reads:q}) / 4 ))
+                echo "reads whose main alignment lies on a confirmed mitochondrial contig: $read_count" >> {log}
+                """
+
+
+        # ───────────── subsample_mitochondrial_reads: about 100 times the genome length ─────────────
+        # Takes in:    MITO_READS_ALL (above), and MITO_CUT_FASTA, the cut's one-copy file
+        #              (rule cut_mitochondria_to_one_copy above), whose total length stands
+        #              for the length of the genome.
+        # Does:        works out the target, MITO_REASSEMBLY_DEPTH (100) times that length in
+        #              bases, and runs Filtlong with it: Filtlong ranks the reads by length
+        #              and quality and keeps the best ones until the target is reached. The
+        #              minimum read length and the weight of length against quality are the
+        #              sample's own Filtlong settings (parameters.<mode>.filtlong.min_length
+        #              and length_weight). Long reads matter most here: a read longer than a
+        #              repeat of the genome lets Flye tell the repeat's copies apart. When
+        #              there are fewer bases than the target, Filtlong keeps them all. With
+        #              no reads, or no cut file to measure, an empty file is written.
+        # Produces:    MITO_READS, kept (16 MB for an 82 kb genome) so that the new assembly
+        #              can be repeated by hand.
+        # Consumed by: assemble_mitochondrion and the polishing rules below, and
+        #              choose_mitochondrion (for the count of reads used).
+        # Threads: one (Filtlong uses one).
+        rule subsample_mitochondrial_reads:
+            input:
+                reads = MITO_READS_ALL,
+                one_copy = MITO_CUT_FASTA,
+            output:
+                reads = MITO_READS,
+            params:
+                depth = MITO_REASSEMBLY_DEPTH,
+                min_length = FILTLONG_MIN_LENGTH,
+                length_weight = FILTLONG_LENGTH_WEIGHT,
+            conda:
+                "../../envs/filtlong.yaml"
+            log:
+                LOGS + "/subsample_mitochondrial_reads_{sample}.log"
+            shell:
+                """
+                set -euo pipefail
+                : > {log}
+
+                # The genome length: every base of the cut file, header lines left out
+                # (grep -v keeps the lines that do NOT start with ">"; tr -d deletes the
+                # line breaks; wc -c counts what is left).
+                genome_length=$(grep -v '^>' {input.one_copy:q} | tr -d '\\n' | wc -c)
+                target=$(( genome_length * {params.depth} ))
+                echo "genome length (the cut file): $genome_length bp; target: $target bases" >> {log}
+
+                if [ -s {input.reads:q} ] && [ "$genome_length" -gt 0 ]; then
+                    filtlong \
+                        --min_length {params.min_length} \
+                        --length_weight {params.length_weight} \
+                        --target_bases "$target" \
+                        {input.reads:q} > {output.reads:q} 2>> {log}
+                else
+                    : > {output.reads:q}
+                fi
+                read_count=$(( $(wc -l < {output.reads:q}) / 4 ))
+                echo "reads kept for the new assembly: $read_count" >> {log}
+                """
+
+
+        # ───────────── assemble_mitochondrion: Flye assembles the mitochondrial reads ─────────────
+        # Takes in:    MITO_READS (above).
+        # Does:        flye with the sample's read-type option (params read_flag, from
+        #              flye_read_flag() in 00_common.smk: --pacbio-hifi for PacBio HiFi,
+        #              --nano-hq or --nano-raw for ONT, as for the main assembly with Flye) and
+        #              --iterations 5, the polishing rounds of the main Flye assembly. Flye
+        #              writes assembly.fasta and assembly_info.txt, its table of contigs, whose
+        #              column circ. says Y when Flye closed the contig into a circle. When
+        #              Flye stops with an error (for example "No disjointigs were assembled"
+        #              when the reads are too few), the shell keeps its exit status instead of
+        #              stopping (the part after || runs only when flye fails), writes a
+        #              [FunFlux] WARNING line to the log and the console, and leaves two empty
+        #              files, so that choose_mitochondrion keeps the cut's result. With no
+        #              reads Flye is not started at all.
+        # Produces:    MITO_FLYE_DIR (a directory() output: a re-run starts from an empty
+        #              folder) with MITO_FLYE_FASTA and MITO_FLYE_INFO inside it.
+        # Consumed by: the polishing rules below (the assembly), choose_mitochondrion (the
+        #              assembly of a sample without polishing, and the table of contigs for
+        #              the circle).
+        # Threads: up to 8. The reads are some MB, and Flye takes a minute or two.
+        rule assemble_mitochondrion:
+            input:
+                reads = MITO_READS,
+            output:
+                flye_dir = directory(MITO_FLYE_DIR),
+                fasta = MITO_FLYE_FASTA,
+                info = MITO_FLYE_INFO,
+            params:
+                read_flag = flye_read_flag,
+                iterations = 5,
+            threads: capped_cpus(8)
+            conda:
+                "../../envs/flye.yaml"
+            log:
+                LOGS + "/assemble_mitochondrion_{sample}.log"
+            shell:
+                """
+                mkdir -p {output.flye_dir:q}
+                : > {log}
+                if [ -s {input.reads:q} ]; then
+                    status=0
+                    flye \
+                        {params.read_flag} {input.reads:q} \
+                        --out-dir {output.flye_dir:q} \
+                        --threads {threads} \
+                        --iterations {params.iterations} >> {log} 2>&1 || status=$?
+                    if [ "$status" -ne 0 ]; then
+                        echo "[FunFlux] WARNING assemble_mitochondrion {wildcards.sample}: Flye could not assemble the mitochondrial reads (exit status $status; its messages are in {log}). The mitochondrion stays as the cut to one copy left it." | tee -a {log} >&2
+                        : > {output.fasta:q}
+                        : > {output.info:q}
+                    fi
+                else
+                    echo "No mitochondrial reads: nothing to assemble." >> {log}
+                    : > {output.fasta:q}
+                    : > {output.info:q}
+                fi
+                """
+
+
+        # ───────────── polish_mitochondrion_medaka: Medaka polishes the new assembly ─────────────
+        # Only for the samples whose whole genome Medaka polishes (MEDAKA_SAMPLES: the ONT
+        # samples, unless parameters.<mode>.medaka_model is false); the wildcard constraint
+        # below keeps the rule to them.
+        # Takes in:    MITO_FLYE_FASTA (above), MITO_READS (the reads Flye assembled), and
+        #              MEDAKA_MODEL_RESOLVED, the model rule check_medaka_model chose for the
+        #              sample (shared/12_medaka_check.smk), as for the main polishing (rule
+        #              long_read_consensus).
+        # Does:        copies Flye's assembly into Medaka's own folder first, because Medaka
+        #              writes its index files next to the assembly it polishes, and this rule
+        #              must not write into Flye's folder. Then medaka_consensus as in rule
+        #              long_read_consensus: -i the reads, -d the copy, -x (build the index
+        #              files afresh), -t the threads, -m the model, -o the folder. When Medaka
+        #              fails, a [FunFlux] WARNING line and an empty result, so that
+        #              choose_mitochondrion keeps the cut's result rather than an unpolished
+        #              assembly. With an empty assembly Medaka is not started.
+        # Produces:    MITO_MEDAKA_DIR (a directory() output) with MITO_MEDAKA_FASTA inside.
+        # Consumed by: polish_mitochondrion_polypolish (hybrid) or choose_mitochondrion.
+        # Threads: up to 4.
+        if MEDAKA_SAMPLES:
+            # The samples the rule may run for, as a regular expression: the names joined by
+            # | ("or"), each passed through re.escape() so that a dot in a name only matches
+            # a dot (the same expression rule long_read_consensus builds for itself).
+            _MITO_MEDAKA_SAMPLE_CONSTRAINT = "|".join(re.escape(sample) for sample in MEDAKA_SAMPLES)
+
+            rule polish_mitochondrion_medaka:
+                input:
+                    assembly = MITO_FLYE_FASTA,
+                    reads = MITO_READS,
+                    model = MEDAKA_MODEL_RESOLVED,
+                output:
+                    medaka_dir = directory(MITO_MEDAKA_DIR),
+                    fasta = MITO_MEDAKA_FASTA,
+                wildcard_constraints:
+                    sample = _MITO_MEDAKA_SAMPLE_CONSTRAINT,
+                threads: capped_cpus(4)
+                conda:
+                    "../../envs/medaka.yaml"
+                log:
+                    LOGS + "/polish_mitochondrion_medaka_{sample}.log"
+                shell:
+                    """
+                    mkdir -p {output.medaka_dir:q}
+                    : > {log}
+                    if [ -s {input.assembly:q} ]; then
+                        model=$(cat {input.model:q})
+                        cp {input.assembly:q} {output.medaka_dir:q}/draft.fasta
+                        status=0
+                        medaka_consensus \
+                            -i {input.reads:q} \
+                            -d {output.medaka_dir:q}/draft.fasta \
+                            -x \
+                            -t {threads} \
+                            -m "$model" \
+                            -o {output.medaka_dir:q} >> {log} 2>&1 || status=$?
+                        if [ "$status" -ne 0 ]; then
+                            echo "[FunFlux] WARNING polish_mitochondrion_medaka {wildcards.sample}: Medaka could not polish the new assembly of the mitochondrion (exit status $status, model '$model'; its messages are in {log}). The mitochondrion stays as the cut to one copy left it." | tee -a {log} >&2
+                            : > {output.fasta:q}
+                        fi
+                    else
+                        echo "No new assembly: nothing to polish." >> {log}
+                        : > {output.fasta:q}
+                    fi
+                    """
+
+
+        # ───────────── polish_mitochondrion_polypolish: the Illumina pairs correct it (hybrid) ─────────────
+        # Takes in:    mito_polypolish_input(): the Medaka result for an ONT sample with
+        #              Medaka, otherwise Flye's assembly; and SEL_R1, SEL_R2, the Illumina
+        #              pairs that rule short_read_correction uses for the whole genome (rule
+        #              map_sel_contigs, rules/hybrid/25_guide.smk).
+        # Does:        what rule short_read_correction (rules/hybrid/50_polish.smk) does for the
+        #              whole genome, on the new assembly: a copy into the rule's folder, bwa
+        #              index, bwa mem -a once per mate file, polypolish filter, polypolish
+        #              polish, then the header cut (FASTA_HEAD_CMD, 00_common.smk), which drops
+        #              the word "polypolish" that Polypolish appends to every header. One
+        #              difference: almost none of the reads come from the mitochondrion, and
+        #              bwa writes a line for every read, aligned or not, so the two SAM files
+        #              would be as large as the read files. An awk filter after each bwa mem
+        #              keeps the header lines (they start with "@") and the aligned reads
+        #              only. A read is unaligned when its FLAG (column 2) includes 4;
+        #              int($2 / 4) % 2 reads that one bit of the number (0 = aligned), in
+        #              plain awk, which has no bit operations. When a step fails, a [FunFlux]
+        #              WARNING line and an empty result, so that choose_mitochondrion keeps
+        #              the cut's result. With an empty input nothing runs.
+        # Produces:    MITO_POLYPOLISH_FASTA, kept; the working files are temporary.
+        # Consumed by: choose_mitochondrion.
+        # Threads: up to 24, for bwa mem, as for the whole genome.
+        if IS_HYBRID:
+            rule polish_mitochondrion_polypolish:
+                input:
+                    assembly = mito_polypolish_input,
+                    r1 = SEL_R1,
+                    r2 = SEL_R2,
+                output:
+                    draft_copy = temp(MITO_POLYPOLISH_DIR + "/draft.fasta"),
+                    sam_1 = temp(MITO_POLYPOLISH_DIR + "/align_1.sam"),
+                    sam_2 = temp(MITO_POLYPOLISH_DIR + "/align_2.sam"),
+                    filt_sam_1 = temp(MITO_POLYPOLISH_DIR + "/filtered_align_1.sam"),
+                    filt_sam_2 = temp(MITO_POLYPOLISH_DIR + "/filtered_align_2.sam"),
+                    fasta = MITO_POLYPOLISH_FASTA,
+                threads: capped_cpus(24)
+                conda:
+                    "../../envs/polypolish.yaml"
+                log:
+                    LOGS + "/polish_mitochondrion_polypolish_{sample}.log"
+                shell:
+                    """
+                    : > {log}
+                    : > {output.sam_1:q}
+                    : > {output.sam_2:q}
+                    : > {output.filt_sam_1:q}
+                    : > {output.filt_sam_2:q}
+                    cp {input.assembly:q} {output.draft_copy:q}
+                    if [ -s {input.assembly:q} ]; then
+                        # The five steps are joined by && in one group (the round brackets),
+                        # so that the first step that fails ends the group, and the part after
+                        # || keeps its exit status for the warning. (set -e would not do this
+                        # here: bash ignores it inside a group whose status is tested by ||.)
+                        # pipefail makes a pipe fail when bwa or polypolish fails, not only
+                        # when its last command, awk, does.
+                        status=0
+                        (
+                            set -o pipefail
+                            bwa index {output.draft_copy:q} >> {log} 2>&1 &&
+                            bwa mem -t {threads} -a {output.draft_copy:q} {input.r1:q} 2>> {log} | \
+                                awk '/^@/ || int($2 / 4) % 2 == 0' > {output.sam_1:q} &&
+                            bwa mem -t {threads} -a {output.draft_copy:q} {input.r2:q} 2>> {log} | \
+                                awk '/^@/ || int($2 / 4) % 2 == 0' > {output.sam_2:q} &&
+                            polypolish filter \
+                                --in1 {output.sam_1:q} \
+                                --in2 {output.sam_2:q} \
+                                --out1 {output.filt_sam_1:q} \
+                                --out2 {output.filt_sam_2:q} >> {log} 2>&1 &&
+                            polypolish polish \
+                                {output.draft_copy:q} \
+                                {output.filt_sam_1:q} \
+                                {output.filt_sam_2:q} 2>> {log} | \
+                                awk {FASTA_HEAD_CMD:q} > {output.fasta:q}
+                        ) || status=$?
+                        if [ "$status" -ne 0 ]; then
+                            echo "[FunFlux] WARNING polish_mitochondrion_polypolish {wildcards.sample}: Polypolish could not polish the new assembly of the mitochondrion (exit status $status; the messages are in {log}). The mitochondrion stays as the cut to one copy left it." | tee -a {log} >&2
+                            : > {output.fasta:q}
+                        fi
+                        rm -f {output.draft_copy:q}.amb {output.draft_copy:q}.ann {output.draft_copy:q}.bwt \
+                              {output.draft_copy:q}.pac {output.draft_copy:q}.sa
+                    else
+                        echo "No new assembly: nothing to polish." >> {log}
+                        : > {output.fasta:q}
+                    fi
+                    """
+
+
+
+        # ───────────── choose_mitochondrion: the new assembly or the cut, and why ─────────────
+        # Takes in:    the new assembly, as mito_reassembly() names it for the sample (Flye's,
+        #              or the polished one); MITO_FLYE_INFO, Flye's table of contigs (rule
+        #              assemble_mitochondrion); MITO_READS, the reads Flye assembled (counted
+        #              for the table); and MITO_CONTIGS_CUT and MITO_COPIES_TSV, the cut's
+        #              one-copy file and its table (rule cut_mitochondria_to_one_copy above).
+        # Does:        four steps.
+        #              1. blastn compares the cut's file with itself, all its contigs against
+        #                 all, with the settings of the cut (rule cut_mitochondria_to_one_copy
+        #                 explains each). When the cut holds more than one contig, the matches
+        #                 between them tell a contig that is another version of the genome (it
+        #                 lies within longer contigs) from a piece of it (it does not). An
+        #                 empty cut file gives an empty table instead, because BLAST would
+        #                 stop with an error on the empty file.
+        #              2. blastn compares the new assembly with itself, with the same
+        #                 settings, so that the cut's copy check (mito_copies.py) can look for
+        #                 an extra copy, overlapping ends or a reversed piece in it.
+        #              3. blastn compares the new assembly (the query) with the cut's file (the
+        #                 subject), with the same settings: how much of the new assembly is
+        #                 the same sequence as the cut's, and how identical.
+        #                 When either file is empty there is nothing to compare, so the shell
+        #                 writes two empty tables of matches instead of steps 2 and 3.
+        #              4. python mito_choice.py (MITO_CHOICE_SCRIPT) makes five checks: the new
+        #                 assembly is one contig; Flye closed it into a circle; the copy check
+        #                 finds one copy; at least 99 % of its bases match the cut's file at
+        #                 99 % identity or more; and its length lies within 1 % (at least
+        #                 100 bp) of one copy by the cut (the copy_length column of
+        #                 MITO_COPIES_TSV, added up over the contigs, but without a contig
+        #                 that is another version of a longer one). When all five pass, it
+        #                 writes the new assembly under the name of the cut's longest contig,
+        #                 with "reassembled_from_reads" after the name in the header line;
+        #                 otherwise it copies the cut's file unchanged. The script's opening
+        #                 text gives the reason for each check and limit.
+        # Produces:    MITO_CONTIGS: the mitochondrial genome file (the new assembly, or the
+        #              cut's file); an empty file when there is no mitochondrial contig.
+        #              MITO_CHOICE_TSV: one row per sample (a header line alone when there is
+        #              no mitochondrial contig): what was kept, the reason in one word, the
+        #              measures of the new assembly, the cut's contigs left out as versions,
+        #              the flags and a note in plain sentences.
+        #              MITO_REASSEMBLY_CUT_SELF_HITS, MITO_REASSEMBLY_SELF_HITS and
+        #              MITO_REASSEMBLY_CUT_HITS: the BLAST matches, kept as the evidence
+        #              behind the choice.
+        # Consumed by: MITO_CONTIGS by the contig summary and the AMR screen (rule
+        #              cut_mitochondria_to_one_copy above lists them); it is a delivered
+        #              file. MITO_CHOICE_TSV is a delivered file, which rule all asks for.
+        #
+        # Flag. A new assembly that is one clean circle (the first three checks pass) but
+        # disagrees with the cut in its sequence or its length gets the flag
+        # reassembly_differs: a word in the table's flags column, a sentence in its note column
+        # and a "[FunFlux] WARNING" line in the log and on the console. Two assemblies of the
+        # same reads should agree, so one of them is wrong somewhere, and the check cannot tell
+        # which; the cut's file is kept. Every outcome also gets one "[FunFlux] NOTE" line,
+        # which the shell copies from the log to the console, as the cut does. The command
+        # runs in envs/mitochondrion.yaml (BLAST+ 2.16.0 and Python 3.12), on one thread:
+        # the three searches together take about a second.
+        rule choose_mitochondrion:
+            input:
+                reassembly = mito_reassembly,
+                flye_info = MITO_FLYE_INFO,
+                reads = MITO_READS,
+                cut = MITO_CONTIGS_CUT,
+                copies_table = MITO_COPIES_TSV,
+            output:
+                cut_self_hits = MITO_REASSEMBLY_CUT_SELF_HITS,
+                self_hits = MITO_REASSEMBLY_SELF_HITS,
+                cut_hits = MITO_REASSEMBLY_CUT_HITS,
+                table = MITO_CHOICE_TSV,
+                fasta = MITO_CONTIGS,
+            params:
+                script = MITO_CHOICE_SCRIPT,
+                polishing = mito_polishing,
+            conda:
+                "../../envs/mitochondrion.yaml"
+            log:
+                LOGS + "/choose_mitochondrion_{sample}.log"
+            shell:
+                """
+                set -euo pipefail
+                : > {log}
+
+                # Step 1: the cut's file against itself, or an empty table of matches when
+                # the cut's file is empty ([ -s file ] is true for a file that is not empty).
+                if [ -s {input.cut:q} ]; then
+                    blastn -task megablast \
+                        -query {input.cut:q} \
+                        -subject {input.cut:q} \
+                        -dust no \
+                        -evalue 1e-20 \
+                        -outfmt "6 qseqid sseqid qstart qend sstart send length pident qlen" \
+                        -out {output.cut_self_hits:q} 2>> {log}
+                else
+                    : > {output.cut_self_hits:q}
+                fi
+
+                # Steps 2 and 3, or two empty tables of matches when there is nothing to
+                # compare.
+                if [ -s {input.reassembly:q} ] && [ -s {input.cut:q} ]; then
+                    blastn -task megablast \
+                        -query {input.reassembly:q} \
+                        -subject {input.reassembly:q} \
+                        -dust no \
+                        -evalue 1e-20 \
+                        -outfmt "6 qseqid sseqid qstart qend sstart send length pident qlen" \
+                        -out {output.self_hits:q} 2>> {log}
+                    blastn -task megablast \
+                        -query {input.reassembly:q} \
+                        -subject {input.cut:q} \
+                        -dust no \
+                        -evalue 1e-20 \
+                        -outfmt "6 qseqid sseqid qstart qend sstart send length pident qlen" \
+                        -out {output.cut_hits:q} 2>> {log}
+                else
+                    : > {output.self_hits:q}
+                    : > {output.cut_hits:q}
+                fi
+
+                # Step 4: the choice. The script's exit status is kept rather than letting a
+                # failure end the shell at once, so that the grep below still copies its
+                # ERROR line to the console (rule cut_mitochondria_to_one_copy does the same).
+                status=0
+                python {params.script:q} \
+                    --cut {input.cut:q} \
+                    --copies-table {input.copies_table:q} \
+                    --reassembly {input.reassembly:q} \
+                    --flye-info {input.flye_info:q} \
+                    --reads {input.reads:q} \
+                    --self-hits {output.self_hits:q} \
+                    --cut-hits {output.cut_hits:q} \
+                    --hits-between-cut-contigs {output.cut_self_hits:q} \
+                    --polishing {params.polishing:q} \
+                    --table {output.table:q} \
+                    --fasta {output.fasta:q} \
+                    --sample {wildcards.sample:q} >> {log} 2>&1 || status=$?
+
+                # Copy the NOTE and WARNING lines, or the ERROR line, to the console, then end
+                # the job with the script's own status.
+                grep -F '[FunFlux]' {log} >&2 || true
+                exit "$status"
+                """

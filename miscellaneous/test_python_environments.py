@@ -248,6 +248,8 @@ def test_the_reader_finds_the_rules_that_run_python():
         "select_contigs": "../../envs/python.yaml",
         "screen_mitochondria": "../../envs/python.yaml",
         "separate_mitochondria": "../../envs/python.yaml",
+        "cut_mitochondria_to_one_copy": "../../envs/mitochondrion.yaml",
+        "choose_mitochondrion": "../../envs/mitochondrion.yaml",
         "normalize_funannotate_db": "../../envs/python.yaml",
         "augustus_model_check": "../../envs/python.yaml",
         "assembly_evidence": "../../envs/python.yaml",

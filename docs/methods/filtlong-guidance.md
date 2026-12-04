@@ -56,9 +56,9 @@ Three sources weigh against making the guidance the default:
   guided run has 34 contigs and the unguided run 33, and in both, each of the 18 chromosomes is in
   one contig ([Assembly per mode](../about/validation.md#assembly)). Neither run gave the
   mitochondrion as one circular contig. The guided run gave about one and a half copies
-  (122,980 bp), and the unguided run a 139,240-bp contig flagged as a concatemer. On these reads
-  the mitochondrion changes with small changes in the input, such as the adapter trimming, so the
-  difference cannot be put down to the guidance
+  (122,980 bp), and the unguided run a 139,240-bp contig: one and a half copies and a reversed
+  piece at its end. On these reads the mitochondrion changes with small changes in the input, such
+  as the adapter trimming, so the difference cannot be put down to the guidance
   ([Other results](../about/validation.md#other-results)).
 
 !!! warning "Guidance can break an assembly apart at repeats"
@@ -172,7 +172,11 @@ default and its two alternatives:
 To compare them on your own data, record for each run the contig count, N50, the mitochondrion's
 length and topology, and BUSCO. QUAST and BUSCO, in `02.assembly/{sample}/eval/`, give the contig
 count, N50 and completeness. `mitochondria/mitochondrial_screen.tsv` gives the length of the
-mitochondrial contig, its topology in the `assembler_circular` column, and its `concatemer_flag`, which marks a contig that may hold two copies of
-the mitochondrial genome joined end to end. The flag is `Y` only when `length_ratio` is above 1.5
-and the assembler did not record the contig as circular
-([Mitochondria](../analysis/mitochondria.md)).
+mitochondrial contig and its topology, in the `assembler_circular` column.
+`mitochondria/mitochondrial_copies.tsv` says whether the contig held more than one copy of the
+genome (`verdict`, `copies`) and how long it is after the cut to one copy (`final_length`)
+([One copy per contig](../analysis/mitochondria.md#one-copy)).
+`mitochondria/mitochondrial_choice.tsv` says whether the second assembly of the mitochondrial
+reads replaced the cut (`kept`), how long it is (`reassembly_length`) and whether Flye closed it
+into a circle (`reassembly_circular`)
+([A second assembly from the reads](../analysis/mitochondria.md#reassembly)).

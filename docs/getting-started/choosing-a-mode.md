@@ -158,8 +158,10 @@ contamination, and core_nt is at hand.
 | off | The FASTA is already a nuclear genome, for example the `contigs_final.fasta` of an earlier FunFlux run that split the mitochondrion off. |
 | off | core_nt is not available: the screen needs `directories.blast_db` with core_nt, `taxdb.btd`, `taxdb.bti`, `nodes.dmp` and `names.dmp`. |
 
-With the default `parameters.decontamination.mode: off`, the screen removes no contig and only
-splits off the confirmed mitochondrion. The screen adds 8 jobs per sample.
+With the default `parameters.decontamination.mode: off`, the screen removes no contig. It only
+splits off the confirmed mitochondrion and cuts it down to one copy of the genome where the
+evidence is clear ([One copy per contig](../analysis/mitochondria.md#one-copy)). The screen adds
+9 jobs per sample.
 
 Without reads, the contigs are mapped against themselves only because BlobTools needs a BAM file.
 That coverage carries no information, and a contig is confirmed as mitochondrial by BLAST alone,
