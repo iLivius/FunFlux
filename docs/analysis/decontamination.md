@@ -150,7 +150,7 @@ sequenced fungus need not be its true genus
 `include` mode without any genus stops the run before any job starts:
 
 ```text
-[FunFlux] parameters.decontamination: mode include keeps only the genera you name, but no genus is given for sample(s) S. Name the genus in include_genera, in include_genera_by_sample (one row per sample) or in the include_genera column of sample_overrides.
+[FunFlux] ERROR parameters.decontamination: mode include keeps only the genera you name, but no genus is given for sample(s) S. Name the genus in include_genera, in include_genera_by_sample (one row per sample) or in the include_genera column of sample_overrides.
 ```
 
 `discard_no_hit` accepts true/false, yes/no, on/off or 1/0. It changes which contigs are kept only
@@ -229,7 +229,7 @@ three files against the samples of the run and stops in these cases.
 
 The messages of the first four checks name the key and the file and, for a bad row, its sample,
 for example
-`[FunFlux] parameters.decontamination.sample_overrides: sample 'S' has mode 'M' in '<table>'; the mode column must be off, include, exclude or blank (blank keeps the run-wide mode).`
+`[FunFlux] ERROR parameters.decontamination.sample_overrides: sample 'S' has mode 'M' in '<table>'; the mode column must be off, include, exclude or blank (blank keeps the run-wide mode).`
 Without the screen, the files are not read and not checked. A table edited after the dry run is
 checked again when `select_contigs` runs, and a faulty one then stops that step, with a Python
 error in `logs/select_contigs_{sample}.log`.
@@ -290,7 +290,7 @@ mislabel, and every contig with another label, genuine genome included, was remo
 `auto` in `parameters.decontamination.mode` stops every run before any job starts:
 
 ```text
-[FunFlux] parameters.decontamination.mode: 'auto' is not available in FunFlux. BLAST genus labels are unreliable for poorly sequenced fungi, so auto can remove most of the genome. Use off (the default), read contig_taxonomy_decisions.tsv, then exclude the contaminant genera or include the genera that BLAST assigned to the isolate's own contigs.
+[FunFlux] ERROR parameters.decontamination.mode: 'auto' is not available in FunFlux. BLAST genus labels are unreliable for poorly sequenced fungi, so auto can remove most of the genome. Use off (the default), read contig_taxonomy_decisions.tsv, then exclude the contaminant genera or include the genera that BLAST assigned to the isolate's own contigs.
 ```
 
 In the mode column of `sample_overrides`, `auto` stops the run with the same explanation, but only

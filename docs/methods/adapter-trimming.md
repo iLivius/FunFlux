@@ -49,13 +49,14 @@ The key goes in the block named after the mode, `parameters.longread` or `parame
 
 | `ont_adapter` | Effect |
 |---|---|
-| `detect` (the default; also empty) | FunFlux works the sequence out from the reads, or leaves reads that are already trimmed as they are |
+| `detect` (the default; also empty, an unquoted `null`, `true`, `yes` or `on`) | FunFlux works the sequence out from the reads, or leaves reads that are already trimmed as they are |
 | a sequence of 20 to 200 bases of A, C, G and T | that sequence is trimmed, as written |
-| `off` (also `false`, `no`, `none`) | no trimming: Filtlong reads the raw reads, as in FunFlux v2.0.0 |
+| `off` (also `false`, `no`, `none`, or `null` in quotes) | no trimming: Filtlong reads the raw reads, as in FunFlux v2.0.0 |
 
 A sequence that is a short unit repeated end to end, such as a telomere repeat, is refused when the
 workflow starts. A sequence shorter than 50 bp gets a NOTE, because fastplong then trims it only at
-the read ends (see below). The contig adapter screen has no thresholds to set.
+the read ends (see below). A sequence that lacks the 20 bp core of the adapter (next section) gets
+a NOTE too, and is still trimmed as written. The contig adapter screen has no thresholds to set.
 
 ## How the sequence is found
 

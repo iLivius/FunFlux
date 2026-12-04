@@ -17,7 +17,9 @@
           - paths written from inside workflow/ (rules/..., scripts/..., envs/...)
             are checked;
           - path templates and web addresses are left alone;
-          - the summary says what each count holds.)
+          - the summary says what each count holds.
+      * A rule made with "use rule <rule> as <name>" counts as defined, as a rule made
+        with "rule <name>:" does.)
 
 WHY THIS EXISTS
     Comments go out of date without anyone noticing. A rule gets renamed, a stage
@@ -442,10 +444,13 @@ def collect_defined_rules():
 
     Reads the Snakemake files among source_files() (the .smk files and the files named
     in SOURCE_NAMES, see is_snakemake_file) and keeps the name from every line of the
-    form "rule <name>:". Called by check().
+    form "rule <name>:", and the new name from every line of the form
+    "use rule <rule> as <name>" (followed by "with:" when the copy changes something),
+    Snakemake's way of making a copy of a rule under a new name. Called by check().
     """
     names = set()
     pattern = re.compile(r"^\s*rule\s+([a-z_][a-z0-9_]*)\s*:")
+    copy_pattern = re.compile(r"^\s*use\s+rule\s+[a-z_][a-z0-9_]*\s+as\s+([a-z_][a-z0-9_]*)")
     for path in source_files():
         if not is_snakemake_file(path):
             continue
@@ -454,6 +459,10 @@ def collect_defined_rules():
                 match = pattern.match(line)
                 if match:
                     names.add(match.group(1))
+                    continue
+                copy_match = copy_pattern.match(line)
+                if copy_match:
+                    names.add(copy_match.group(1))
     return names
 
 

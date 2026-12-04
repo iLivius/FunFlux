@@ -36,7 +36,7 @@ prepare its evidence or check its settings:
 | Rule, as the console and the log files name it | What it does |
 |---|---|
 | `augustus_model_check` | checks the AUGUSTUS model of column 4 of the annotation parameter table, `files.annotation_params` ([The AUGUSTUS model](#augustus-model)) |
-| `genemark_check` | runs GeneMark-ES on a slice of the genome to catch an expired licence key ([GeneMark-ES and the licence check](#genemark-es-and-the-licence-check)) |
+| `genemark_check` | tests the GeneMark-ES licence key, then runs GeneMark-ES on a slice of the genome, to catch an expired key ([GeneMark-ES and the licence check](#genemark-es-and-the-licence-check)) |
 | `tiberius_model`, `tiberius_prediction`, `tiberius_gff3` | download the Tiberius model, predict genes, convert them for funannotate ([Tiberius](#tiberius)) |
 | `funannotate_prediction` | runs funannotate predict on `04.annotation/{sample}/contigs_mask.fasta`, one sample at a time, with all `resources.threads` |
 
@@ -76,7 +76,9 @@ every sample.
 a fungus outside the Dikarya, add another BUSCO set, such as `fungi`, to the funannotate database
 first and set `prediction.busco_db` to its name. When the database is on disk and the named set is
 not in it, the run stops before any job starts, with
-`[FunFlux] parameters.prediction.busco_db: '<name>' is not in the funannotate database at '<db>'. Add it with FunFlux's funannotate conda environment activated ('Other BUSCO sets for gene prediction' in the documentation shows how to find it): funannotate setup -i busco -b <name> -d <db> -w`.
+`[FunFlux] ERROR parameters.prediction.busco_db: '<name>' is not in the funannotate database at '<db>'. Add it with FunFlux's funannotate conda environment activated ('Other BUSCO sets for gene prediction' in the documentation shows how to find it): funannotate setup -i busco -b <name> -d <db> -w`.
+On a run that downloads the database, the same message comes right after the download, from rule
+`normalize_funannotate_db`, before any step that uses the database.
 [Other BUSCO sets for gene prediction](../getting-started/databases.md#busco-sets) shows how to find
 and activate that environment.
 
@@ -91,6 +93,7 @@ funannotate predict -i contigs_mask.fasta -o 04.annotation/{sample}/funannotate 
   --augustus_species <augustus_species> \
   --other_gff 04.annotation/{sample}/tiberius/tiberius.evm.gff3:1 --busco_db dikarya \
   --protein_evidence <proteins> /path/to/funannotate_db/uniprot_sprot.fasta \
+  --tmpdir 04.annotation/{sample}/funannotate/predict_tmp \
   --cpus {threads}
 ```
 
@@ -105,9 +108,16 @@ whether Tiberius's gene models are part of the evidence:
 | `parameters.tiberius.mode: on` (the default) | `--other_gff <file>:1` hands funannotate Tiberius's gene models with weight 1 |
 | `parameters.tiberius.mode: off` | `--other_gff` is left out |
 
-Before the command, the rule sets `FUNANNOTATE_DB`, cuts `PATH` down to the funannotate
-environment plus `/usr/bin:/bin`, and clears `GENEMARK_PATH` unless GeneMark-ES is enabled. A
-GeneMark-ES installed elsewhere on the computer is therefore never used by accident.
+Before the command, the rule checks that the temporary folder its job got has a path of at most
+75 characters, and stops otherwise
+([Temporary files and TMPDIR](../getting-started/installation.md#tmpdir)). It sets
+`FUNANNOTATE_DB`, cuts `PATH` down to the funannotate environment plus `/usr/bin:/bin`, and
+clears `GENEMARK_PATH` unless GeneMark-ES is enabled. A GeneMark-ES installed elsewhere on the
+computer is therefore never used by accident.
+
+The rule also creates `predict_tmp/` empty before the command and deletes it after a successful
+prediction. funannotate predict would otherwise write its temporary files, several GB, to `/tmp`
+([Temporary files and TMPDIR](../getting-started/installation.md#tmpdir)).
 
 ## What funannotate predict does
 
@@ -261,10 +271,11 @@ key.
 The licence key, `~/.gm_key` of the user who runs Snakemake, expires one year after download, and
 the date of the key file does not tell when. `gmes_petap.pl` only checks that the file exists, so
 an expired key would show only when funannotate predict reaches GeneMark-ES, well into the run,
-with `Your license period has ended`. With GeneMark-ES on, rule `genemark_check` therefore runs
-GeneMark-ES on the first 200,000 bytes of `contigs_mask.fasta` before the prediction. This check
-takes about a minute. It stops the run when the licence or the installation fails, and writes its
-result to `04.annotation/{sample}/genemark_check.txt`. The command, its outcomes and its messages
+with `Your license period has ended`. With GeneMark-ES on, rule `genemark_check` therefore tests
+the key before the prediction, with `gmhmme3 -v`, the key check of GeneMark-ES itself. It then runs
+GeneMark-ES on the first 200,000 bytes of `contigs_mask.fasta`. The two tests take about a minute.
+They stop the run when the licence or the installation fails, and write their result to
+`04.annotation/{sample}/genemark_check.txt`. The commands, their outcomes and their messages
 are on
 [The licence check before gene prediction](../getting-started/external-tools.md#the-licence-check-before-gene-prediction).
 
@@ -321,7 +332,7 @@ The weight of Tiberius in EVidenceModeler is fixed at 1, the weight of the other
 other values have not been tested.
 
 The logs are `logs/tiberius_model.log`, `logs/tiberius_prediction_{sample}.log` and
-`logs/tiberius_gff3_{sample}.log`.
+`logs/tiberius_gff3_{sample}.log`. The last one stays empty when the step works.
 
 ## Run time
 
@@ -360,6 +371,7 @@ below, `<stem>` is `<Genus_species>_{sample}`, for example `Fusarium_graminearum
 | `predict_results/<model>.parameters.json` | the AUGUSTUS parameters used: named after the stored AUGUSTUS model, or `<genus>_<species>_<sample>` in lower case for a model trained on this genome (`beauveria_bassiana_arsef3097.parameters.json`) |
 | `predict_misc/` | working files: alignments, the models of each predictor, EVidenceModeler |
 | `logfiles/` | funannotate's own logs, `funannotate-predict.log` among them |
+| `predict_tmp/` | funannotate predict's temporary files, only while it runs: about 3.5 GB in about 650,000 files for a 42.6 Mb genome, most of them from the alignment of the protein evidence. The folder is deleted when the step ends ([Temporary files and TMPDIR](../getting-started/installation.md#tmpdir)) |
 
 With Tiberius on, `04.annotation/{sample}/tiberius/` holds `tiberius.gtf`, Tiberius's gene
 models, and `tiberius.evm.gff3`, the same models as funannotate hands them to EVidenceModeler.

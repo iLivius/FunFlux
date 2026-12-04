@@ -143,8 +143,9 @@
 #                            (present, absent, wrong_strand, not_terminal or other_end), the
 #                            array's coordinates and length, its distance from the end, its
 #                            strand. A header line alone when the unit is none.
-# The script's summary line and its NOTE, if any, start with "[FunFlux]"; the rule copies
-# them from the log to the Snakemake console, where a user looks first.
+# The script's summary line and its NOTE, if any, start with "[FunFlux]", and so does its
+# "[FunFlux] ERROR" line when it stops; the rule copies them from the log to the Snakemake
+# console, where a user looks first.
 #
 # The database. tidk's telomere repeat database (telo_database_v2.tsv, about 600 KB: one
 # row per species whose chromosome ends have been examined, with its telomere unit, the
@@ -272,7 +273,7 @@ rule telomere_db:
         echo "[telomere_db] checking the file against parameters.contig_summary.telomere_db_sha256 ({params.sha256})" >> {log}
         if ! echo "{params.sha256}  {output.db}" | sha256sum -c - >> {log} 2>&1; then
             mv "{output.db}" "{output.db}.failed"
-            echo "[FunFlux] telomere_db: the file downloaded from {params.url} does not match parameters.contig_summary.telomere_db_sha256, so it was NOT used (details in {log}; the file is kept as {output.db}.failed). The address is pinned to one revision of the database, so a mismatch means a changed or cut-off download. Look at the kept file; to accept it, put its checksum (sha256sum {output.db}.failed) into parameters.contig_summary.telomere_db_sha256." | tee -a {log} >&2
+            echo "[FunFlux] ERROR telomere_db: the file downloaded from {params.url} does not match parameters.contig_summary.telomere_db_sha256, so it was NOT used (details in {log}; the file is kept as {output.db}.failed). The address is pinned to one revision of the database, so a mismatch means a changed or cut-off download. Look at the kept file; to accept it, put its checksum (sha256sum {output.db}.failed) into parameters.contig_summary.telomere_db_sha256." | tee -a {log} >&2
             exit 1
         fi
 
@@ -338,7 +339,7 @@ rule univec_illumina:
         echo "[univec_illumina] checking the file against parameters.contig_summary.univec_sha256 ({params.sha256})" >> {log}
         if ! echo "{params.sha256}  {params.download}" | sha256sum -c - >> {log} 2>&1; then
             mv "{params.download}" "{params.download}.failed"
-            echo "[FunFlux] univec_illumina: the file downloaded from {params.url} does not match parameters.contig_summary.univec_sha256, so it was NOT used (details in {log}; the file is kept as {params.download}.failed). To accept it, put its checksum (sha256sum {params.download}.failed) into parameters.contig_summary.univec_sha256." | tee -a {log} >&2
+            echo "[FunFlux] ERROR univec_illumina: the file downloaded from {params.url} does not match parameters.contig_summary.univec_sha256, so it was NOT used (details in {log}; the file is kept as {params.download}.failed). To accept it, put its checksum (sha256sum {params.download}.failed) into parameters.contig_summary.univec_sha256." | tee -a {log} >&2
             exit 1
         fi
 
@@ -369,10 +370,12 @@ rule univec_illumina:
 #              copies. A changed setting re-runs this step, contig_summary and MultiQC, and
 #              nothing else.
 #              Everything the script prints goes to the log; the shell then copies the lines
-#              that start with [FunFlux] (the summary of the choice and, if any, the NOTE)
-#              to the console (the grep: -F looks for the fixed text, and the "|| true" is
-#              needed because grep ends with status 1 when it finds nothing, which under the
-#              strict shell would fail the job).
+#              that start with [FunFlux] (the summary of the choice and, if any, the NOTE;
+#              or the ERROR line when the script stops) to the console (the grep: -F looks
+#              for the fixed text, and the "|| true" is needed because grep ends with status
+#              1 when it finds nothing, which under the strict shell would fail the job).
+#              The script's exit status is kept in a variable and handed on at the end, so
+#              that the copy also happens when the script fails (see the command).
 # Produces:    TELOMERE_CANDIDATES  02.assembly/{sample}/eval/telomere_candidates.tsv: every
 #                                   candidate unit with its counts and score, the chosen
 #                                   one marked (described at the top of this file).
@@ -410,6 +413,11 @@ rule telomere_units:
         """
         set -euo pipefail
 
+        # Keep the script's exit status instead of letting a failure end the shell at once:
+        # in strict mode (set -e) the shell would stop at the failing script, before the
+        # grep below, and the ERROR line would stay in the log. The part after || runs only
+        # when the script fails and stores its status.
+        status=0
         python {params.script:q} \
             --contigs {input.contigs:q} \
             --telomere-db {input.telomere_db:q} \
@@ -419,10 +427,12 @@ rule telomere_units:
             --sample {wildcards.sample:q} \
             --out-candidates {output.candidates:q} \
             --out-unit {output.unit:q} \
-            --out-ends {output.ends:q} > {log} 2>&1
+            --out-ends {output.ends:q} > {log} 2>&1 || status=$?
 
-        # Copy the script's summary line and its NOTE, if there is one, to the console.
+        # Copy the script's summary line and its NOTE, if there is one, or its ERROR line to
+        # the console, then end the job with the script's own status.
         grep -F '[FunFlux]' {log} >&2 || true
+        exit "$status"
         """
 
 
@@ -444,10 +454,23 @@ rule telomere_units:
 # Produces:    ADAPTER_QUERY (temporary) and ADAPTER_BLAST, the hits in BLAST's tabular format
 #              with the columns named after -outfmt 6 (kept).
 # Consumed by: screen_adapters.
+#
+# The shipped lists are wrapped in ancient(), Snakemake's mark for an input whose date must
+# not count. Snakemake re-runs a job when an input file is newer than its output, and a
+# fresh copy of the workflow (a new git clone, an unpacked release archive) gives every
+# shipped file the date of the copy. Snakemake keeps a record of each job in the .snakemake
+# folder of the folder it was started from; with that record it compares the content of
+# small inputs and sees that they did not change. Without it, as when a new copy of FunFlux
+# is started from another folder on an existing output folder, the date alone decides, and
+# this search would run again, and after it the adapter screen, the contig summary and the
+# report, for every sample, although the lists had not changed (tested with Snakemake
+# 9.27.1). With the mark, Snakemake still checks that the files exist. The cost: a FunFlux
+# update that changes a list does not re-run the search by itself; the ONT barcode list
+# reaches find_ont_adapter (05_ont_adapters.smk) through params for the same reason.
 rule blast_adapters:
     input:
         contigs = DRAFT_CONTIGS,
-        shipped = ADAPTER_LIST_FILES,
+        shipped = ancient(ADAPTER_LIST_FILES),
         illumina = UNIVEC_ILLUMINA,
         trimmed = trimmed_adapter_sequence,
     output:
@@ -481,7 +504,8 @@ rule blast_adapters:
 #              90 % identity that are at least 20 bp long within 100 bp of a contig end, or at
 #              least 28 bp long (a whole ONT adapter) inside a contig, merges overlapping hits
 #              into loci, and writes the report. The script's opening text gives the reasons
-#              for these rules. Its summary line is copied from the log to the console.
+#              for these rules. Its summary line, or its ERROR line when it stops, is copied
+#              from the log to the console, as in rule telomere_units.
 # Produces:    ADAPTER_SCREEN, one row per locus (a header line alone when there is none), and
 #              ADAPTER_SCREEN_MQC, the sample's row of the Adapters table of the MultiQC
 #              report. Both kept.
@@ -507,6 +531,9 @@ rule screen_adapters:
         """
         set -euo pipefail
 
+        # As in rule telomere_units: keep the script's exit status, so that its [FunFlux]
+        # line, an ERROR line included, reaches the console before the job ends with it.
+        status=0
         python {params.script:q} \
             --blast {input.hits:q} \
             --contigs {input.contigs:q} \
@@ -514,9 +541,10 @@ rule screen_adapters:
             --read-choice {params.read_choice:q} \
             --read-check {params.read_check:q} \
             --out {output.loci:q} \
-            --out-mqc {output.mqc:q} > {log} 2>&1
+            --out-mqc {output.mqc:q} > {log} 2>&1 || status=$?
 
         grep -F '[FunFlux]' {log} >&2 || true
+        exit "$status"
         """
 
 

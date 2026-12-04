@@ -49,8 +49,8 @@
 #
 # Everything referenced here is defined once in 00_common.smk: LONG_READ_ASSEMBLER,
 # HIFIASM_COMMON_ARGS, FILTERED_LONG, HIFIASM_DIR, FLYE_DIR, DRAFT_CONTIGS,
-# ASSEMBLY_EVIDENCE, ASSEMBLY_PROVENANCE, MITOCHONDRIA_SCRIPT, LOGS and CPUS, and the
-# per-sample functions hifiasm_tech_flag(), flye_read_flag(), read_tech() and
+# ASSEMBLY_EVIDENCE, ASSEMBLY_PROVENANCE, MITOCHONDRIA_SCRIPT, MODE, LOGS, BENCHMARKS and
+# CPUS, and the per-sample functions hifiasm_tech_flag(), flye_read_flag(), read_tech() and
 # medaka_gate(). Two file names only this file uses are defined just below, and the three
 # names that set up the evidence step just above rule assembly_evidence.
 #
@@ -84,6 +84,28 @@ _HIFIASM_PRIMARY_GFA = HIFIASM_DIR + "/hifiasm.p_ctg.gfa"
 _FLYE_INFO           = FLYE_DIR + "/assembly_info.txt"
 
 
+# When the assembler assembles nothing. The two assemblers behave differently (tested with
+# a few hundred and with ten ONT reads of Botrytis cinerea B05.10, far too few for a genome):
+#   * hifiasm 0.25.0 ends without an error and writes an EMPTY primary graph (a file of
+#     0 bytes), so the FASTA made from it holds no contig;
+#   * Flye 2.9.6 stops with an error of its own (exit status 1) when one of its stages
+#     produced nothing, and writes the reason to its output, which goes to the log: "No
+#     disjointigs were assembled" or "No contigs were assembled". Very deep reads can do
+#     this too: Flye has reported "Assembled 0 disjointigs" on reads several hundred times
+#     the genome size (docs/modes/longread.md, section Flye).
+# Either way, rule long_read_assembly then stops with ONE [FunFlux] ERROR line, written to
+# its log and to the screen, that says why there is no draft and what to check: the amount
+# and the quality of the filtered reads (the file the assembler read, with NanoPlot's
+# report on it in the filtered_qc folder next to it), and the assembler's own messages in
+# the log. The message names the setting block of the mode with MODE (longread or hybrid),
+# so that rules/longread/20_assembly.smk and its hybrid copy stay word for word the same.
+# An empty draft would otherwise travel on and fail much later, in the screen, with a
+# message that no longer says where the problem began.
+# The explanations of the commands stay in the comments above each rule and out of the
+# shell text itself: Snakemake re-runs a rule whose shell text changed, so a reworded
+# comment inside the shell would re-run the assembly.
+
+
 if LONG_READ_ASSEMBLER == "hifiasm":
 
     # ───────────── long_read_assembly (hifiasm) ─────────────
@@ -114,12 +136,16 @@ if LONG_READ_ASSEMBLER == "hifiasm":
     #                 is one segment (here one contig) with its name in field 2 and its
     #                 sequence in field 3, so the program writes ">name" and the sequence,
     #                 one line each, for every S line whose sequence is not "*" (a graph
-    #                 can carry segments without sequence), and counts them. END ... exit 1
-    #                 fails the rule when no contig was written: an empty assembly would
-    #                 otherwise travel on and fail much later. hifiasm contig names end in
-    #                 l (linear) or c (circular), for example ptg000001l; rule
-    #                 assembly_evidence (below) reads that letter.
-    #              3. the provenance table, written by the rule itself with printf: one
+    #                 can carry segments without sequence). awk's error message, if it
+    #                 has one, goes to the log. hifiasm contig names end in l (linear) or
+    #                 c (circular), for example ptg000001l; rule assembly_evidence (below)
+    #                 reads that letter.
+    #              3. grep -c counts the contigs of that FASTA (its lines that start with
+    #                 ">"). When there is none, the rule stops with the [FunFlux] ERROR line
+    #                 described above the `if` (when the assembler assembles nothing).
+    #                 `|| true` is needed because grep -c ends with status 1 when it counts
+    #                 nothing, which would stop the shell (set -e) before the message.
+    #              4. the provenance table, written by the rule itself with printf: one
     #                 "field<TAB>value" line each for the assembler, its version (hifiasm
     #                 --version), the sample's technology (params read_type: ont or
     #                 pacbio), the input file and the whole command line.
@@ -130,10 +156,11 @@ if LONG_READ_ASSEMBLER == "hifiasm":
     #              ASSEMBLY_PROVENANCE. The third, ASSEMBLY_EVIDENCE, is made by rule
     #              assembly_evidence.
     # Consumed by: see the head of this file.
-    # Log:         hifiasm's whole output (progress, k-mer histogram, coverage estimate).
-    #              The awk and printf lines after it are not redirected: they print nothing
-    #              unless they fail, and then their error appears in Snakemake's own output,
-    #              not in this log.
+    # Log:         hifiasm's whole output (progress, k-mer histogram, coverage estimate),
+    #              then awk's error message if it has one and, for an empty assembly, the
+    #              [FunFlux] ERROR line. The printf lines that write the provenance table
+    #              are not redirected: they print nothing unless they fail, and then their
+    #              error appears in Snakemake's own output, not in this log.
     #
     # In the provenance line the technology flag is written inside plain double quotes
     # ("{params.tech_flag}"), not with the usual {...:q} quoting: Snakemake writes an
@@ -172,6 +199,9 @@ if LONG_READ_ASSEMBLER == "hifiasm":
             "../../envs/hifiasm.yaml"
         log:
             LOGS + "/long_read_assembly_{sample}.log"
+        # Snakemake records the job's time and peak memory here (00_common.smk, section 5).
+        benchmark:
+            BENCHMARKS + "/long_read_assembly_{sample}.tsv"
         shell:
             """
             mkdir -p {output.native_dir}
@@ -182,8 +212,13 @@ if LONG_READ_ASSEMBLER == "hifiasm":
                 -o {output.native_dir}/hifiasm \
                 {input.reads} > {log} 2>&1
 
-            awk '$1 == "S" && $3 != "*" {{print ">" $2; print $3; count++}} END {{if (count == 0) exit 1}}' \
-                {output.primary_gfa} > {output.contigs}
+            awk '$1 == "S" && $3 != "*" {{print ">" $2; print $3}}' \
+                {output.primary_gfa} > {output.contigs} 2>> {log}
+            contig_count=$(grep -c '^>' {output.contigs} || true)
+            if [ "$contig_count" -eq 0 ]; then
+                echo "[FunFlux] ERROR long_read_assembly {wildcards.sample}: hifiasm assembled no contig, so there is no draft genome to screen and annotate. Too few reads, or reads too short or too noisy to overlap, cause this. Check the amount and quality of the filtered reads in {input.reads} (NanoPlot's report on them is in the filtered_qc folder next to that file) and hifiasm's own messages in {log}." | tee -a {log} >&2
+                exit 1
+            fi
             {{
                 printf 'field\tvalue\n'
                 printf 'assembler\thifiasm\n'
@@ -214,10 +249,28 @@ else:
     #              file).
     # Does:        1. flye into FLYE_DIR (--out-dir). Flye writes assembly.fasta,
     #                 assembly_info.txt, its graph and its working files there.
-    #                 Everything Flye prints goes to the log.
+    #                 Everything Flye prints goes to the log. The [FunFlux] ERROR line for
+    #                 an empty assembly (described above the `if`, when the assembler
+    #                 assembles nothing) is written once, into the shell variable
+    #                 empty_message, because two places below may print it.
+    #                 When Flye stops with an error, the shell keeps Flye's exit status
+    #                 instead of stopping at once (the part after || runs only when flye
+    #                 fails, and stores the status): in strict mode (set -e) it would stop
+    #                 at flye, before any message. grep -q -E then looks in the log, without
+    #                 printing anything, for Flye's own words for an empty result, "No
+    #                 disjointigs were assembled" or "No contigs were assembled"; if they
+    #                 are there, the [FunFlux] ERROR line follows. Either way the rule then
+    #                 ends with Flye's exit status, so any other Flye error stops it as
+    #                 before, with Flye's messages in the log.
     #              2. cp copies assembly.fasta up into the sample's assembly folder, where
-    #                 every later step expects the draft.
-    #              3. the provenance table, written by the rule itself with printf: one
+    #                 every later step expects the draft. cp's error message, if it has
+    #                 one (a missing assembly.fasta), goes to the log.
+    #              3. grep -c counts the contigs of the copy (its lines that start with
+    #                 ">") and stops the rule with the same [FunFlux] ERROR line when there
+    #                 is none. Flye stops by itself before that happens (step 1), so this
+    #                 is a safety net that keeps an empty draft from travelling on. `|| true`
+    #                 is needed because grep -c ends with status 1 when it counts nothing.
+    #              4. the provenance table, written by the rule itself with printf: one
     #                 "field<TAB>value" line each for the assembler, its version (flye
     #                 --version), the sample's technology (params read_type), the input
     #                 file and the whole command line.
@@ -227,7 +280,9 @@ else:
     #              DRAFT_CONTIGS and ASSEMBLY_PROVENANCE. The third, ASSEMBLY_EVIDENCE, is
     #              made by rule assembly_evidence.
     # Consumed by: see the head of this file.
-    # Log:         Flye's whole output (its stage messages and its final statistics).
+    # Log:         Flye's whole output (its stage messages and its final statistics), then
+    #              cp's error message if it has one and, for an empty assembly, the
+    #              [FunFlux] ERROR line.
     #
     # Why Flye gets a folder of its own. A directory() output is DELETED by Snakemake
     # before its rule re-runs. In FunFluxL that output was the whole sample folder (Flye's
@@ -241,7 +296,8 @@ else:
     # private "resources: cpus". The assembly_linearized.fasta copy is no longer written
     # (every reader of the draft reads multi-line FASTA). The log is named after the rule,
     # and the evidence table for the mitochondrion screen is written by rule
-    # assembly_evidence (below).
+    # assembly_evidence (below). NEW: an empty assembly stops the rule with a [FunFlux]
+    # ERROR line (steps 1 and 3 above).
     rule long_read_assembly:
         input:
             reads = FILTERED_LONG,
@@ -264,16 +320,32 @@ else:
             "../../envs/flye.yaml"
         log:
             LOGS + "/long_read_assembly_{sample}.log"
+        # Snakemake records the job's time and peak memory here (00_common.smk, section 5).
+        benchmark:
+            BENCHMARKS + "/long_read_assembly_{sample}.tsv"
         shell:
             """
             mkdir -p {output.native_dir}
+            empty_message="[FunFlux] ERROR long_read_assembly {wildcards.sample}: Flye assembled no contig, so there is no draft genome to screen and annotate. Too few reads, reads too short or too noisy to overlap, and very deep reads (several hundred times the genome size) all cause this. Check the amount and quality of the filtered reads in {input.reads} (NanoPlot's report on them is in the filtered_qc folder next to that file) and Flye's own messages in {log}. Cap very deep reads with parameters.{MODE}.filtlong.target_bases at about 100 times the genome size; for ONT reads, check that parameters.{MODE}.flye_input_mode suits them."
+            status=0
             flye \
                 {params.read_flag} {input.reads} \
                 --out-dir {output.native_dir} \
                 --threads {threads} \
-                --iterations {params.iterations} > {log} 2>&1
+                --iterations {params.iterations} > {log} 2>&1 || status=$?
+            if [ "$status" -ne 0 ]; then
+                if grep -q -E 'No (disjointigs|contigs) were assembled' {log}; then
+                    echo "$empty_message" | tee -a {log} >&2
+                fi
+                exit "$status"
+            fi
 
-            cp {output.native_dir}/assembly.fasta {output.contigs}
+            cp {output.native_dir}/assembly.fasta {output.contigs} 2>> {log}
+            contig_count=$(grep -c '^>' {output.contigs} || true)
+            if [ "$contig_count" -eq 0 ]; then
+                echo "$empty_message" | tee -a {log} >&2
+                exit 1
+            fi
             {{
                 printf 'field\tvalue\n'
                 printf 'assembler\tflye\n'

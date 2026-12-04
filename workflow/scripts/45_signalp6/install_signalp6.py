@@ -1,4 +1,4 @@
-"""Install a user-supplied official SignalP 6 archive for one workflow run.
+"""Install a user-supplied official SignalP 6 archive into one output folder.
 
 SignalP 6 finds signal peptides: the short stretch at the start of a protein
 that sends it into the secretory pathway, the route that secreted proteins take
@@ -10,12 +10,27 @@ archive the user names in files.signalp6_archive.
 
 Where it fits in the workflow
 -----------------------------
-Run by rule install_signalp6 (rules/shared/45_signalp6.smk), once per run and
-only when parameters.signalp6.mode is not off. It is a ``script:`` rule:
-Snakemake runs this file itself, inside the rule's conda environment
+Run by rule install_signalp6 (rules/shared/45_signalp6.smk), once per output
+folder and only when parameters.signalp6.mode is not off. It is a ``script:``
+rule: Snakemake runs this file itself, inside the rule's conda environment
 (envs/signalp6.yaml: PyTorch, NumPy and the other packages SignalP needs, but
 not SignalP itself), and hands it an object called ``snakemake`` that holds the
 rule's input, output, params and log.
+
+Where SignalP 6 is installed, and why there
+-------------------------------------------
+Into the output folder, ``00.resources/signalp6/package``, and nowhere else.
+The archive holds SignalP as a Python package written in plain Python, with
+nothing to compile, so it runs from the folder it is unpacked into: Python
+loads it from there when that folder is named in PYTHONPATH, the environment
+variable that lists extra folders for Python to load packages from. Rule
+signalp6_annotation runs SignalP that way, and this script tests it that way.
+
+Nothing is installed into the conda environment, and pip is not used. All the
+output folders that are run with one --conda-prefix share that environment, so
+an installation into it, as FunFlux 2.0.0 and 2.1.0 made with pip, could
+collide with another run installing at the same time, or replace files under a
+run that is using SignalP at that moment.
 
 What it does, in order
 ----------------------
@@ -24,34 +39,37 @@ What it does, in order
   2. unpacks the archive into a temporary folder, refusing any member that
      could write outside it;
   3. finds the SignalP Python package in it, and the model for the chosen mode;
-  4. installs only that package into the rule's conda environment (pip, with
-     nothing downloaded), and starts ``signalp6 --help`` once to show that the
-     new command runs;
-  5. moves the unpacked package, which holds the large model file, to the run's
-     ``00.resources/signalp6/package`` folder;
-  6. writes the manifest, ``00.resources/signalp6/installation.json``, which
-     rule signalp6_annotation reads to find the model.
+  4. moves the unpacked package, which holds the large model file, to
+     ``00.resources/signalp6/package``, replacing an earlier copy;
+  5. checks that Python loads SignalP from that folder and from nowhere else
+     (the path of the module it loads goes to the log as proof), reads the
+     SignalP version, and starts SignalP's ``--help`` once to show that it runs;
+  6. writes the manifest, ``00.resources/signalp6/installation.json``, the
+     record that SignalP 6 is installed; rule signalp6_annotation reads the
+     model folder from it.
 
-The manifest records where the model is as a path relative to the manifest
-itself, so the run's output folder can be moved to another computer.
+The manifest records where the package and the model are as paths relative to
+the manifest itself, so the run's output folder can be moved to another
+computer.
 
 The manifest also records ``conda_prefix``, the folder of the conda
-environment the package was installed into. That one is an absolute
-path on the computer that ran the installer and is kept for diagnosis only;
-nothing uses it to find files.
+environment whose Python and PyTorch the test of step 5 used (SignalP itself is
+not in it). That one is an absolute path on the computer that ran the installer
+and is kept for diagnosis only; nothing uses it to find files.
 
-Everything this script prints, and everything the programs started through
-run() print (pip, signalp6 --help), is also written to the rule's log file,
-because Snakemake does not do that for a ``script:`` rule.
+Everything this script prints, including what the Python runs of step 5 print
+(the module path, SignalP's help text, and any error), is also written to the
+rule's log file, because Snakemake does not do that for a ``script:`` rule.
 
 Needs Python 3.9 or newer (the environment has 3.10): the type hint list[str] in
-run() is evaluated as soon as the script starts, and older Pythons stop there
-with a TypeError.
+run_python() is evaluated as soon as the script starts, and older Pythons stop
+there with a TypeError.
 """
 
 import hashlib
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -185,23 +203,33 @@ def find_model_dir(package_root: Path, mode: str) -> Path:
     )
 
 
-# Run one program. `command` is the program and its arguments as a list of
-# words. The command is printed first, after "+ " (as bash does with set -x).
-# Its error messages are merged into its normal output, which is passed on line
-# by line. A non-zero exit status raises CalledProcessError, which stops the
-# installation. Called for pip and for signalp6 --help.
-def run(command: list[str]) -> None:
-    print("+", " ".join(command), flush=True)
-    # The program's output is read line by line and printed, so that it reaches the log file as
-    # well as the screen (subprocess.run on its own would write it to the screen only).
-    process = subprocess.Popen(
-        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
-    )
-    for line in process.stdout:
-        print(line, end="", flush=True)
-    process.wait()
-    if process.returncode != 0:
-        raise subprocess.CalledProcessError(process.returncode, command)
+# Run a few lines of Python with the Python of this conda environment (the one
+# running this script, sys.executable) and return what they printed, without
+# the line break at the end.
+#   code         the Python code, handed over with -c
+#   arguments    words handed to that code as its command-line options, as if it
+#                were a program of its own (used for SignalP's --help)
+#   environment  the environment variables of that run; step 5 sets PYTHONPATH
+#                in them, so that Python loads SignalP from the output folder
+# The command is printed first, after "+ " (as bash does with set -x); shlex.join
+# writes it as it would be typed in a shell, with the code in quotes. What the
+# run prints is captured (subprocess.run alone would write it to the screen
+# only, not to the log), and the caller prints what it needs. If the run fails,
+# for example because SignalP cannot be loaded, everything it printed, Python's
+# error message included, is printed here, and so reaches the log, and the
+# installation stops. Called three times, in step 5.
+def run_python(code: str, arguments: list[str], environment: dict) -> str:
+    command = [sys.executable, "-c", code] + arguments
+    print("+", shlex.join(command), flush=True)
+    result = subprocess.run(command, env=environment, capture_output=True, text=True)
+    if result.returncode != 0:
+        print(result.stdout, end="")
+        print(result.stderr, end="", flush=True)
+        fail(
+            f"Python could not run SignalP 6 from {environment['PYTHONPATH']} "
+            "(its error message is printed above)"
+        )
+    return result.stdout.strip()
 
 
 # ── The installation, run from top to bottom when Snakemake starts the script ─
@@ -220,16 +248,18 @@ if snakemake.log:
 # The archive (files.signalp6_archive) and the manifest to write
 # (00.resources/signalp6/installation.json), both as absolute paths; then the
 # mode (fast, slow or slow-sequential) and the checksum the user expects (empty
-# when none was given), in lower case.
+# when none was given), in lower case. params.package_dir, the folder SignalP
+# is installed into (00.resources/signalp6/package), is read in step 4.
 archive = Path(str(snakemake.input.archive)).resolve()
 manifest = Path(str(snakemake.output.manifest)).resolve()
 params = snakemake.params
 mode = str(params.mode).strip().lower()
 expected_sha256 = str(params.archive_sha256 or "").strip().lower()
 
-# Step 1: check the settings. 00_common.smk has already checked the archive and
-# the mode when Snakemake read the workflow; the form of the checksum (64
-# characters, 0-9 and a-f) is checked only here.
+# Step 1: check the settings. 00_common.smk has already checked the archive, the
+# mode and the form of the checksum (empty, or 64 characters 0-9 and a-f) when
+# Snakemake read the workflow; the three are checked again here, so that the
+# script never works from a value it cannot use.
 if not archive.is_file():
     fail(f"configured archive does not exist or is not a regular file: {archive}")
 if mode not in {"fast", "slow", "slow-sequential"}:
@@ -274,93 +304,98 @@ try:
     package_root = find_package_root(extracted)
     model_dir = find_model_dir(package_root, mode)
 
-    # Step 4: install SignalP's own package from the unpacked archive, and
-    # nothing else. The NumPy and PyTorch versions it works with are already in
-    # the environment (envs/signalp6.yaml); nothing comes from PyPI, the public
-    # Python package index. sys.executable is the Python running this script,
-    # the one of the rule's conda environment, so pip installs into that
-    # environment. The pip options: --no-deps installs no other package;
-    # --force-reinstall replaces a SignalP left from an earlier installation;
-    # --no-build-isolation builds the package with the tools already in the
-    # environment instead of downloading build tools; --no-input and
-    # --disable-pip-version-check keep pip from asking questions or looking
-    # online for a newer pip.
-    python = sys.executable
-    run(
-        [
-            python,
-            "-m",
-            "pip",
-            "install",
-            "--disable-pip-version-check",
-            "--no-input",
-            "--no-deps",
-            "--force-reinstall",
-            "--no-build-isolation",
-            str(package_root),
-        ]
-    )
-    # Ask the newly installed package for its version, for the manifest. Its
-    # answer is kept, not printed.
-    signalp_version = subprocess.check_output(
-        [python, "-c", "import signalp; print(signalp.__version__)"], text=True
-    ).strip()
-    # pip put the signalp6 command into the environment's bin/ folder, which is
-    # on PATH while the environment is active. Start it once with --help to show
-    # that it runs; the help text goes to the log.
-    signalp_executable = shutil.which("signalp6")
-    if not signalp_executable:
-        fail("the official archive did not install the signalp6 command")
-    run([signalp_executable, "--help"])
-
-    # Step 5: pip has already copied the Python package into the conda
-    # environment. The unpacked package folder is kept as well, for its model
-    # file only: it is moved to 00.resources/signalp6/package, replacing the copy
-    # from an earlier installation, and the manifest stores the model folder
-    # relative to the manifest (package/models, or package/signalp/model_weights),
-    # so the output folder can be moved. That relative path is worked out before
-    # the move, while model_dir still points into the temporary folder.
-    model_relative = Path("package") / model_dir.relative_to(package_root)
-    installed_package = resource_root / "package"
+    # Step 4: move the unpacked package, model file included, to its place in
+    # the output folder. That move is the whole installation: SignalP runs from
+    # this folder (see the top of this file), and nothing is copied anywhere
+    # else. The place is params.package_dir, 00.resources/signalp6/package
+    # (SIGNALP6_PACKAGE_DIR in 00_common.smk), the same folder rule
+    # signalp6_annotation loads SignalP from. A copy from an earlier installation
+    # is replaced. The manifest stores both folders relative to the manifest
+    # ("package", and "package/models" or "package/signalp/model_weights"), so
+    # the output folder can be moved. The model's path inside the package is
+    # worked out before the move, while model_dir still points into the
+    # temporary folder.
+    installed_package = Path(str(params.package_dir)).resolve()
+    package_relative = Path(os.path.relpath(installed_package, resource_root))
+    model_relative = package_relative / model_dir.relative_to(package_root)
     if installed_package.exists():
         shutil.rmtree(installed_package)
+    installed_package.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(package_root), str(installed_package))
 
-    # The manifest also records "conda_prefix", the folder of the conda
-    # environment this installer ran in.
+    # Step 5: check that SignalP runs from the output folder, and from nowhere
+    # else, the way rule signalp6_annotation will run it.
     #
-    # Why: the pip command above installed the signalp package inside that conda
-    # environment, but this manifest (installation.json) is written in the run's
-    # output folder and outlives the environment. Snakemake builds one conda
-    # environment per recipe and names its folder after a fingerprint (hash) of
-    # the recipe, so the environment is rebuilt from scratch after the recipe
-    # changes, after --conda-prefix is pointed somewhere else, or after
-    # .snakemake/conda is deleted. The new environment has no signalp package,
-    # but the old manifest is still there, so without a check the
-    # signalp6_annotation rule would fail hours into a run. That rule therefore
-    # checks that SignalP 6 is still installed before it starts; if it is not, it
-    # stops at once and tells the user to delete this manifest, so that this
-    # installer runs again. conda_prefix says which environment the package was
-    # installed into, so that such a failure can be traced.
+    # The environment variables of the three Python runs below: those of this
+    # script, with PYTHONPATH set to the package folder alone. Python looks for
+    # a package in this order: the folder it was started in, then the PYTHONPATH
+    # folders, then its own library and the conda environment's packages
+    # (site-packages). So a SignalP that FunFlux 2.0.0 or 2.1.0 installed into
+    # this environment with pip, still in its site-packages, cannot be loaded
+    # instead of the copy in the output folder. A PYTHONPATH from your shell is
+    # replaced, not extended, so that none of its folders can come first
+    # either. MPLCONFIGDIR (set above) is copied with the rest: loading SignalP
+    # loads matplotlib.
+    signalp_environment = dict(os.environ)
+    signalp_environment["PYTHONPATH"] = str(installed_package)
+
+    # Which signalp module does Python load? The answer, the path of the
+    # module's __init__.py, goes to the log as proof, and it must be the file
+    # signalp/__init__.py in the package folder. The only place searched before
+    # PYTHONPATH is the folder Python was started in, here the one Snakemake was
+    # started from, so a folder or file named signalp there would be loaded
+    # instead: that stops the installation, with a message that says so.
+    signalp_module = run_python("import signalp; print(signalp.__file__)", [], signalp_environment)
+    print(f"SignalP 6 is loaded from {signalp_module}", flush=True)
+    expected_module = installed_package / "signalp" / "__init__.py"
+    if Path(signalp_module).resolve() != expected_module:
+        fail(
+            f"Python loaded SignalP 6 from {signalp_module} instead of from "
+            f"{installed_package}: a folder or file named signalp in the folder "
+            f"FunFlux was started from ({os.getcwd()}) is found first. Start "
+            "FunFlux from another folder."
+        )
+
+    # Ask the package for its version, for the manifest. Its answer is kept, not
+    # printed.
+    signalp_version = run_python("import signalp; print(signalp.__version__)", [], signalp_environment)
+
+    # Start SignalP's command-line part once, with --help, to show that it runs;
+    # the help text goes to the log. "import signalp; signalp.predict()" is
+    # exactly what the signalp6 command that pip would have made does: it loads
+    # the package and calls its predict() function, which reads the options
+    # (here only --help). Rule signalp6_annotation starts SignalP the same way.
+    help_text = run_python("import signalp; signalp.predict()", ["--help"], signalp_environment)
+    print(help_text, flush=True)
+
+    # The manifest also records "conda_prefix", the folder of the conda
+    # environment this installer ran in: the Python and PyTorch that the test of
+    # step 5 used. SignalP itself is not installed there. It is for diagnosis
+    # only: if SignalP worked here but fails later in signalp6_annotation, it
+    # shows which environment the installation was tested with.
     #
     # CONDA_PREFIX is set by Conda while the rule's environment is active. If this
     # script is ever started outside Conda it is not set, and sys.prefix (the
     # folder of the Python that is running this script) is recorded instead.
     #
-    # Unlike model_dir, which is a path relative to this manifest, conda_prefix
-    # is an absolute path on the computer that ran the installer. It is for
-    # diagnosis only: nothing uses it to locate files, and once the output
-    # folder has been moved to another computer it is just an out-of-date hint.
+    # Unlike package_dir and model_dir, which are paths relative to this
+    # manifest, conda_prefix is an absolute path on the computer that ran the
+    # installer. Nothing uses it to locate files, and once the output folder has
+    # been moved to another computer it is just an out-of-date hint.
     conda_prefix = os.environ.get("CONDA_PREFIX", sys.prefix)
 
     # Step 6: the content of the manifest. schema_version numbers the layout of
-    # this file (1). The archive's name and checksum record which archive was
-    # installed; model_dir is the model folder, relative to the manifest.
+    # this file: 2 since SignalP runs from the output folder and package_dir is
+    # recorded (FunFlux 2.0.0 and 2.1.0 wrote 1). The archive's name and checksum
+    # record which archive was installed; package_dir is the folder Python loads
+    # SignalP from, and model_dir the model folder, both relative to the
+    # manifest.
     payload = {
-        "schema_version": 1,
+        "schema_version": 2,
         "archive": {"filename": archive.name, "sha256": archive_sha256},
         "mode": mode,
         "signalp_version": signalp_version,
+        "package_dir": package_relative.as_posix(),
         "model_dir": model_relative.as_posix(),
         "conda_prefix": conda_prefix,
     }

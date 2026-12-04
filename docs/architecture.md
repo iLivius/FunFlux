@@ -147,7 +147,7 @@ model name therefore stops the run before gene prediction starts, instead of par
 
 | Check | What it does | Stops the run when | Writes |
 |---|---|---|---|
-| `genemark_check` (GeneMark-ES on) | runs GeneMark-ES on a 200 kb slice of `contigs_mask.fasta`; takes about a minute | the licence key has expired | `genemark_check.txt` |
+| `genemark_check` (GeneMark-ES on) | tests the licence key with `gmhmme3 -v`, then runs GeneMark-ES on a 200 kb slice of `contigs_mask.fasta`; takes about a minute | the licence key is missing, damaged or expired, or GeneMark-ES cannot start | `genemark_check.txt` |
 | `augustus_model_check` | runs as soon as the funannotate database is ready, within minutes of the start, even when the run downloads the database first | column 4 of the [annotation parameter table](reference/configuration.md#annotation-parameter-table) names an AUGUSTUS model that the database does not hold | `augustus_model.txt`: whether a stored AUGUSTUS model is used or AUGUSTUS is trained ([The AUGUSTUS model](analysis/gene-prediction.md#augustus-model)) |
 
 ## Settings that add or remove steps

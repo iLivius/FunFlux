@@ -94,8 +94,9 @@
 # DECONTAM_INDEX_PREFIX, DECONTAM_BAM, CONTIG_DEPTH, BLASTOUT, BLOB_PREFIX, BLOB_JSON,
 # BLOB_COV, BLOB_TABLE_PREFIX, BLOB_TABLE, COMPOSITION, CONTIG_LIST, CONTIG_DECISIONS,
 # DECONTAM_CONTIGS, CONFIRMED_MITO_IDS, BLASTDB, NT_VERSION, BLAST_MAX_TARGET_SEQS,
-# BLAST_MAX_HSPS, DECONTAMINATION, SELECT_TAXONOMY_SCRIPT, LOGS and CPUS. So are the
-# functions capped_cpus() and minimap_preset() (the minimap2 preset of a long-read sample).
+# BLAST_MAX_HSPS, DECONTAMINATION, SELECT_TAXONOMY_SCRIPT, LOGS, BENCHMARKS and CPUS. So
+# are the functions capped_cpus() and minimap_preset() (the minimap2 preset of a long-read
+# sample).
 #
 # conda: environment paths are written relative to THIS file (workflow/rules/shared/), so
 # "../../envs/blast.yaml" goes up two folders, to workflow/, and then into workflow/envs/.
@@ -185,6 +186,9 @@ if SCREEN:
                 "../../envs/minimap.yaml"
             log:
                 LOGS + "/map_contigs_{sample}.log"
+            # Snakemake records the job's time and peak memory here (00_common.smk, section 5).
+            benchmark:
+                BENCHMARKS + "/map_contigs_{sample}.tsv"
             shell:
                 """
                 minimap2 \
@@ -304,6 +308,9 @@ if SCREEN:
                 "../../envs/bowtie.yaml"
             log:
                 LOGS + "/map_contigs_{sample}.log"
+            # Snakemake records the job's time and peak memory here (00_common.smk, section 5).
+            benchmark:
+                BENCHMARKS + "/map_contigs_{sample}.tsv"
             shell:
                 """
                 bowtie2 \
@@ -378,6 +385,9 @@ if SCREEN:
                 "../../envs/minimap.yaml"
             log:
                 LOGS + "/map_contigs_{sample}.log"
+            # Snakemake records the job's time and peak memory here (00_common.smk, section 5).
+            benchmark:
+                BENCHMARKS + "/map_contigs_{sample}.tsv"
             shell:
                 """
                 minimap2 \
@@ -483,6 +493,11 @@ if SCREEN:
             "../../envs/blast.yaml"
         log:
             LOGS + "/blast_contigs_{sample}.log"
+        # Snakemake records the job's time and peak memory here (00_common.smk, section 5).
+        # Its memory columns show about the size of the database: the "BLAST against
+        # core_nt" point next to BENCHMARKS in 00_common.smk says why.
+        benchmark:
+            BENCHMARKS + "/blast_contigs_{sample}.tsv"
         shell:
             """
             BLASTDB={params.dir} \

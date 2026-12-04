@@ -114,7 +114,7 @@ Rows without a stage prefix are under `02.assembly/{sample}/`, and `01.reads/` i
 | `eval/quast/`, `eval/busco/` | yes | yes | yes | yes |
 | `eval/telomere_candidates.tsv`, `telomere_unit.txt`, `telomere_ends.tsv`: the telomere repeat unit of the assembly and the arrays at the contig ends | yes | yes | yes | yes |
 | `eval/contig_summary.tsv`, `_mqc.tsv`: what each contig of the draft is | yes | yes | yes | yes |
-| `eval/adapter_screen.tsv`, `adapter_screen_mqc.tsv`: adapter and barcode sequence left in the draft | yes | yes | yes | yes |
+| `eval/adapter_blast.tsv`, `adapter_screen.tsv`, `adapter_screen_mqc.tsv`: BLAST's hits of the adapter and barcode sequences, and the adapter and barcode sequence left in the draft | yes | yes | yes | yes |
 | `eval/qualimap/` | yes | yes | yes | |
 
 Every file is described on [Output files](../reference/output.md).

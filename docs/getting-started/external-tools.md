@@ -85,25 +85,47 @@ next section describes.
 
 ### The licence check before gene prediction
 
-GeneMark-ES itself checks only that the key file exists. An expired key is found inside GeneMark's
-programs, partway through funannotate predict, which then fails with
-`Your license period has ended`. Rule `genemark_check` makes this failure show within a minute
-instead. It runs once per sample, after repeat masking. It starts GeneMark-ES the way funannotate
-does, with the options funannotate uses, on the first 200,000 bytes of the masked genome
-(`04.annotation/{sample}/contigs_mask.fasta`). funannotate predict waits for its result.
+`gmes_petap.pl`, the program funannotate starts, checks only that the key file exists. The key
+itself is checked by `gmhmme3`, the gene finder of GeneMark-ES, when funannotate predict reaches
+it, partway through the run. funannotate predict then fails with `Your license period has ended`.
+Rule `genemark_check` makes this failure show within a minute instead. It runs once per sample,
+after repeat masking, and funannotate predict waits for its result. It makes two tests:
 
-What FunFlux does next depends on what GeneMark-ES prints on this slice:
+1. **The key test**, about a second. It runs `<genemark_dir>/gmhmme3 -v`. `gmhmme3` checks the
+   key as it starts, before it reads any input. The command names no sequence file, so with a
+   valid key `gmhmme3` then stops with `gmhmme3 : error, sequence file's name is not provided`.
+   This answer is expected: it means that the key passed.
+2. **The test run**, about a minute. It starts GeneMark-ES the way funannotate does, with the
+   options funannotate uses, on the first 200,000 bytes of the masked genome
+   (`04.annotation/{sample}/contigs_mask.fasta`). It finds what the key test cannot, such as a
+   Perl module that GeneMark-ES needs and does not find.
 
-| GeneMark-ES output on the slice | FunFlux |
+FunFlux reads the output of both tests the same way:
+
+| GeneMark-ES output | FunFlux |
 |---|---|
-| mentions "license" | stops: `[FunFlux] GeneMark-ES refused to run because of its licence (key file <home>/.gm_key). The key has probably expired: request a new one from the GeneMark site, or set parameters.genemark.mode: off. See <log>.` |
-| contains "can't locate" or "bad interpreter" | stops: `[FunFlux] GeneMark-ES could not start from <genemark_dir>: the Perl named in the first line of gmes_petap.pl (GeneMark ships it as /usr/bin/perl, the computer's own) is missing or lacks a Perl module GeneMark needs. ...`; the message names `change_path_in_perl_scripts.pl` as the fix |
-| contains "command not found" or "no such file" | stops: `[FunFlux] GeneMark-ES could not start from <genemark_dir> (a program or a file is missing). See <log>.` |
-| another error | continues, because the slice may be too short to train on; `genemark_check.txt` records the exit status |
-| no error | continues; `genemark_check.txt` reads `GeneMark-ES ran on the test slice.` |
+| contains `License key` or `license period has ended`: no key, a damaged key or an expired key | stops: `[FunFlux] ERROR genemark_check <sample>: GeneMark-ES refused to run because of its licence key (<home>/.gm_key): '<GeneMark's line>'. The key is missing, damaged or expired (a key is valid for one year from its download), ...`; the message says how to install a new key |
+| contains `Key has`, `Key was rejected` or `Required key` | stops: `[FunFlux] ERROR genemark_check <sample>: GeneMark-ES stopped with the message '<GeneMark's line>'. This is the operating system's message for a security key that is missing, expired, revoked or rejected, not GeneMark's licence check: ...` |
+| contains "can't locate" or "bad interpreter" | stops: `[FunFlux] ERROR genemark_check <sample>: GeneMark-ES could not start from <genemark_dir>: the Perl named in the first line of gmes_petap.pl (GeneMark ships it as /usr/bin/perl, the computer's own) is missing or lacks a Perl module GeneMark needs. ...`; the message names `change_path_in_perl_scripts.pl` as the fix |
+| contains "command not found" or "no such file" | stops: `[FunFlux] ERROR genemark_check <sample>: GeneMark-ES could not start from <genemark_dir> (a program or a file is missing). See <log>.` |
+| contains `remaining in the license period`, in the key test | warns and continues: `[FunFlux] WARNING genemark_check <sample>: GeneMark-ES accepted its licence key (<home>/.gm_key) but says '<time left> remaining in the license period'. The run goes on. ...` |
+| another error in the test run | continues, because the slice may be too short to train on; `genemark_check.txt` records the exit status |
+| no error | continues; `genemark_check.txt` reads `Licence key: accepted by gmhmme3.` and `GeneMark-ES ran on the test slice.` |
 
-The check therefore stops the run only for an expired key or for a GeneMark-ES that cannot start.
-`genemark_check.txt` is written to `04.annotation/{sample}/`, and the GeneMark-ES output to
+The check looks for these phrases, not for the word "license" alone. A key that nears the end of
+its licence period still works, so GeneMark's line `... remaining in the license period.` only
+gives a warning. Renew the key before the period ends. `Key has expired`, `Key has been revoked`,
+`Key was rejected by service` and `Required key not available` are the operating system's
+standard messages for security keys. GeneMark's own key check prints only the `License key` and
+`license period` messages. A system message means that the computer refused GeneMark-ES a file or
+a service, for example because the login ticket that gives access to a network drive has expired.
+
+When `gmhmme3 -v` gives neither its usual answer nor one of the texts above, for example in a
+newer GeneMark-ES that words its answer differently, the test run decides, and
+`genemark_check.txt` says so.
+
+The check therefore stops the run only when GeneMark-ES cannot use its key or cannot start.
+`genemark_check.txt` is written to `04.annotation/{sample}/`, and the output of both tests to
 `logs/genemark_check_{sample}.log`. After a stop, put the new key in `~/.gm_key` and start the same
 command again. The check then runs again, because a failed check leaves no result.
 
@@ -154,7 +176,8 @@ parameters:
 ```
 
 With a mode other than `off`, the run stops before any job starts when `signalp6_archive` is empty,
-not an absolute path, or not a readable file.
+not an absolute path, or not a readable file. With any mode, it also stops there when
+`archive_sha256` is set but is not 64 hexadecimal characters.
 
 ### How FunFlux installs it
 
@@ -163,38 +186,53 @@ sample. The two steps appear in the log under these names:
 
 1. `install_signalp6` runs once per output folder, before the first SignalP job. It checks the
    archive against `archive_sha256` when that is set, and refuses an archive with absolute paths,
-   `..` or links in it. It then checks that the model of the chosen mode is there. It installs
-   SignalP 6 into the `signalp6` conda environment (Python 3.10, PyTorch 1.13.1 for CPU), with
-   nothing fetched from PyPI. It keeps the unpacked package, model weights included, in
-   `00.resources/signalp6/package/` (1.6 GB with the fast model), and records what it installed
-   in `00.resources/signalp6/installation.json`.
-2. `signalp6_annotation` runs once per sample. It runs SignalP 6 on the predicted proteins with
-   `--organism eukarya`, the chosen `--mode`, `torch_num_threads` and `batch_size` (`--bsize`),
-   and writes the result to `04.annotation/{sample}/signalp6/prediction_results.txt`.
-   `--organism eukarya` limits the prediction to the Sec/SPI signal peptides of eukaryotes.
+   `..` or links in it. It then checks that the model of the chosen mode is there. It unpacks
+   SignalP 6, the program and its model weights, into `00.resources/signalp6/package/` (1.6 GB
+   with the fast model), with nothing fetched from the internet. It checks that SignalP 6 runs
+   from there with the Python 3.10 and PyTorch 1.13.1 (for CPU) of the `signalp6` conda
+   environment, and records what it installed in `00.resources/signalp6/installation.json`.
+2. `signalp6_annotation` runs once per sample. It runs SignalP 6 from
+   `00.resources/signalp6/package/` on the predicted proteins with `--organism eukarya`, the
+   chosen `--mode`, `torch_num_threads` and `batch_size` (`--bsize`), and writes the result to
+   `04.annotation/{sample}/signalp6/prediction_results.txt`. `--organism eukarya` limits the
+   prediction to the Sec/SPI signal peptides of eukaryotes.
 
 The installation log is `logs/install_signalp6.log`, and its errors start with
 `SignalP 6 installation failed:`. The package inside the 6.0i `fast` archive reports version
 `6.0h`, and that is what `installation.json` records.
 
-### When the conda environment is rebuilt
+### Where SignalP 6 is installed
 
-SignalP 6 is installed inside the `signalp6` conda environment, and a new environment does not
-have it. Snakemake builds a new one when a FunFlux update changes `signalp6.yaml` or its pin file,
-when `--conda-prefix` points elsewhere, or when `.snakemake/conda` is deleted. The next SignalP job
-then stops with a message that names `00.resources/signalp6/installation.json`. Delete that file
-and start the same command again, with the environment folder writable, and SignalP 6 is installed
-again. See [Troubleshooting](../troubleshooting.md#signalp-6).
+SignalP 6 is installed into the output folder only, in `00.resources/signalp6/package/`, and the
+SignalP jobs of that output folder run it from there. The `signalp6` conda environment supplies
+Python and PyTorch, and FunFlux installs nothing into it. So:
+
+- runs that share one `--conda-prefix`, at the same time or one after the other, cannot change
+  each other's SignalP 6;
+- a conda environment that Snakemake builds again, after a FunFlux update or with another
+  `--conda-prefix`, does not take SignalP 6 with it, so no SignalP job stops for that reason;
+- each output folder holds its own copy, 1.6 GB with the fast model.
+
+When the installation in an output folder is missing or incomplete, for example after
+`00.resources/signalp6/package/` was deleted, the next SignalP job stops with a message that names
+`00.resources/signalp6/installation.json`. Delete that file and start the same command again, and
+SignalP 6 is installed again from your archive. See
+[Troubleshooting](../troubleshooting.md#signalp-6).
 
 !!! warning "The SignalP 6 archive and its model weights must not be passed on"
 
     Both are licensed. Do not commit, upload or pass on the archive or the model weights.
-    `00.resources/signalp6/package/` holds the weights, so remove it before you share an output
-    folder. pip also keeps a built copy of the SignalP package in the pip cache (`~/.cache/pip`)
-    of the account that ran the installation. `pip cache remove signalp6` deletes that copy. With
-    the `fast` archive, whose weights sit in `models/`, that copy holds no weights. With an archive
-    whose weights sit in `signalp/model_weights/`, pip puts the weights into the pip cache and
-    into the `signalp6` conda environment as well, and so into a shared `--conda-prefix`.
+    `00.resources/signalp6/package/` holds SignalP 6 with its weights, so remove it before you
+    share an output folder. FunFlux keeps no other copy: nothing goes into a conda environment
+    or into the pip cache.
+
+    FunFlux 2.0.0 and 2.1.0 installed SignalP 6 into the `signalp6` conda environment with pip,
+    and pip kept a built copy in the pip cache (`~/.cache/pip`) of the account that ran the
+    installation. With an archive whose weights sit in `signalp/model_weights/`, both copies hold
+    the weights. FunFlux no longer uses either copy. To remove them, run `pip uninstall signalp6`
+    in that environment (`conda activate <its folder>`; `--list-conda-envs` prints the folder, as
+    shown under [Conda environments](../reference/running.md#conda-environments)) and
+    `pip cache remove signalp6`.
 
 ### Without SignalP 6
 
@@ -303,7 +341,7 @@ without it depends on `files.iprscan`:
 
 | `files.iprscan` | What happens |
 |---|---|
-| empty | the run stops before any job starts with `[FunFlux] files.iprscan: required, but it is missing or empty in the config.` |
+| empty | the run stops before any job starts with `[FunFlux] ERROR files.iprscan: required, but it is missing or empty in the config.` |
 | a path that does not exist | a NOTE before any job starts, `[FunFlux] NOTE: files.iprscan '<path>' does not exist on this machine; the InterProScan step will fail without it.`; then `iprscan_annotation` fails when it starts, after gene prediction |
 
 !!! warning "A `files.iprscan` path that does not exist only prints a NOTE, and the run fails after gene prediction"

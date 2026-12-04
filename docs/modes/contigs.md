@@ -33,9 +33,9 @@ following stops the run:
 
 | In the folder | The run stops before any job starts with |
 |---|---|
-| `README.txt` next to `S1.fasta` | `[FunFlux] input.contigs_dir: more than one file extension in this folder (fasta, txt). All files in it must use the same one.` |
-| only gzipped FASTA files, such as `S1.fasta.gz` | `[FunFlux] input.contigs_dir: file extension 'gz' is not recognised (expected one of: fasta, fa, fna).` |
-| `sub/S2.fasta` | `[FunFlux] sample name 'sub/S2' contains characters that are not allowed ('/'). Rename the input files.` |
+| `README.txt` next to `S1.fasta` | `[FunFlux] ERROR input.contigs_dir: more than one file extension in this folder (fasta, txt). All files in it must use the same one.` |
+| only gzipped FASTA files, such as `S1.fasta.gz` | `[FunFlux] ERROR input.contigs_dir: file extension 'gz' is not recognised (expected one of: fasta, fa, fna).` |
+| `sub/S2.fasta` | `[FunFlux] ERROR input: sample name 'sub/S2' contains characters that are not allowed ('/'). Rename the input files.` |
 
 Every sample needs a row in the annotation parameter table, the file named by
 `files.annotation_params`, as in the other modes. The configuration sets the mode, the input
@@ -122,8 +122,35 @@ happens with an empty FASTA, or with a SPAdes FASTA in which every contig fails 
 message reads:
 
 ```text
-[FunFlux] filter_contigs: no contig of S1 is left (kept 0 of 12 records). Check the input FASTA, and see /path/to/output/logs/filter_contigs_S1.log.
+[FunFlux] ERROR filter_contigs S1: no contig is left (kept 0 of 12 records). Check the input FASTA, and see /path/to/output/logs/filter_contigs_S1.log.
 ```
+
+The rule also stops when a record has no contig name. The name is the first word of the header,
+and it must follow `>` directly: a header with a space or a tab right after `>`, such as
+`> contig_1`, or a header that holds only `>`, leaves the name empty. The message gives the line of
+the first such header, and the log lists them all:
+
+```text
+[FunFlux] ERROR filter_contigs S1: 3 record(s) have no contig name: the header has a space or a tab right after '>', or nothing after it (the first is on line 1 of /path/to/contigs/S1.fasta). Every later step knows a contig by the first word of its header, which must follow '>' directly. Write each record's name right after '>' (for example >contig_1), and run FunFlux again. /path/to/output/logs/filter_contigs_S1.log lists every such header.
+```
+
+For headers like `> contig_1`, removing the blanks after `>` is enough:
+`sed 's/^>[[:space:]]*/>/' S1.fasta > S1_fixed.fasta`. A header that holds only `>` needs a name.
+
+The rule also stops when two records share a contig name. The name is the first word of the
+header, and every later step identifies a contig by it, so two records with the same first word
+cannot be told apart. This happens when headers differ only after the first space, such as
+`>contig_1 chromosome` and `>contig_1 plasmid`, or when a file holds the same record twice, for
+example after two files were joined. The message names up to five repeated names, and the log
+lists them all:
+
+```text
+[FunFlux] ERROR filter_contigs S1: 2 contig name(s) occur more than once in the input FASTA, counting only the first word of each header (first of them: contig_1 contig_7). Every later step knows a contig by that first word, so records that share it cannot be told apart. Give each record a first word of its own in /path/to/contigs/S1.fasta, or remove a record that is there twice, and run FunFlux again. /path/to/output/logs/filter_contigs_S1.log lists every repeated name.
+```
+
+Remove a record that is there twice. Give the other records names of their own, for example with
+`seqkit rename` from bioconda, which adds `_2`, `_3`, ... to a repeated first word:
+`>contig_1 plasmid` becomes `>contig_1_2 plasmid`.
 
 ## Without the screen (default)
 
@@ -236,7 +263,7 @@ that is not written:
 | `contigs_mitochondrial.fasta` | | confirmed mitochondrial contigs; empty file when none |
 | `eval/quast/`, `eval/busco/` | yes | yes |
 | `eval/telomere_candidates.tsv`, `eval/telomere_unit.txt`, `eval/telomere_ends.tsv` | yes | yes |
-| `eval/adapter_screen.tsv`, `eval/adapter_screen_mqc.tsv` | yes: the adapter screen of your assembly | yes |
+| `eval/adapter_blast.tsv`, `eval/adapter_screen.tsv`, `eval/adapter_screen_mqc.tsv` | yes: the adapter screen of your assembly | yes |
 | `eval/contig_summary.tsv`, `eval/contig_summary_mqc.tsv` | yes; the depth and screen columns are `NA` | yes; the depth columns are `NA` (the self-mapping gives no read depth), the screen columns are filled |
 
 `01.reads/` is not created, and `03.taxonomy` to `06.report` are the same in every mode, as listed

@@ -84,8 +84,9 @@ if HAS_LONG_READS and ONT_TRIM_SAMPLES:
     #              files, the trimming and everything after it. The barcode list goes through
     #              params as well, not as an input: a FunFlux update that adds barcodes to the
     #              list must not re-assemble every ONT sample of an existing output folder. The
-    #              last line of the command copies the script's summary line, and its NOTE if
-    #              there is one, from the log to the console.
+    #              end of the command copies the script's [FunFlux] lines from the log to the
+    #              console: its summary line and its NOTE, if there is one, or its ERROR line
+    #              when it stops (for example on a damaged read file).
     # Produces:    ONT_ADAPTER_SCAN       one row per 10,000 reads: how many start with the
     #                                     adapter (a batch of trimmed reads in an untrimmed file
     #                                     shows up here);
@@ -124,6 +125,11 @@ if HAS_LONG_READS and ONT_TRIM_SAMPLES:
             """
             set -euo pipefail
 
+            # Keep the script's exit status instead of letting a failure end the shell at
+            # once: in strict mode (set -e) the shell would stop at the failing script,
+            # before the grep below, and the ERROR line would stay in the log. The part
+            # after || runs only when the script fails and stores its status.
+            status=0
             python {params.script:q} scan \
                 --reads {input.reads:q} \
                 --setting {params.setting:q} \
@@ -132,9 +138,13 @@ if HAS_LONG_READS and ONT_TRIM_SAMPLES:
                 --out-scan {output.scan:q} \
                 --out-choice {output.choice:q} \
                 --out-options {output.options:q} \
-                --out-sequence {output.sequence:q} > {log} 2>&1
+                --out-sequence {output.sequence:q} > {log} 2>&1 || status=$?
 
+            # Copy the script's [FunFlux] lines to the console ("|| true": grep ends with
+            # status 1 when it finds none), then end the job with the script's own status,
+            # so that a failed scan still fails the job.
             grep -F '[FunFlux]' {log} >&2 || true
+            exit "$status"
             """
 
 
@@ -196,7 +206,7 @@ if HAS_LONG_READS and ONT_TRIM_SAMPLES:
             set -euo pipefail
 
             if [ ! -s {input.options:q} ]; then
-                echo "[FunFlux] trim_ont_adapters {wildcards.sample}: the options file {input.options} is empty; fastplong is not started, because without them it would guess the adapter itself." | tee {log} >&2
+                echo "[FunFlux] ERROR trim_ont_adapters {wildcards.sample}: the options file {input.options} is empty; fastplong is not started, because without them it would guess the adapter itself." | tee {log} >&2
                 exit 1
             fi
 
@@ -224,7 +234,9 @@ if HAS_LONG_READS and ONT_TRIM_SAMPLES:
     # Does:        python find_ont_adapter.py check: counts the reads that still start with the
     #              adapter and, when a barcode block was trimmed, with the end of the trimmed
     #              sequence. More than 1 % of reads still starting with the adapter prints a NOTE
-    #              on the console; it does not stop the run.
+    #              on the console; it does not stop the run. As in find_ont_adapter, the end of
+    #              the command copies the script's [FunFlux] lines to the console, the ERROR line
+    #              of a failed check included.
     # Produces:    ONT_ADAPTER_CHECK, "name<TAB>value" lines, kept.
     # Consumed by: screen_adapters (25_contig_summary.smk), which puts the numbers into the
     #              Adapters table of the MultiQC report. Rule all asks for it too.
@@ -248,11 +260,15 @@ if HAS_LONG_READS and ONT_TRIM_SAMPLES:
             """
             set -euo pipefail
 
+            # As in find_ont_adapter: keep the script's exit status, so that its [FunFlux]
+            # lines, an ERROR line included, reach the console before the job ends with it.
+            status=0
             python {params.script:q} check \
                 --reads {input.reads:q} \
                 --choice {input.choice:q} \
                 --sample {wildcards.sample:q} \
-                --out {output.check:q} > {log} 2>&1
+                --out {output.check:q} > {log} 2>&1 || status=$?
 
             grep -F '[FunFlux]' {log} >&2 || true
+            exit "$status"
             """

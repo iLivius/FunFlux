@@ -64,7 +64,9 @@ _INPUT_FASTA = os.path.join(CONTIGS_DIR, "{sample}." + CONTIGS_EXTN)
 #
 # Takes in:    {sample}.<ext> from input.contigs_dir (see _INPUT_FASTA above).
 # Does:        decides between the two treatments from the first header, writes the
-#              tidied FASTA, and counts the records before and after.
+#              tidied FASTA, counts the records before and after, and checks that every
+#              record has a contig name and that no two records share one (see "Records
+#              without a name" and "Repeated contig names" below).
 # Produces:    DRAFT_CONTIGS. Without the screen that is contigs_final.fasta, the file
 #              QUAST, BUSCO, ITS extraction and funannotate read; with the screen it
 #              is contigs_filt.fasta, the draft the screen examines.
@@ -76,14 +78,39 @@ _INPUT_FASTA = os.path.join(CONTIGS_DIR, "{sample}." + CONTIGS_EXTN)
 #              and funannotate_preprocess (shared/40_annotation.smk).
 # Log:         which of the two treatments ran, and how many records were kept out of
 #              how many. That is the record of whether anything was filtered at all.
+#              When a name is missing, also every header without one; when names repeat,
+#              every repeated name.
 #
 # The rule stops with an error when no contig is left, with the counts in the message:
 # an empty genome would otherwise travel on and fail hours later, inside funannotate.
 #
+# Records without a name. The rule also stops when a record has no contig name: its header
+# has a space or a tab right after ">" ("> contig_1"), or nothing after it at all. The
+# trimming above keeps the first word of a header, and for such a header that is ">"
+# alone, so the contig would travel on with an empty name, and a later step (the
+# mitochondrion screen, for example) would fail on it with a message that no longer says
+# where the problem began. The message gives the line of the first such header in the
+# input FASTA; the log lists them all. The fix is the user's: write each name right after
+# ">".
+#
+# Repeated contig names. The rule also stops when two records share a contig name, the
+# first word of the header, and names up to five of the repeated names in the message;
+# the log lists them all. Every later step knows a contig by that first word (BLAST,
+# BlobTools, the mitochondrion screen, the telomere search, the ITS windows, the contig
+# summary), so two records with the same first word cannot be told apart. Without this
+# check the run would stop much later, at the first of those steps, with a message that
+# no longer says where the problem began. It happens when headers differ only after
+# their first space, which the trimming above cuts off (">contig_1 chromosome" and
+# ">contig_1 plasmid"), or when a file holds the same record twice (two files joined into
+# one). The fix is the user's: give each record a first word of its own, or remove the
+# copy. The read-based modes need no such check: SPAdes, hifiasm and Flye give every
+# contig a name of its own (NODE_<n>..., ptg<n>l or ptg<n>c, contig_<n>), and Medaka and
+# Polypolish keep those names.
+#
 # (v1 differences: Funnotator removed every contig of 500 bp or less from any FASTA and
 # did not trim headers. FunFlux applied the 500 bp and 2x cut-offs to its own SPAdes
-# assembly only. The strict header test and the empty-result stop are new, and the rule
-# now has a log.)
+# assembly only. The strict header test and the three stops, no contig left, a record
+# without a name and repeated contig names, are new, and the rule now has a log.)
 #
 # `|| true` after the grep commands is required. grep ends with status 1 when it finds
 # nothing, and Snakemake runs every shell command with `set -e` (stop at the first
@@ -124,7 +151,40 @@ rule filter_contigs:
         echo "Kept $kept of $total records." >> {log}
 
         if [ "$kept" -eq 0 ]; then
-            echo "[FunFlux] filter_contigs: no contig of {wildcards.sample} is left (kept $kept of $total records). Check the input FASTA, and see {log}." | tee -a {log} >&2
+            echo "[FunFlux] ERROR filter_contigs {wildcards.sample}: no contig is left (kept $kept of $total records). Check the input FASTA, and see {log}." | tee -a {log} >&2
+            exit 1
+        fi
+
+        # Stop when a record has no contig name (see "Records without a name" above the
+        # rule). The pattern '^>([[:space:]]|$)' matches a header line whose ">" is followed
+        # by a space, a tab or nothing. grep -c counts such headers in the tidied FASTA (the
+        # file every later step reads); grep -n then finds them in the input FASTA, as
+        # "line number:header", for the log and for the message, where cut -d ':' -f 1 keeps
+        # the line number of the first one.
+        nameless_count=$(grep -c -E '^>([[:space:]]|$)' {output.contigs} || true)
+        if [ "$nameless_count" -gt 0 ]; then
+            echo "Headers without a contig name in the input FASTA (line number:header):" >> {log}
+            grep -n -E '^>([[:space:]]|$)' {input.contigs} >> {log} || true
+            first_line=$(grep -n -m 1 -E '^>([[:space:]]|$)' {input.contigs} | cut -d ':' -f 1 || true)
+            echo "[FunFlux] ERROR filter_contigs {wildcards.sample}: $nameless_count record(s) have no contig name: the header has a space or a tab right after '>', or nothing after it (the first is on line $first_line of {input.contigs}). Every later step knows a contig by the first word of its header, which must follow '>' directly. Write each record's name right after '>' (for example >contig_1), and run FunFlux again. {log} lists every such header." | tee -a {log} >&2
+            exit 1
+        fi
+
+        # Stop when two records share a contig name (see "Repeated contig names" above the
+        # rule). For every header line, awk removes the ">" and takes the first word, the
+        # contig name; it counts how often it has seen each name, and prints a name the
+        # second time it sees it. So every repeated name is printed once, in the order of
+        # the file, and nothing is printed when all names are different.
+        duplicated_names=$(awk '/^>/ {{sub(/^>/, ""); seen[$1]++; if (seen[$1] == 2) print $1}}' {output.contigs})
+        if [ -n "$duplicated_names" ]; then
+            # Count the repeated names, and keep the first five for the message: sed -n
+            # '1,5p' prints lines 1 to 5, and paste -s -d ' ' joins them with spaces. The
+            # log gets the whole list.
+            duplicate_count=$(printf '%s\n' "$duplicated_names" | wc -l)
+            first_names=$(printf '%s\n' "$duplicated_names" | sed -n '1,5p' | paste -s -d ' ' -)
+            echo "Contig names that occur more than once ($duplicate_count):" >> {log}
+            printf '%s\n' "$duplicated_names" >> {log}
+            echo "[FunFlux] ERROR filter_contigs {wildcards.sample}: $duplicate_count contig name(s) occur more than once in the input FASTA, counting only the first word of each header (first of them: $first_names). Every later step knows a contig by that first word, so records that share it cannot be told apart. Give each record a first word of its own in {input.contigs}, or remove a record that is there twice, and run FunFlux again. {log} lists every repeated name." | tee -a {log} >&2
             exit 1
         fi
         """

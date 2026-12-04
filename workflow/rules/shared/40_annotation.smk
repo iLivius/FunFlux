@@ -59,7 +59,8 @@
 #
 #   funannotate_db            : downloads, verifies and unpacks the funannotate database, if
 #                               directories.funannotate_db does not hold one yet.
-#   normalize_funannotate_db  : repairs the absolute paths stored inside that database
+#   normalize_funannotate_db  : repairs the absolute paths stored inside that database and
+#                               checks that it holds the BUSCO set of the gene prediction
 #                               (FUNANNOTATE_DB_MARKER says it is ready for use).
 #   antismash_db              : downloads the antiSMASH database into ANTISMASH_DB_DIR, or
 #   antismash_db_local        : builds ANTISMASH_DB_DIR as a set of links to a copy you already
@@ -70,8 +71,8 @@
 #   paths    : FINAL_CONTIGS, FUNANNOTATE_DB_MARKER, ANNOTATION_DIR, CONTIGS_CLEAN, CONTIGS_SORT,
 #              CONTIGS_MASK, CONTIGS_REMOVED, REPEATMASK_DIR, FUNANNOTATE_DIR, IPRSCAN_DIR,
 #              IPRSCAN_XML, EGGNOG_DIR, ANTISMASH_DIR, ANTISMASH_DB_DIR, SIGNALP6_RESULTS,
-#              ANNOTATION_COMPLETE, CLEANUP_COMPLETE, AUGUSTUS_MODEL_RECORD, LOGS, NORMALIZE_DB_SCRIPT,
-#              AUGUSTUS_CHECK_SCRIPT
+#              ANNOTATION_COMPLETE, CLEANUP_COMPLETE, AUGUSTUS_MODEL_RECORD, LOGS, BENCHMARKS,
+#              NORMALIZE_DB_SCRIPT, AUGUSTUS_CHECK_SCRIPT
 #   settings : FUNANNOTATEDB, FUNANNOTATEID, FUNANNOTATEURL, FUNANNOTATESHAURL, EGGNOGDB,
 #              ANTISMASHDB, IPRSCAN, MASKING_METHOD, REPEATMODELER_QUICK, REPEATMODELER_LTRSTRUCT,
 #              REPEATMODELER_SEED, PREDICTION_BUSCO_DB, GENEMARK_ENABLED, GENEMARKDIR,
@@ -177,6 +178,10 @@ _FUNANNOTATE_DB_INFO = os.path.join(FUNANNOTATEDB, "funannotate-db-info.txt")
 #     included) when its records, in the .snakemake folder of the folder it was started from,
 #     show that this rule made the output. A re-run of this one unpacks the archive again over
 #     the shared, already repaired database, and every step after it runs again too.
+#     For this reason the checksum message in the shell keeps the wording it had in FunFlux 2.0
+#     and 2.1, "[FunFlux] funannotate_db: ...", without the word ERROR that marks the stops of
+#     the other rules: adding the word would make every launch folder that downloaded the
+#     database with those versions unpack it again.
 rule funannotate_db:
     localrule: True
     output:
@@ -246,18 +251,40 @@ rule funannotate_db:
 #
 # Takes in:    funannotate-db-info.txt in the database folder: made by funannotate_db, or
 #              already there from an earlier run.
-# Does:        runs workflow/scripts/40_annotation/normalize_funannotate_db_paths.py on the
-#              database folder. The script touches only those small metadata files (the big
-#              data files are only checked for existence), leaves a file alone when its paths
-#              are already right, and stops with an error if a corrected path would point at a
-#              file that is not there, instead of writing a path that cannot work. Running it
-#              twice changes nothing the second time.
+# Does:        1. runs workflow/scripts/40_annotation/normalize_funannotate_db_paths.py on the
+#                 database folder. The script touches only those small metadata files (the
+#                 big data files are only checked for existence), leaves a file alone when its
+#                 paths are already right, and stops with an error if a corrected path would
+#                 point at a file that is not there, instead of writing a path that cannot
+#                 work. Running it twice changes nothing the second time.
+#              2. checks that the database holds the BUSCO set the gene prediction trains on
+#                 (parameters.prediction.busco_db, PREDICTION_BUSCO_DB): a folder of that name
+#                 in the database folder. See "The BUSCO set" below.
 # Produces:    FUNANNOTATE_DB_MARKER, a small JSON file with the counts (how many files were
 #              examined and how many paths were rewritten) and the database path. Snakemake
-#              needs only its existence: it means "the database is ready to use".
+#              needs only its existence: it means "the database is ready to use, and it holds
+#              the BUSCO set of this configuration".
 # Consumed by: funannotate_preprocess, augustus_model_check and funannotate_prediction, which
 #              list the marker as an input so that none can start before the database has
 #              been repaired.
+#
+# The BUSCO set. funannotate predict stops at once when the set named with --busco_db is not
+# in the database ("busco database is not found"), but it comes late in a run, after the
+# repeat masking, Tiberius and GeneMark have run, which can take hours. 00_common.smk, section
+# 9d, therefore checks the set before any job starts, but it can do so only when the database
+# is already on disk. On a run that downloads the database, this rule is the first moment the
+# set can be looked for: right after the download, and before any step that uses the
+# database. A missing set stops the rule with the start-up message, in the log and on the
+# screen: the same words, with the rule's name in front ("[FunFlux] ERROR
+# normalize_funannotate_db: parameters.prediction.busco_db '<set>' is not in ..."), and the
+# same command that adds the set. The check comes after the script on purpose: the paths are
+# then already repaired, so the set is added to the database in the same state in which the
+# start-up check of a later run finds it. Snakemake deletes the marker of the failed job, so
+# the next run repairs and checks again (the script changes nothing the second time). The
+# set's name is written into the shell as {PREDICTION_BUSCO_DB} and not passed as a params:
+# entry, because Snakemake re-runs a rule whose params changed. A change of busco_db must
+# re-run the gene prediction only (where it is a params: entry), not this rule, whose new
+# marker would re-run the whole annotation of every sample.
 #
 # CAUTION: this rule rewrites files INSIDE the shared database folder, in place, and keeps no
 # copy of the old content. There is no lock, so two runs that both start on a database that
@@ -286,11 +313,20 @@ rule normalize_funannotate_db:
         # script succeeds it writes its own one-line summary into the log. When it fails, 2>> {log}
         # adds its error message to the log (the script then writes neither the marker nor the
         # summary line, so Snakemake sees the rule fail).
+        # Then the BUSCO set ("The BUSCO set" above): [ -d <folder> ] is true when the folder
+        # exists. When it does not, the [FunFlux] ERROR line goes to the end of the log and to
+        # the screen (tee -a adds it to the log and passes it on; >&2 sends that copy to the
+        # screen), and exit 1 fails the rule.
         """
         python {NORMALIZE_DB_SCRIPT:q} \
             --database "{params.funannotate_db}" \
             --summary-json {output.marker} \
             --log {log} 2>> {log}
+
+        if [ ! -d "{params.funannotate_db}/{PREDICTION_BUSCO_DB}" ]; then
+            echo "[FunFlux] ERROR normalize_funannotate_db: parameters.prediction.busco_db '{PREDICTION_BUSCO_DB}' is not in the funannotate database at '{params.funannotate_db}'. Add it with FunFlux's funannotate conda environment activated ('Other BUSCO sets for gene prediction' in the documentation shows how to find it): funannotate setup -i busco -b {PREDICTION_BUSCO_DB} -d {params.funannotate_db} -w" | tee -a {log} >&2
+            exit 1
+        fi
         """
 
 
@@ -437,7 +473,11 @@ rule funannotate_preprocess:
 #   * v1 began with `mkdir -p logs`, which makes a folder called logs inside the CURRENT directory
 #     (the output folder in v1, but the folder Snakemake was started from in v2). It is dropped:
 #     Snakemake creates the log folder itself.
-#   * threads: capped_cpus(12) (v1: min(CPUS, 12)); the number is the same.
+#   * threads: capped_cpus(12) (v1: min(CPUS, 12)) with RepeatModeler and RepeatMasker; the
+#     number is the same. NEW: 1 with tantan, which runs on one thread (7 seconds on the
+#     42.6 Mb genome of Botrytis cinerea B05.10). v1 reserved 12 for it too, so on a cluster
+#     each such job asked for 12 CPUs. Snakemake does not re-run a finished job when only
+#     its number of threads changes.
 #   * Note carried over from v1, not changed: RepeatMasker's -pa option counts parallel
 #     batches, and each batch runs its search engine on several CPUs of its own (RepeatMasker
 #     4.2.3 documents 4 per RMBlast batch), so -pa 12 can keep up to 48 CPUs busy, more than
@@ -453,7 +493,8 @@ rule repeat_masking:
         quick_arg = "-quick" if REPEATMODELER_QUICK else "",
         ltrstruct_arg = "-LTRStruct" if REPEATMODELER_LTRSTRUCT else "",
         seed_arg = f"-srand {REPEATMODELER_SEED}" if REPEATMODELER_SEED != "" else "",
-    threads: capped_cpus(12)
+    # tantan uses one thread; RepeatModeler and RepeatMasker up to 12 (see "v1 -> v2" above).
+    threads: 1 if MASKING_METHOD == "tantan" else capped_cpus(12)
     # Asked of a cluster scheduler: memory and a time limit (00_common.smk, section 4).
     resources:
         mem_mb = HEAVY_MEM_MB,
@@ -462,6 +503,9 @@ rule repeat_masking:
         "../../envs/repeatmasking.yaml"
     log:
         LOGS + "/repeat_masking_{sample}.log"
+    # Snakemake records the job's time and peak memory here (00_common.smk, section 5).
+    benchmark:
+        BENCHMARKS + "/repeat_masking_{sample}.tsv"
     shell:
         """
         set -euo pipefail
@@ -602,20 +646,60 @@ rule augustus_model_check:
 #              genome, or "--optimize_augustus" when parameters.prediction.augustus_optimize is
 #              true. The Tiberius option comes from tiberius_arguments: "--other_gff
 #              <TIBERIUS_GFF3>:1" when Tiberius is on, nothing when it is off.
-# Does:        funannotate predict. Before it starts, PATH (the list of folders the shell
-#              searches for programs) is cut down to the rule's conda environment plus the
-#              system tools, and GENEMARK_PATH is cleared, so that a licensed GeneMark
-#              installation that happens to exist on the computer cannot be found by accident;
-#              GeneMark is used only when directories.genemark_dir names it and
-#              parameters.genemark.mode is not off. The sample name is used as the locus tag
-#              (the prefix of every gene ID) and as the strain.
+# Does:        funannotate predict. First, the shell checks that the TMPDIR the job got has
+#              a path of at most 75 characters (see "Temporary files" below), and stops the
+#              job with a [FunFlux] ERROR line if not. Before funannotate predict starts,
+#              PATH (the list of folders the shell searches for programs) is cut down to the
+#              rule's conda environment plus the system tools, and GENEMARK_PATH is cleared,
+#              so that a licensed GeneMark installation that happens to exist on the computer
+#              cannot be found by accident; GeneMark is used only when directories.genemark_dir
+#              names it and parameters.genemark.mode is not off. The sample name is used as the
+#              locus tag (the prefix of every gene ID) and as the strain. funannotate predict
+#              writes its temporary files into FUNANNOTATE_DIR/predict_tmp, which the shell
+#              creates empty before the prediction and removes once it has succeeded (see
+#              "Temporary files" below).
 # Produces:    FUNANNOTATE_DIR, declared as a directory(): funannotate chooses the file names
 #              inside it, notably predict_results/<Genus_species>_<sample>.{proteins.fa,gbk,gff3,...}.
 #              A directory() output means Snakemake treats the whole folder as the product, and
-#              deletes the folder before it runs this rule again.
+#              deletes the folder before it runs this rule again. predict_tmp/ exists in it only
+#              while the rule runs.
 # Consumed by: iprscan_annotation, eggnog_annotation, antismash_annotation and, when
 #              switched on, signalp6_annotation (each reads the proteins or the GenBank file),
 #              and funannotate_annotation, which adds their results to the same folder.
+#
+# Temporary files. funannotate predict writes many temporary files, most of them while it
+# aligns the protein evidence to the genome: about 3.5 GB in about 650,000 small files for the
+# 42.6 Mb genome of Botrytis cinerea B05.10. Left to itself it writes them to /tmp, whatever
+# TMPDIR says. /tmp is often a small system disk that every user of the computer shares, so a
+# few predictions at once can fill it, and a prediction that fails leaves its files there. The
+# rule therefore gives funannotate predict a folder of its own with --tmpdir,
+# FUNANNOTATE_DIR/predict_tmp, on the disk of the output folder:
+#   * the shell creates it, empty, right before funannotate predict starts. funannotate
+#     accepts a prediction folder that exists already: it only adds its own subfolders
+#     (predict_misc, predict_results, logfiles) next to predict_tmp;
+#   * the shell removes it once funannotate predict has succeeded;
+#   * when funannotate predict fails, Snakemake deletes the whole prediction folder (it deletes
+#     the outputs of every failed job, and a directory() output goes as a whole), and the
+#     temporary files go with it.
+# Only two kinds of run can leave predict_tmp behind:
+#   * a run killed outright (a power cut, a kill signal). Snakemake then calls the prediction
+#     folder incomplete, and the next start with --rerun-incomplete deletes the whole folder
+#     before it runs the prediction again;
+#   * a run whose prediction fails while Snakemake is started with --keep-incomplete, which
+#     keeps the outputs of failed jobs (and later runs take them as finished).
+# workflow/scripts/clean_funflux_output.sh lists predict_tmp among the files to delete.
+# A folder per sample also keeps runs apart: when it trains on PASA gene models, which FunFlux
+# does not hand it, funannotate writes three files of fixed name into its temporary folder, and
+# two runs sharing one folder would overwrite them in each other.
+# TMPDIR itself is left as it is. Python's multiprocessing, which funannotate uses, makes a
+# socket file (a special file through which running processes talk to each other) in TMPDIR,
+# Linux limits the path of such a file to 107 characters, and a folder deep inside the output
+# folder would often be too long for that. 00_common.smk, section 3b, checks TMPDIR before any
+# job starts, and explains why it may have at most 75 characters. A job does not always get
+# that TMPDIR: Snakemake gives the job's commands its tmpdir resource, which on a cluster is the
+# compute node's own temporary folder, and anywhere the folder named with --default-resources
+# tmpdir=<folder>. So the shell checks the length of the TMPDIR the job really got, first
+# thing, and stops the job when it is longer than 75 characters.
 #
 # v1 -> v2:
 #   * NEW: --busco_db <parameters.prediction.busco_db>. The default, dikarya, is what funannotate
@@ -635,6 +719,10 @@ rule augustus_model_check:
 #   * The shell adds to the log with >> without emptying it first, as in v1. Attempts still do
 #     not mix: Snakemake deletes a job's log file before every attempt, a retry after a failure
 #     included (checked in Snakemake 9.14.6), so the log holds only the latest attempt.
+#   * NEW: --tmpdir FUNANNOTATE_DIR/predict_tmp (see "Temporary files" above). v1 passed no
+#     --tmpdir, so funannotate wrote its temporary files to /tmp.
+#   * NEW: the shell first checks the length of the job's TMPDIR (see "Temporary files"
+#     above). v1 had no such check.
 rule funannotate_prediction:
     input:
         contigs_mask = CONTIGS_MASK,
@@ -653,6 +741,9 @@ rule funannotate_prediction:
         proteins = protein_evidence,
         augustus = augustus_arguments,
         tiberius = tiberius_arguments,
+        # funannotate predict's folder for its temporary files, inside this sample's
+        # prediction folder (see "Temporary files" above the rule).
+        scratch_dir = FUNANNOTATE_DIR + "/predict_tmp",
     threads: CPUS
     # Asked of a cluster scheduler: memory and a time limit (00_common.smk, section 4).
     resources:
@@ -662,8 +753,26 @@ rule funannotate_prediction:
         "../../envs/funannotate.yaml"
     log:
         LOGS + "/funannotate_prediction_{sample}.log"
+    # Snakemake records the job's time and peak memory here (00_common.smk, section 5).
+    benchmark:
+        BENCHMARKS + "/funannotate_prediction_{sample}.tsv"
     shell:
         """
+        # The TMPDIR this job's commands really get, which may have at most 75 characters (see
+        # "Temporary files" above the rule). Snakemake sets it from its tmpdir resource, so on a
+        # cluster, or with --default-resources tmpdir=<folder>, it can differ from the TMPDIR
+        # checked at start-up. ${{TMPDIR:-/tmp}} is TMPDIR, or /tmp when it is unset or empty;
+        # wc -c counts the bytes of the path, as Linux does. A longer path stops the job now,
+        # in seconds, instead of funannotate predict hours later: the [FunFlux] ERROR line goes
+        # to the log and to the screen (tee -a adds it to the log and passes it on; >&2 sends
+        # that copy to the screen), and exit 1 fails the job.
+        job_tmpdir="${{TMPDIR:-/tmp}}"
+        job_tmpdir_length=$(printf '%s' "$job_tmpdir" | wc -c)
+        if [ "$job_tmpdir_length" -gt 75 ]; then
+            echo "[FunFlux] ERROR funannotate_prediction {wildcards.sample}: the temporary folder this job got, TMPDIR '$job_tmpdir', is $job_tmpdir_length characters long, but funannotate predict needs it to have at most 75: it makes a socket file in TMPDIR whose path is 32 characters longer, Linux accepts at most 107, and the step would stop with 'AF_UNIX path too long'. Name a folder with a shorter path with --default-resources tmpdir=<folder>, and run again." | tee -a {log} >&2
+            exit 1
+        fi
+
         export FUNANNOTATE_DB="{params.funannotate_db}"
         # Keep only the conda environment and the system folders on PATH, and forget any
         # GENEMARK_PATH set outside, so that funannotate cannot pick up a licensed GeneMark
@@ -677,11 +786,18 @@ rule funannotate_prediction:
         # What AUGUSTUS does for this sample (stored model or training), first in the log.
         cat {input.augustus_record} >> {log}
 
+        # An empty folder for funannotate predict's temporary files, inside the prediction
+        # folder (see "Temporary files" above the rule). Snakemake deleted the whole prediction
+        # folder before this job started, so mkdir -p creates both folders; the rm -rf is only
+        # a safeguard that funannotate starts with an empty one.
+        rm -rf "{params.scratch_dir}"
+        mkdir -p "{params.scratch_dir}"
+
         # Gene prediction. The sample name is the locus-tag prefix (--name) and the strain; the
         # AUGUSTUS options are --augustus_species <model>, nothing, or --optimize_augustus
         # (augustus_arguments); the Tiberius option is --other_gff <file>:1 or nothing
         # (tiberius_arguments); the second file after --protein_evidence is UniProt/SwissProt
-        # from the funannotate database.
+        # from the funannotate database; --tmpdir is the folder made above.
         funannotate predict \
             -i {input.contigs_mask} \
             -o {output.funannotate_dir} \
@@ -692,7 +808,13 @@ rule funannotate_prediction:
             {params.tiberius} \
             --busco_db {params.busco_db} \
             --protein_evidence {params.proteins} {params.funannotate_db}/uniprot_sprot.fasta \
+            --tmpdir {params.scratch_dir} \
             --cpus {threads} >> {log} 2>&1
+
+        # The prediction succeeded (a failure stops the shell at the command above, and
+        # Snakemake then deletes the whole prediction folder). Remove the temporary files:
+        # several GB in hundreds of thousands of files that no later step reads.
+        rm -rf "{params.scratch_dir}"
         """
 
 
@@ -767,6 +889,10 @@ rule iprscan_annotation:
         "../../envs/interproscan.yaml"
     log:
         LOGS + "/iprscan_annotation_{sample}.log"
+    # Snakemake records the job's time and peak memory here (00_common.smk, section 5); after
+    # a second attempt, those of the attempt that worked.
+    benchmark:
+        BENCHMARKS + "/iprscan_annotation_{sample}.tsv"
     shell:
         """
         # Stop at the first command that fails, at an unset variable, and when any command
@@ -979,6 +1105,9 @@ rule antismash_annotation:
         "../../envs/antismash.yaml"
     log:
         LOGS + "/antismash_annotation_{sample}.log"
+    # Snakemake records the job's time and peak memory here (00_common.smk, section 5).
+    benchmark:
+        BENCHMARKS + "/antismash_annotation_{sample}.tsv"
     shell:
         """
         antismash \
@@ -1058,6 +1187,9 @@ rule eggnog_annotation:
         "../../envs/eggnog-mapper.yaml"
     log:
         LOGS + "/eggnog_annotation_{sample}.log"
+    # Snakemake records the job's time and peak memory here (00_common.smk, section 5).
+    benchmark:
+        BENCHMARKS + "/eggnog_annotation_{sample}.tsv"
     shell:
         """
         mkdir -p {output.temp_dir} {output.eggnog_dir}
@@ -1134,20 +1266,25 @@ def signalp6_option(wildcards):
 #              listed through the function signalp6_results_if_enabled above.
 # Does:        in this order:
 #                1. with SignalP 6 on, stops if its result file is missing or empty;
-#                2. changes into a work folder, FUNANNOTATE_DIR/annotate_work, because funannotate
+#                2. decides whether funannotate annotate gets antiSMASH's results: only when
+#                   antismash.gbk holds at least one gene cluster. A missing or empty
+#                   antismash.gbk stops the rule with a [FunFlux] ERROR (see "When antiSMASH
+#                   finds no gene cluster" below);
+#                3. changes into a work folder, FUNANNOTATE_DIR/annotate_work, because funannotate
 #                   annotate drops some of its own files into the folder it is started in: its
 #                   log (funannotate-annotate.<random>.log, moved to logfiles/ at the end) and,
 #                   at times, genome.fixedproducts;
-#                3. cuts PATH down to the rule's conda environment plus the system tools.
+#                4. cuts PATH down to the rule's conda environment plus the system tools.
 #                   funannotate annotate runs SignalP or Phobius by itself when it finds them
 #                   and has no results for them (eggNOG-mapper too, but this rule always hands
 #                   over the eggNOG results with --eggnog), so an installation found elsewhere
 #                   on the computer could make hidden predictions; the results to use are all
 #                   handed over explicitly;
-#                4. runs funannotate annotate;
-#                5. with SignalP 6 on, stops with an error if funannotate did not turn the
+#                5. runs funannotate annotate and, when antiSMASH found no gene cluster, writes a
+#                   [FunFlux] NOTE that says so to the log and to the screen;
+#                6. with SignalP 6 on, stops with an error if funannotate did not turn the
 #                   SignalP results into the secretome list (annotations.secretome.txt);
-#                6. keeps a non-empty genome.fixedproducts in annotate_misc/, writes the marker,
+#                7. keeps a non-empty genome.fixedproducts in annotate_misc/, writes the marker,
 #                   removes the leftover log files, and removes the work folder if it is empty.
 # Produces:    the annotation files in FUNANNOTATE_DIR, and ANNOTATION_COMPLETE, an empty marker
 #              file (a file whose only job is to show that a step finished). funannotate annotate
@@ -1158,9 +1295,31 @@ def signalp6_option(wildcards):
 #              the only output this rule can declare. The marker is permanent.
 # Consumed by: cleanup. The annotation files themselves are the end product you collect.
 #
+# When antiSMASH finds no gene cluster. antiSMASH still writes antismash.gbk (the genome's
+# records with their genes, but without any cluster), and its report, index.html, says "No
+# results found on input.". funannotate annotate, given that file with --antismash, would still
+# search the proteins of the clusters against MIBiG, its database of known clusters, with the
+# search program DIAMOND. With no cluster that list of proteins is empty, DIAMOND stops with an
+# error on an empty input, funannotate annotate stops with it, and the sample's annotation
+# fails. The shell therefore passes --antismash only when antismash.gbk holds at least one
+# cluster; antiSMASH writes each cluster as a "region" feature. Without a cluster antiSMASH has
+# nothing to add to any gene, so the annotation lacks only the cluster files:
+# annotate_results/<Genus_species>_<sample>.clusters.txt, and annotate_misc/antismash/ and
+# annotate_misc/annotations.antismash*.txt. A [FunFlux] NOTE in the log and on the screen says
+# so. Two safeguards go with this:
+#   * a missing or empty antismash.gbk stops the rule with a [FunFlux] ERROR. antiSMASH writes
+#     every record of the genome into it, clusters or not, so such a file means that antiSMASH's
+#     results are incomplete; read as "no cluster", it would hide that;
+#   * funannotate annotate keeps a copy of the file it is given, annotate_misc/
+#     antiSMASH.results.gbk, and reads that copy again in a later attempt even without
+#     --antismash. When there is no cluster, the shell removes a copy left by an earlier
+#     attempt, so that it cannot lead funannotate into the failing search again.
+#
 # v1 -> v2: threads: capped_cpus(12) (v1: `resources: cpus = min(CPUS, 24)` in FunFlux and
 # Funnotator, 12 in FunFluxL and FunFluxL+); --cpus takes {threads}. SignalP 6 enters through
-# the named function instead of a lambda. The commands of the shell are unchanged.
+# the named function instead of a lambda. NEW: --antismash only when antiSMASH found at least
+# one gene cluster (see above); v1 always passed it. The other commands of the shell are
+# unchanged.
 #
 # The {params.signalp_option:q} in the shell is the SignalP 6 option: --signalp and the results
 # path when SignalP 6 is on, nothing when it is off (signalp6_option, above, explains why it is
@@ -1216,6 +1375,36 @@ rule funannotate_annotation:
             fi
         fi
 
+        # antiSMASH's results go to funannotate annotate only when antiSMASH found at least
+        # one gene cluster (see "When antiSMASH finds no gene cluster" above the rule).
+        # First, antismash.gbk must exist and hold something: antiSMASH writes every record
+        # of the genome into it, clusters or not, so a missing or empty file means that its
+        # results are incomplete, not that there is no cluster.
+        if [ ! -s "$antismash_gbk" ]; then
+            echo "[FunFlux] ERROR funannotate_annotation {wildcards.sample}: antiSMASH's result file $antismash_gbk is missing or empty, so FunFlux cannot tell whether antiSMASH found any gene cluster. antiSMASH always writes this file, so its results for this sample are incomplete. Delete the folder {input.antismash_dir} and run FunFlux again: antiSMASH then runs again for this sample." | tee -a "$log_file" >&2
+            exit 1
+        fi
+
+        # Each gene cluster is a "region" feature in antismash.gbk: a line that starts with
+        # five spaces, then the word region, then one or more spaces and the cluster's
+        # position on the contig, for example
+        #      region          1..82746
+        # grep -q looks for one such line without printing anything, and stops at the first.
+        # antismash_option is the optional argument of funannotate annotate: the text
+        # "--antismash <file>" when there is a cluster, and empty text when there is none.
+        # It is plain text, not a bash list (signalp6_option above explains why), and the
+        # command below writes it without quotes, so that the shell turns it into those two
+        # words, or into no word at all.
+        if grep -q -E '^     region +[^ ]' "$antismash_gbk"; then
+            antismash_option="--antismash $antismash_gbk"
+        else
+            antismash_option=""
+            # funannotate annotate reads its own copy of antiSMASH's results, kept from an
+            # earlier attempt, even without --antismash. Remove such a copy, so that the
+            # annotation really runs without antiSMASH's results.
+            rm -f "$funannotate_dir/annotate_misc/antiSMASH.results.gbk"
+        fi
+
         # funannotate annotate drops some of its own files into the folder it is started in,
         # so start it in a work folder of its own.
         mkdir -p "$annotate_work"
@@ -1226,13 +1415,22 @@ rule funannotate_annotation:
         # on the computer could add predictions the config did not ask for.
         export PATH="$CONDA_PREFIX/bin:/usr/bin:/bin"
 
+        # $antismash_option stays without quotes on purpose (see above): it is either
+        # --antismash and the file, or nothing.
         funannotate annotate \
             -i "$funannotate_dir" \
-            --antismash "$antismash_gbk" \
+            $antismash_option \
             --iprscan "$iprscan_xml" \
             --eggnog "$eggnog_annotations" \
             {params.signalp_option:q} \
             --cpus {threads} > "$log_file" 2>&1
+
+        # No gene cluster: say so, now that the annotation has been made, at the end of the log
+        # and on the screen. It comes after funannotate annotate because that command starts
+        # the log afresh (> "$log_file").
+        if [ -z "$antismash_option" ]; then
+            echo "[FunFlux] NOTE funannotate_annotation {wildcards.sample}: antiSMASH found no gene cluster, so funannotate annotate ran without antiSMASH results. The annotation is complete, but it has no secondary-metabolite cluster entries and no .clusters.txt table. Most fungal genomes have many clusters, so this mostly happens with small or reduced genomes. If you expected clusters, see antiSMASH's report: {input.antismash_dir}/index.html." | tee -a "$log_file" >&2
+        fi
 
         # With SignalP 6 on, funannotate must have turned its results into the secretome list.
         if [ "{params.signalp_enabled}" = "true" ] && [ ! -e "$funannotate_dir/annotate_misc/annotations.secretome.txt" ]; then

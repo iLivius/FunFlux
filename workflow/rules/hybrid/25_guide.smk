@@ -87,9 +87,9 @@
 # GUIDE_MITO_IDS, GUIDE_QUALIMAP_DIR, TRIM_R1, TRIM_R2, SEL_R1, SEL_R2, BLASTDB, NT_VERSION,
 # BLAST_MAX_TARGET_SEQS, BLAST_MAX_HSPS, DECONTAMINATION, SELECT_TAXONOMY_SCRIPT,
 # MITOCHONDRIA_SCRIPT, MITO_MODE, MITO_MIN_QCOV, MITO_MIN_RATIO, MITO_VERY_STRONG_QCOV, LOGS,
-# CPUS, RAM, HEAVY_MEM_MB and LONG_RUNTIME_MINUTES, and the function capped_cpus(). The
-# working files that only the rules of this file use are named just below, with an
-# underscore in front, as the other rule files do with their own.
+# BENCHMARKS, CPUS, RAM, HEAVY_MEM_MB and LONG_RUNTIME_MINUTES, and the function
+# capped_cpus(). The working files that only the rules of this file use are named just
+# below, with an underscore in front, as the other rule files do with their own.
 #
 # conda: environment paths are written relative to THIS file (workflow/rules/hybrid/), so
 # "../../envs/bowtie.yaml" goes up two folders, to workflow/, and then into workflow/envs/.
@@ -241,6 +241,9 @@ rule map_guide_contigs:
         "../../envs/bowtie.yaml"
     log:
         LOGS + "/map_guide_contigs_{sample}.log"
+    # Snakemake records the job's time and peak memory here (00_common.smk, section 5).
+    benchmark:
+        BENCHMARKS + "/map_guide_contigs_{sample}.tsv"
     shell:
         """
         bowtie2 \
@@ -282,8 +285,9 @@ rule map_guide_contigs:
 # Memory, Java and the failure guard: as in the shared rule, whose comment explains each.
 # --java-mem-size is the Java heap (resources.ram_gb capped at 64 GB, a `resources:` entry
 # so that a changed cap does not re-run the report); `unset DISPLAY` and JAVA_TOOL_OPTIONS
-# let Qualimap draw its plots without a screen; a failing Qualimap writes a [FunFlux] line
-# to the log and the run continues, with no "mapping Illumina QC" row for the sample.
+# let Qualimap draw its plots without a screen; a failing Qualimap writes a [FunFlux]
+# WARNING line to the log and the run continues, with no "mapping Illumina QC" row for
+# the sample.
 #
 # Threads: up to 24 (capped_cpus), as in the shared rule.
 #
@@ -322,7 +326,7 @@ rule map_guide_evaluation:
             -outdir {output.qualimap_dir} \
             -outformat html > {log} 2>&1 || {{
             echo "" >> {log}
-            echo "[FunFlux] map_guide_evaluation: Qualimap exited with an error for sample {wildcards.sample}. Qualimap is only a report that no other step reads, so the run continues; the Illumina mapping table of the guide assembly will be missing from the MultiQC page for this sample. See the Qualimap messages above." >> {log}
+            echo "[FunFlux] WARNING map_guide_evaluation {wildcards.sample}: Qualimap exited with an error. Qualimap is only a report that no other step reads, so the run continues; the Illumina mapping table of the guide assembly will be missing from the MultiQC page for this sample. See the Qualimap messages above." >> {log}
         }}
         """
 
@@ -378,6 +382,11 @@ rule blast_guide_contigs:
         "../../envs/blast.yaml"
     log:
         LOGS + "/blast_guide_contigs_{sample}.log"
+    # Snakemake records the job's time and peak memory here (00_common.smk, section 5).
+    # Its memory columns show about the size of the database: the "BLAST against
+    # core_nt" point next to BENCHMARKS in 00_common.smk says why.
+    benchmark:
+        BENCHMARKS + "/blast_guide_contigs_{sample}.tsv"
     shell:
         """
         BLASTDB={params.dir} \

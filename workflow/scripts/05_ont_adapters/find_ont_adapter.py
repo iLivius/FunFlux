@@ -508,7 +508,7 @@ def scan(args):
     if args.setting.strip().lower() != "detect":
         given = clean_sequence(args.setting)
         if given is None:
-            sys.exit(f"[FunFlux] find_ont_adapter {args.sample}: the given sequence is not A, C, G, T only: {args.setting!r}")
+            sys.exit(f"[FunFlux] ERROR find_ont_adapter {args.sample}: the given sequence is not A, C, G, T only: {args.setting!r}")
 
     barcodes = read_barcode_list(args.barcode_list)
     found = read_the_reads(args.reads)
@@ -730,7 +730,8 @@ def main(argv=None):
     Takes in:  argv, the command line without the script name (None means the real command
                line; the tests pass a list).
     Does:      scan() or check(). A file that cannot be read ends the run with exit status 1
-               and one [FunFlux] line on stderr, instead of a Python traceback.
+               and one "[FunFlux] ERROR <rule> <sample>: ..." line on stderr, instead of a
+               Python traceback.
     Used by:   rules find_ont_adapter and check_ont_trimming (05_ont_adapters.smk).
     """
     args = build_parser().parse_args(argv)
@@ -740,7 +741,13 @@ def main(argv=None):
         else:
             check(args)
     except (OSError, EOFError, gzip.BadGzipFile) as error:
-        sys.exit(f"[FunFlux] {args.command} {args.sample}: cannot read an input file: {error}")
+        # The stop line names the rule that runs this subcommand, not the subcommand itself,
+        # because the console and the log files know the step by its rule name.
+        if args.command == "scan":
+            rule_name = "find_ont_adapter"
+        else:
+            rule_name = "check_ont_trimming"
+        sys.exit(f"[FunFlux] ERROR {rule_name} {args.sample}: cannot read an input file: {error}")
 
 
 if __name__ == "__main__":

@@ -8,12 +8,12 @@ What this is for
     tuning parameter are checked in workflow/rules/shared/00_common.smk. That makes a
     dry run (`snakemake -n -p`: plan the jobs, print the command each one would run,
     run none) the test. This script runs dry runs on purpose-built inputs and compares
-    what Snakemake prints with what it should print. The cases come in seven groups:
+    what Snakemake prints with what it should print. The cases come in nine groups:
 
       * every example block in config/config_test_examples.yaml must dry-run
         cleanly and print the mode, sample and decision lines a user expects to see;
       * a list of deliberately broken configurations must each be REFUSED, with the
-        [FunFlux] message that tells the user what to fix;
+        "[FunFlux] ERROR <key>: ..." message that tells the user what to fix;
       * in contigs mode, each optional feature (the contamination screen, SignalP 6,
         GeneMark-ES, Tiberius, local antiSMASH and UNITE copies, the UNITE reference filter,
         the AMR screen) must add or remove the expected rules in the planned jobs, and the
@@ -31,14 +31,25 @@ What this is for
         limit, the assembler's file the evidence table is made from);
       * rule download_all, named on the command line, must plan exactly the download
         steps that each configuration defines, and a normal run must not plan it;
+      * rule multiqc_partial, named on the command line, must plan its one job for the
+        samples whose report files all exist (stand-in files in the output folder make
+        some samples look finished), list exactly their files in the MultiQC command, be
+        refused when no sample has them all, and never be planned by a normal run;
       * the heavy and the long steps must ask for the memory and the time limit that
         resources.ram_gb and resources.runtime_hours set (what a cluster scheduler is
         given), and the light steps for nothing;
       * a few unusual settings must be ACCEPTED and read the way the user meant them
-        (some print a NOTE).
+        (some print a NOTE);
+      * the environment variable TMPDIR, which 00_common.smk checks when it is set: a
+        short existing folder and a folder whose path has exactly 75 characters must be
+        accepted; a folder of 76 characters, a folder that does not exist and a file in
+        place of a folder must each be refused with its own message.
 
     It needs no real data and no databases: it builds stand-in files (empty, or a line
-    or two) in a scratch folder, which is deleted at the end unless --keep is given.
+    or two) in a scratch folder, which is deleted when the script ends, also after an
+    early stop (Ctrl-C, or an error in this script), unless --keep is given.
+    Every dry run except those of the TMPDIR cases runs without TMPDIR, so the result
+    does not depend on the TMPDIR of whoever runs the script.
     The dry runs are made without --sdm conda, so no conda environment is looked at or
     built and no conda program is needed: Snakemake alone is enough. Run it after every
     change to 00_common.smk, to a rule file or to the config files. It is a development
@@ -62,6 +73,7 @@ Exit status: 0 if every case behaved as expected, 1 if any did not.
 """
 
 import argparse
+import atexit
 import os
 import re
 import shutil
@@ -216,6 +228,25 @@ def build_stubs(base):
         handle.write(f"SAM2\tFusarium graminearum\t{base}/ref/proteins.faa\t\n")
 
 
+def make_report_stand_ins(output_dir, sample, relative_paths):
+    # Create stand-ins for the files the MultiQC report reads for one sample, so that a case can
+    # make a sample look finished up to its report: the cases of rule multiqc_partial in main(),
+    # which decides from the files on disk which samples go into the partial report.
+    #   output_dir     : the output folder of the case's configuration (directories.output_dir)
+    #   sample         : the sample name, put in place of {sample} in every path
+    #   relative_paths : the paths, relative to the output folder. A path that ends in "/" is a
+    #                    folder (the QUAST, BUSCO, Qualimap and NanoPlot results are folders) and
+    #                    becomes an empty folder; any other path becomes an empty file.
+    # Returns nothing.
+    for relative_path in relative_paths:
+        path = os.path.join(output_dir, relative_path.format(sample=sample))
+        if relative_path.endswith("/"):
+            os.makedirs(path, exist_ok=True)
+        else:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, "w").close()
+
+
 def extract_blocks(base):
     # Cut config_test_examples.yaml into its standalone example configurations.
     # Takes `base`, the scratch folder build_stubs filled. Called once by main().
@@ -263,7 +294,7 @@ def set_value(config, dotted_key, value):
         node[parts[-1]] = value
 
 
-def run_snakemake(snakemake, snakefile, config_path, home=None, target=None):
+def run_snakemake(snakemake, snakefile, config_path, home=None, target=None, tmpdir=None):
     # Run one dry run (snakemake -n -p: plan the jobs, print their commands, run none)
     # from the repository root.
     #   snakemake   : the snakemake program to call (the --snakemake option)
@@ -272,8 +303,13 @@ def run_snakemake(snakemake, snakefile, config_path, home=None, target=None):
     #   home        : a folder to use as HOME for this one run, or None to keep the real
     #                 HOME. GeneMark looks for its licence key in ~/.gm_key, and a test must
     #                 not depend on the real key of whoever runs it.
-    #   target      : a rule to name on the command line (for example download_all), or
-    #                 None to plan the default target, rule all, as a normal run does.
+    #   target      : a rule to name on the command line (download_all or multiqc_partial),
+    #                 or None to plan the default target, rule all, as a normal run does.
+    #   tmpdir      : the value of the environment variable TMPDIR for this one run, or None
+    #                 to run without TMPDIR. 00_common.smk stops a run whose TMPDIR is set
+    #                 but unusable (a folder that does not exist or cannot be written to, or
+    #                 a path longer than 75 characters), so a case must not depend on the
+    #                 TMPDIR of whoever runs this script: only the TMPDIR cases set one.
     # Returns (exit status, everything it printed: standard output, then standard error).
     # A dry run still running after DRY_RUN_TIMEOUT seconds is stopped (subprocess.run
     # then raises TimeoutExpired); it returns the exit status None and whatever the run
@@ -292,13 +328,16 @@ def run_snakemake(snakemake, snakefile, config_path, home=None, target=None):
     command += ["-n", "-p", "--cores", "1", "--snakefile", snakefile]
     if config_path:
         command += ["--configfile", config_path]
+    # The environment variables of the dry run: a copy of this script's own, with HOME
+    # replaced when `home` is given, and TMPDIR removed or set to `tmpdir`. pop() with the
+    # default None removes the variable if it is there and does nothing otherwise.
+    environment = dict(os.environ)
     if home:
-        # A copy of this script's own environment variables, with HOME replaced.
-        environment = dict(os.environ)
         environment["HOME"] = home
+    if tmpdir is None:
+        environment.pop("TMPDIR", None)
     else:
-        # None: the dry run inherits this script's environment unchanged.
-        environment = None
+        environment["TMPDIR"] = tmpdir
     try:
         result = subprocess.run(
             command, cwd=REPO_ROOT, capture_output=True, text=True, timeout=DRY_RUN_TIMEOUT, env=environment
@@ -394,9 +433,9 @@ def main():
     # Run every test case and report. Makes the scratch folder and fills it (build_stubs),
     # reads the example blocks (extract_blocks), then runs the cases below one by one;
     # check() prints PASS or FAIL for each. Ends with the summary line, and deletes the
-    # scratch folder unless --keep was given. Returns the exit status, 0 when every case
-    # behaved as expected and 1 otherwise, which the last lines of this file hand to the
-    # shell.
+    # scratch folder unless --keep was given (also after an early stop: see the atexit line
+    # below the mkdtemp line). Returns the exit status, 0 when every case behaved as
+    # expected and 1 otherwise, which the last lines of this file hand to the shell.
     #
     # Command-line options (described in the module docstring at the top).
     parser = argparse.ArgumentParser(description="Dry-run FunFlux's example and deliberately broken configs.")
@@ -409,6 +448,15 @@ def main():
     # each case writes, and the extra folders and tables some cases make. mkdtemp creates it
     # in the system's temporary folder, with a unique name that starts with funflux_parse_.
     base = tempfile.mkdtemp(prefix="funflux_parse_")
+    # The last lines of main() delete the scratch folder after a complete run. A run that
+    # stops early, with Ctrl-C or because of an error in this script, never gets there, and
+    # the folder would stay behind in the temporary folder. atexit.register(function,
+    # arguments) asks Python to call that function when the script ends, early or not; only
+    # a process stopped from outside (with the kill command, for example) skips it. After a
+    # complete run the folder is already gone by then, and ignore_errors=True makes this
+    # second removal do nothing. With --keep the folder is kept, after an early stop too.
+    if not args.keep:
+        atexit.register(shutil.rmtree, base, ignore_errors=True)
     build_stubs(base)
     blocks = extract_blocks(base)
     # The labels of the cases that did not behave as expected, for the summary at the end.
@@ -418,13 +466,14 @@ def main():
     # failures and args directly.
 
     def check(label, config, expect_ok, expect_texts, forbid_texts=(), home=None, expect_jobs=None, target=None,
-              expect_resources=None):
+              expect_resources=None, tmpdir=None):
         # Run one test case and print PASS or FAIL for it.
         #   label        : the case name printed on the PASS/FAIL line
         #   config       : the configuration as a dict (an example block, or a variant() of
         #                  one), or None to run without any --configfile
         #   expect_ok    : True  -> the dry run must succeed (exit status 0);
-        #                  False -> the dry run must be refused (any other exit status)
+        #                  False -> the dry run must be refused (any other exit status), by a
+        #                  FunFlux check: its output must hold a "[FunFlux] ERROR " line
         #   expect_texts : texts that must all appear in what Snakemake prints
         #   forbid_texts : texts that must NOT appear
         #   home         : handed to run_snakemake (only the GeneMark cases use it)
@@ -432,7 +481,8 @@ def main():
         #                  the whole run, compared with the "Job stats" table (job_counts).
         #                  A rule that is not in the table counts as 0 jobs, so
         #                  {"long_read_consensus": 0} says "this rule must not be planned".
-        #   target       : handed to run_snakemake (only the download_all cases use it)
+        #   target       : handed to run_snakemake (only the download_all and multiqc_partial
+        #                  cases use it)
         #   expect_resources : optional {rule name: {resource name: value}}, compared with
         #                  the resources line of every job of that rule (job_resources).
         #                  The value None says "this job must not set this resource" (a
@@ -440,6 +490,8 @@ def main():
         #                  resources are compared, so the entries Snakemake adds by itself
         #                  (tmpdir, and mem and mem_mib, worked out from mem_mb) never
         #                  matter.
+        #   tmpdir       : handed to run_snakemake (only the TMPDIR cases use it; every other
+        #                  case runs without TMPDIR)
         # A failed case is added to `failures`.
         #
         # The texts are looked for in a copy of the output in which every run of spaces,
@@ -456,7 +508,7 @@ def main():
             config_path = os.path.join(base, re.sub(r"[^A-Za-z0-9]+", "_", label) + ".yaml")
             with open(config_path, "w") as handle:
                 yaml.safe_dump(config, handle)
-        status, output = run_snakemake(args.snakemake, args.snakefile, config_path, home, target)
+        status, output = run_snakemake(args.snakemake, args.snakefile, config_path, home, target, tmpdir)
 
         # Compare the outcome with the expectation, and collect every mismatch. A dry run
         # that run_snakemake had to stop (status None) has no exit status and no complete
@@ -477,6 +529,13 @@ def main():
             for text in expect_texts:
                 if text not in flat_output:
                     problems.append(f"missing text: {text!r}")
+            # A refusal must come from one of FunFlux's own checks, which all print their
+            # reason as "[FunFlux] ERROR <key>: ..."; a refusal without such a line would be
+            # Snakemake's own error or a Python crash. (Only refused runs are checked: an
+            # accepted dry run prints the rules' commands, and some of those hold the text of
+            # an ERROR line that the command would print if its step failed.)
+            if not expect_ok and "[FunFlux] ERROR " not in flat_output:
+                problems.append("refused without a '[FunFlux] ERROR' line")
             for text in forbid_texts:
                 if text in flat_output:
                     problems.append(f"unexpected text: {text!r}")
@@ -605,7 +664,7 @@ def main():
 
     print("=== deliberately broken configurations must be refused ===")
     # The configuration as a whole, and its mode. The first case runs with no --configfile.
-    check("no configuration at all", None, False, ["No configuration supplied"])
+    check("no configuration at all", None, False, ["[FunFlux] ERROR --configfile: no configuration supplied"])
     check("v1-style config without a mode", variant("mode = illumina", [("mode", DELETE)]), False,
           ["this configuration has no 'mode' key", "Coming from v1"])
     check("mode typo", variant("mode = illumina", [("mode", "ilumina")]), False,
@@ -613,7 +672,7 @@ def main():
     # Input folders and sample discovery. The cases that pass a {input key: [file names]}
     # dict point that input key at a new folder holding only those (empty) files.
     check("input directory missing", variant("mode = illumina", [("input.illumina_dir", DELETE)]), False,
-          ["requires input.illumina_dir"])
+          ["input.illumina_dir: required in mode illumina"])
     # "nowhere" is a path that is never created.
     check("input directory is not a directory", variant("mode = illumina", [("input.illumina_dir", base + "/nowhere")]), False,
           ["is not an existing directory"])
@@ -828,6 +887,14 @@ def main():
           ["has no executable gmes_petap.pl"])
     check("SignalP 6 on without an archive", variant("mode = illumina", [("parameters.signalp6.mode", "fast")]), False,
           ["files.signalp6_archive: required"])
+    # The checksum of the SignalP 6 archive may be empty; any other value must look like a
+    # SHA-256 (64 characters 0-9 and a-f), as the other checksums must. SignalP 6 is on with
+    # the stand-in archive here, so the shortened checksum is the only thing wrong.
+    check("SignalP 6 archive checksum of the wrong length", variant("mode = illumina",
+          [("parameters.signalp6", {"mode": "fast", "archive_sha256": "d4b6c1a2"}),
+           ("files.signalp6_archive", base + "/ref/signalp6.tar.gz")]), False,
+          ["parameters.signalp6.archive_sha256: must be empty or the SHA-256 checksum of the SignalP 6 archive",
+           "64 hexadecimal characters", "'d4b6c1a2'"])
     # Tiberius is on by default. Its mode takes only on or off, its checksum must look like a
     # SHA-256 (64 characters 0-9 and a-f), and while it is on the model link is required.
     check("invalid Tiberius mode", variant("mode = illumina", [("parameters.tiberius", {"mode": "maybe"})]), False,
@@ -981,11 +1048,16 @@ def main():
            done])
     # The two GeneMark cases run with the fake home folder, so the stand-in licence key is
     # found there.
-    # The check starts gmes_petap.pl as a program, the way funannotate predict does, so that
-    # the Perl named in its first line answers, not the environment's Perl.
+    # The check first tests the licence key with GeneMark's own program gmhmme3 (-v), from
+    # the GeneMark folder. It then starts gmes_petap.pl as a program, the way funannotate
+    # predict does, so that the Perl named in its first line answers, not the environment's
+    # Perl. (The dry run only prints the commands, so the stand-in folder needs no gmhmme3.)
     check("GeneMark adds the licence check", variant("mode = contigs",
           [("directories.genemark_dir", base + "/ref/genemark")]), True,
-          ["genemark_check", f'status=0 "{base}/ref/genemark/gmes_petap.pl" --ES --fungus', done],
+          ["genemark_check",
+           f'key_test_status=0 "{base}/ref/genemark/gmhmme3" -v',
+           f'slice_status=0 "{base}/ref/genemark/gmes_petap.pl" --ES --fungus',
+           done],
           [f'perl "{base}/ref/genemark/gmes_petap.pl"'], home=base + "/home")
     check("GeneMark set to off adds nothing", variant("mode = contigs",
           [("directories.genemark_dir", base + "/ref/genemark"), ("parameters.genemark", {"mode": "off"})]), True,
@@ -1446,7 +1518,7 @@ def main():
                            "telomere_db": 1, "univec_illumina": 1, "tiberius_model": 1, "unite_db": 1,
                            "antismash_db": 1,
                            "all": 0}
-    busco_auto_note = "[FunFlux] Note: parameters.busco.lineage is auto, so every BUSCO job downloads its own data"
+    busco_auto_note = "[FunFlux] NOTE: parameters.busco.lineage is auto, so every BUSCO job downloads its own data"
     check("download_all in the contigs example plans the downloads and nothing else (8 jobs)",
           contigs_plain, True, [busco_auto_note, done],
           ["rule filter_contigs:", "rule unite_identified:", "rule completeness:"],
@@ -1512,11 +1584,119 @@ def main():
           expect_jobs=dict(download_everywhere, total=11, download_phix=1, check_medaka_model=1, chroquetas_db=1),
           target="download_all")
     # The other way round: a normal run (no rule named) plans rule all and never
-    # download_all. This holds only while rule all is the first rule written in the
-    # Snakefile, so the case guards that order.
+    # download_all, nor multiqc_partial (the group below). This holds only while rule all is
+    # the first rule written in the Snakefile, so the case guards that order.
     check("a normal run plans rule all, not download_all (31 jobs)", contigs_plain, True, [done],
           ["rule download_all:", busco_auto_note],
-          expect_jobs={"total": 31, "all": 1, "download_all": 0})
+          expect_jobs={"total": 31, "all": 1, "download_all": 0, "multiqc_partial": 0})
+
+    print("=== the partial MultiQC report (rule multiqc_partial) ===")
+    # Rule multiqc waits for every sample. Rule multiqc_partial (90_report.smk), named on the
+    # command line, makes a report of the samples that have every file the report reads, which it
+    # finds by looking at the files on disk while Snakemake plans the run. These cases give some
+    # samples stand-ins for those files (empty files and folders, made by make_report_stand_ins)
+    # and check which samples the job takes: its message names them, and the MultiQC command lists
+    # exactly their files, as paths relative to the output folder, in the order of the normal
+    # report. A sample left out gets no job at all. The one job is all Snakemake plans: it does not
+    # make a file again because a file further up the chain is missing (the stand-in folders hold
+    # nothing else), only when a job that makes one of the report's files must run itself. That
+    # holds while the stand-ins are newer than the input files of the samples, as real results
+    # are: with an input file newer than the results made from it, Snakemake plans the whole chain
+    # of that sample again. So each case writes its configuration first (variant() makes its input
+    # folder) and the stand-ins after it. Each case writes to an output folder of its own, so the
+    # stand-ins never reach another case.
+    #
+    # The report files of one sample in contigs mode and in hybrid mode (the mode with the most),
+    # relative to the output folder; a "/" at the end marks a folder.
+    contigs_report_files = [
+        "02.assembly/{sample}/eval/quast/",
+        "02.assembly/{sample}/eval/busco/",
+        "02.assembly/{sample}/eval/contig_summary_mqc.tsv",
+        "02.assembly/{sample}/eval/adapter_screen_mqc.tsv",
+    ]
+    hybrid_report_files = [
+        "01.reads/{sample}/illumina/{sample}_fastp.json",
+        "01.reads/{sample}/long/raw_qc/",
+        "01.reads/{sample}/long/filtered_qc/",
+        "02.assembly/{sample}/eval/qualimap/",
+        "02.assembly/{sample}/guide/eval/qualimap/",
+    ] + contigs_report_files
+    # Two contigs-mode samples, SAM1 and SAM2 (the examples' annotation table has a row for each).
+    two_contigs = {"contigs_dir": ["SAM1.fasta", "SAM2.fasta"]}
+
+    # No sample has its files yet (a run that stopped early): nothing to report, and the message
+    # names the first missing file of the first sample.
+    check("multiqc_partial with no sample ready is refused", variant("mode = contigs",
+          [("directories.output_dir", base + "/out/partial_none")], two_contigs), False,
+          ["[FunFlux] ERROR multiqc_partial: no sample has every file the MultiQC report reads yet",
+           "sample SAM1 has no 02.assembly/SAM1/eval/quast, for example"],
+          target="multiqc_partial")
+
+    # SAM1 has its four files; SAM2 lacks its contig summary, as after a failed annotation. The
+    # job writes the partial report's own configuration file, data folder and log, never those of
+    # the normal report.
+    out_partial = base + "/out/partial_contigs"
+    partial_contigs = variant("mode = contigs", [("directories.output_dir", out_partial)], two_contigs)
+    make_report_stand_ins(out_partial, "SAM1", contigs_report_files)
+    make_report_stand_ins(out_partial, "SAM2", ["02.assembly/{sample}/eval/quast/", "02.assembly/{sample}/eval/busco/",
+                                                "02.assembly/{sample}/eval/adapter_screen_mqc.tsv"])
+    check("multiqc_partial takes SAM1 and leaves out SAM2, which has no contig summary (1 job)", partial_contigs, True,
+          ["[FunFlux] NOTE multiqc_partial: the partial report holds 1 of 2 samples (SAM1); left out, because a file "
+           "the report reads is missing: SAM2.",
+           '"output_fn_name: multiqc_report_partial.html" "data_dir_name: multiqc_data_partial" > '
+           f'"{out_partial}/06.report/multiqc_config_partial.yaml"',
+           "02.assembly/SAM1/eval/quast 02.assembly/SAM1/eval/busco 02.assembly/SAM1/eval/contig_summary_mqc.tsv "
+           "02.assembly/SAM1/eval/adapter_screen_mqc.tsv",
+           f'--outdir "{out_partial}/06.report" > "{out_partial}/logs/multiqc_partial.log"', done],
+          ["/SAM2/", "multiqc_report.html", "multiqc_config.yaml"],
+          expect_jobs={"total": 1, "multiqc_partial": 1, "multiqc": 0, "all": 0},
+          target="multiqc_partial")
+    # The same folder in a normal run: rule all plans the normal report and not the partial one,
+    # whose message and report would show in the output. (The rule name alone would not do as a
+    # text that must not appear: the configuration file of a case is named after its label, and
+    # Snakemake 9.27.1 prints that file's path.)
+    check("a normal run never plans multiqc_partial, even with a sample's report files on disk", partial_contigs, True,
+          [done], ["NOTE multiqc_partial", "multiqc_report_partial"],
+          expect_jobs={"all": 1, "multiqc": 1, "multiqc_partial": 0})
+
+    # With the AMR screen on, the AMR table is a report file too: SAM1 has the four other files
+    # but no AMR table, SAM2 has all five, so SAM2 goes in. Nothing of the screen is planned,
+    # because SAM2's AMR table is already there.
+    out_partial_amr = base + "/out/partial_amr"
+    partial_amr = variant("mode = contigs", [("directories.output_dir", out_partial_amr)] + amr_on, two_contigs)
+    make_report_stand_ins(out_partial_amr, "SAM1", contigs_report_files)
+    make_report_stand_ins(out_partial_amr, "SAM2", contigs_report_files + ["05.amr/{sample}/amr_summary_mqc.tsv"])
+    check("multiqc_partial with the AMR screen on needs the AMR table too: SAM2 in, SAM1 out (1 job)", partial_amr, True,
+          ["[FunFlux] NOTE multiqc_partial: the partial report holds 1 of 2 samples (SAM2); left out, because a file "
+           "the report reads is missing: SAM1.",
+           "02.assembly/SAM2/eval/quast 02.assembly/SAM2/eval/busco 02.assembly/SAM2/eval/contig_summary_mqc.tsv "
+           "02.assembly/SAM2/eval/adapter_screen_mqc.tsv 05.amr/SAM2/amr_summary_mqc.tsv", done],
+          ["/SAM1/"],
+          expect_jobs={"total": 1, "multiqc_partial": 1, "amr_chroquetas": 0, "chroquetas_db": 0},
+          target="multiqc_partial")
+
+    # hybrid: the read QC and both Qualimap folders come first. SAM1 has all nine files; SAM2
+    # lacks the Qualimap folder of its guide assembly.
+    out_partial_hybrid = base + "/out/partial_hybrid"
+    partial_hybrid = variant("mode = hybrid", [("directories.output_dir", out_partial_hybrid)])
+    make_report_stand_ins(out_partial_hybrid, "SAM1", hybrid_report_files)
+    make_report_stand_ins(out_partial_hybrid, "SAM2", [
+        "01.reads/{sample}/illumina/{sample}_fastp.json",
+        "01.reads/{sample}/long/raw_qc/",
+        "01.reads/{sample}/long/filtered_qc/",
+        "02.assembly/{sample}/eval/qualimap/",
+    ] + contigs_report_files)
+    check("multiqc_partial in hybrid mode lists SAM1's nine report files; SAM2 has no guide Qualimap (1 job)",
+          partial_hybrid, True,
+          ["[FunFlux] NOTE multiqc_partial: the partial report holds 1 of 2 samples (SAM1); left out, because a file "
+           "the report reads is missing: SAM2.",
+           "01.reads/SAM1/illumina/SAM1_fastp.json 01.reads/SAM1/long/raw_qc 01.reads/SAM1/long/filtered_qc "
+           "02.assembly/SAM1/eval/qualimap 02.assembly/SAM1/guide/eval/qualimap 02.assembly/SAM1/eval/quast "
+           "02.assembly/SAM1/eval/busco 02.assembly/SAM1/eval/contig_summary_mqc.tsv "
+           "02.assembly/SAM1/eval/adapter_screen_mqc.tsv", done],
+          ["/SAM2/"],
+          expect_jobs={"total": 1, "multiqc_partial": 1},
+          target="multiqc_partial")
 
     print("=== the memory and time the jobs ask a cluster for ===")
     # Under a cluster executor Snakemake hands each job's mem_mb (MB) and runtime (minutes)
@@ -1680,12 +1860,26 @@ def main():
           [("parameters.prediction", {"augustus_optimize": True})]), True,
           ["NOTE: parameters.prediction.augustus_optimize is on, but it applies only to samples whose AUGUSTUS is trained",
            "SAM1 name(s) a stored model"])
+    # The examples name a funannotate folder that holds no database, so a BUSCO set that the
+    # database may lack cannot be looked for before any job starts: the dry run is accepted,
+    # and the command of rule normalize_funannotate_db, which runs right after the download,
+    # looks for the set's folder in the database folder.
+    check("BUSCO set looked for after the download when no database is on disk", variant("mode = contigs",
+          [("parameters.prediction", {"busco_db": "fungi"})]), True,
+          ['if [ ! -d "/abs/placeholder/db/funannotate/fungi" ]', done])
     # The illumina example has resources.threads: 8, so 16 SignalP threads are lowered to 8.
     check("SignalP 6 threads above resources.threads are capped, with a NOTE", variant("mode = illumina",
           [("parameters.signalp6", {"mode": "fast", "torch_num_threads": 16}),
            ("files.signalp6_archive", base + "/ref/signalp6.tar.gz")]), True,
           ["NOTE: parameters.signalp6.torch_num_threads is 16, more than resources.threads (8); "
            "SignalP 6 will use 8 threads."])
+    # A SignalP 6 checksum written in capitals is accepted (it is lowered, as the other
+    # checksums are).
+    check("SignalP 6 archive checksum in capitals is accepted", variant("mode = illumina",
+          [("parameters.signalp6",
+            {"mode": "fast", "archive_sha256": "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789"}),
+           ("files.signalp6_archive", base + "/ref/signalp6.tar.gz")]), True,
+          ["SignalP 6: fast.", done])
     # YAML reads an unquoted `on` as the boolean True; Tiberius's mode reader must take it as on.
     # With Tiberius off the model link is not read, so it may be missing. A checksum in capitals
     # is accepted (it is lowered).
@@ -1770,6 +1964,44 @@ def main():
     check("a slash at the end of the ChroQueTas link is removed", variant("mode = contigs",
           [("parameters.amr", {"chroquetas": "on"}), ("links.chroquetas_link", chroquetas_link + "/")]), True,
           [f'"{chroquetas_link}/bin/ChroQueTas.sh"', done], ["//bin/ChroQueTas.sh"])
+
+    print("=== TMPDIR, the folder for temporary files ===")
+    # 00_common.smk checks the environment variable TMPDIR when it is set: it must name an
+    # existing folder that can be written to, whose full path has at most 75 characters (a
+    # longer one would stop funannotate predict with "AF_UNIX path too long"). Every other
+    # case runs without TMPDIR (see run_snakemake); these five set it, on the contigs example.
+    # Their folders are made under /tmp, not in the scratch folder: the scratch folder lies in
+    # the temporary folder of whoever runs this script, whose path can be long, while the
+    # folders of 75 and 76 characters must be built from a short start. /tmp exists on every
+    # Linux computer, everyone may write in it, and its path is short.
+    tmpdir_root = tempfile.mkdtemp(prefix="ff_tmpdir_", dir="/tmp")
+    # The rmtree at the end of this section removes it. Like the scratch folder (see the
+    # atexit line near the top of main()), it is also handed to atexit, so that a run stopped
+    # during these five cases does not leave it in /tmp either.
+    atexit.register(shutil.rmtree, tmpdir_root, ignore_errors=True)
+    # Two folders whose full paths have exactly 75 and 76 characters: tmpdir_root, a "/", and
+    # a name of x's that makes up the rest.
+    tmpdir_75 = tmpdir_root + "/" + "x" * (75 - len(tmpdir_root) - 1)
+    tmpdir_76 = tmpdir_root + "/" + "x" * (76 - len(tmpdir_root) - 1)
+    os.makedirs(tmpdir_75)
+    os.makedirs(tmpdir_76)
+    # A path that is never created, and an empty file in place of a folder.
+    tmpdir_missing = tmpdir_root + "/missing"
+    tmpdir_file = tmpdir_root + "/a_file"
+    open(tmpdir_file, "w").close()
+    check("TMPDIR: a short existing folder is accepted", blocks["mode = contigs"], True, [done],
+          tmpdir=tmpdir_root)
+    check("TMPDIR: a folder whose path has exactly 75 characters is accepted", blocks["mode = contigs"], True,
+          [done], tmpdir=tmpdir_75)
+    check("TMPDIR: a folder whose path has 76 characters is refused", blocks["mode = contigs"], False,
+          [f"[FunFlux] ERROR TMPDIR: '{tmpdir_76}' is 76 characters long", "AF_UNIX path too long"],
+          tmpdir=tmpdir_76)
+    check("TMPDIR: a folder that does not exist is refused", blocks["mode = contigs"], False,
+          [f"[FunFlux] ERROR TMPDIR: '{tmpdir_missing}' does not exist"], tmpdir=tmpdir_missing)
+    check("TMPDIR: a file in place of a folder is refused", blocks["mode = contigs"], False,
+          [f"[FunFlux] ERROR TMPDIR: '{tmpdir_file}' is not a folder"], tmpdir=tmpdir_file)
+    # These folders hold nothing worth looking at, so they are removed even with --keep.
+    shutil.rmtree(tmpdir_root, ignore_errors=True)
 
     # Summary line, then remove the scratch folder unless --keep was given.
     print()

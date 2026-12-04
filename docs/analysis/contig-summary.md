@@ -622,8 +622,8 @@ links:
 
 The six values are checked before any job starts, like the other blocks
 ([Configuration](../reference/configuration.md#contig_summary)). A value outside the range stops
-the run with a `[FunFlux] parameters.contig_summary.<key>: ...` message. Every dry run prints the
-settings in one line:
+the run with a `[FunFlux] ERROR parameters.contig_summary.<key>: ...` message. Every dry run prints
+the settings in one line:
 `Contig summary: telomere motif auto (the repeat unit is chosen from the data), a telomere from 5 tandem copies within 25000 bp of a contig end, an rDNA array from 3 rDNA unit(s).`
 A changed value re-runs the steps that use it ([Re-runs](#re-runs)).
 
@@ -698,21 +698,29 @@ Every file is kept, and `contig_summary.tsv` is the one to read:
 |---|---|
 | `00.resources/telomeres/telo_database_v2.tsv` | the telomere repeat database of tidk, downloaded once per output folder |
 | `00.resources/telomeres/PROVENANCE.txt` | source URL, download date, checksum and row count of the database |
+| `00.resources/adapters/univec_illumina.fasta`, `PROVENANCE.txt` | the Illumina adapter records of UniVec, downloaded once per output folder, and their source URL, download date, checksum and record count |
 | `02.assembly/{sample}/eval/telomere_candidates.tsv` | every candidate telomere unit with its counts ([The three telomere files](#telomere-files)) |
 | `02.assembly/{sample}/eval/telomere_unit.txt` | the telomere unit of the assembly, or `none` |
 | `02.assembly/{sample}/eval/telomere_ends.tsv` | the arrays of that unit at every contig end |
 | `02.assembly/{sample}/contaminants/{sample}_depth.tsv` | the read depth of every contig, from samtools coverage; read-based modes only |
+| `02.assembly/{sample}/eval/adapter_blast.tsv` | BLAST's hits of the adapter and barcode sequences on the draft contigs |
+| `02.assembly/{sample}/eval/adapter_screen.tsv` | the adapter loci, one row each; the header line alone when none was found |
+| `02.assembly/{sample}/eval/adapter_screen_mqc.tsv` | the sample's row of the Adapters table of the report |
 | `02.assembly/{sample}/eval/contig_summary.tsv` | the table, one row per contig of the draft |
 | `02.assembly/{sample}/eval/contig_summary_mqc.tsv` | the same table for MultiQC |
 | `logs/telomere_db.log` | the database download |
+| `logs/univec_illumina.log` | the UniVec download, its checksum and the Illumina records kept |
 | `logs/telomere_units_{sample}.log` | the count line of the script, the one-line summary and the NOTE when there is one; tidk's own messages only when tidk fails |
+| `logs/blast_adapters_{sample}.log` | BLAST's own messages; empty when the step succeeds |
+| `logs/screen_adapters_{sample}.log` | the one-line summary, which also reaches the console |
 | `logs/contig_depth_{sample}.log` | samtools' own messages; empty when the step succeeds |
 | `logs/contig_summary_{sample}.log` | the one-line summary |
 
 Each step writes its files only when every input was read without error. The job stops on a
 missing file, a malformed database, a tidk failure, a table without an expected column, a depth
 that is not a number or a FASTA with two records of the same name. It reports the cause as one line
-in the log, `[FunFlux] telomere_units: error: ...` or `contig_summary.py: error: ...`, which for a
-tidk failure includes tidk's own message.
+in the log. For `telomere_units` that line is `[FunFlux] ERROR telomere_units <sample>: ...`, which
+also reaches the console and, for a tidk failure, includes tidk's own message. For
+`contig_summary` it is `contig_summary.py: error: ...`.
 
 The full output tree is on [Output files](../reference/output.md).

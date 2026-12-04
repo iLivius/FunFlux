@@ -102,8 +102,9 @@ directories:
                                #   Also written outside it: directories.funannotate_db (the download and
                                #   the one-time path repair), and the .snakemake/ folder of the directory
                                #   you launch from, where Snakemake keeps its run logs and, unless you pass
-                               #   --conda-prefix, the conda environments (SignalP 6 is installed into its
-                               #   environment there).
+                               #   --conda-prefix, the conda environments. SignalP 6, when it is on, is
+                               #   installed inside the output folder (00.resources/signalp6/), not into an
+                               #   environment.
   blast_db:       ""           # REQUIRED [screen]. One folder holding the NCBI nucleotide BLAST database
                                #   (files core_nt.*, named by parameters.nt_version), BLAST's taxonomy files
                                #   taxdb.btd and taxdb.bti, and nodes.dmp and names.dmp from the NCBI
@@ -127,9 +128,10 @@ directories:
                                #   leave empty to run without it. Needs a valid, unexpired licence key at
                                #   ~/.gm_key: GeneMark's download page says the licence is valid for one
                                #   year from the date of download, and the date of the key file is no guide.
-                               #   Rule genemark_check tests the key on a 200 kb slice of each genome, so a
-                               #   dead key stops the run before gene prediction starts, not well
-                               #   into it. parameters.genemark.mode: off ignores this directory.
+                               #   Rule genemark_check tests the key with GeneMark's own key check, then
+                               #   runs GeneMark on a 200 kb slice of each genome, so a dead key stops the
+                               #   run before gene prediction starts, not well into it.
+                               #   parameters.genemark.mode: off ignores this directory.
   antismash_db:   ""           # OPTIONAL. An antiSMASH database you already hold (the directory with
                                #   clusterblast/, pfam/, ...), made for antiSMASH 8 (the workflow runs 8.0.4).
                                #   When set, nothing is downloaded and the workflow only ever READS it; a

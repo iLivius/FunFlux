@@ -53,7 +53,7 @@
 # again: FINAL_CONTIGS, GUIDE_DECONTAM, DECONTAM_BAM, QUAST_DIR, BUSCO_DIR, QUALIMAP_DIR,
 # QC_LABELS, BUSCO_LINEAGE, BUSCO_LINEAGE_ARGS, BUSCO_DATA_DIR, BUSCO_DATA_READY,
 # BUSCO_DATA_INPUT, BUSCO_DOWNLOAD_ARGS, IS_HYBRID, HAS_READS, RAM, HEAVY_MEM_MB,
-# LONG_RUNTIME_MINUTES and LOGS. So is the function capped_cpus().
+# LONG_RUNTIME_MINUTES, LOGS and BENCHMARKS. So is the function capped_cpus().
 #
 # conda: environment paths are written relative to THIS file (workflow/rules/shared/), so
 # "../../envs/quast.yaml" goes up two folders, to workflow/, and then into workflow/envs/.
@@ -117,8 +117,9 @@ else:
 # QUAST is only a report. No later step needs its result, so a QUAST crash must not stop a
 # batch that may have spent days on assembly and annotation. The output folder is created
 # first (so the rule's declared output exists whatever happens), QUAST is allowed to fail
-# (the part after || runs only then), and a [FunFlux] line in the log says what happened.
-# The job still counts as successful, and MultiQC simply has no QUAST table for that sample.
+# (the part after || runs only then), and a "[FunFlux] WARNING" line in the log says what
+# happened (WARNING: a step failed, but the run goes on). The job still counts as
+# successful, and MultiQC simply has no QUAST table for that sample.
 #
 # v1 -> v2: (1) the CPU count is Snakemake's own threads: (capped at 24), which --cores
 # enforces; v1 used a private "resources: cpus" that --cores did not count. (2) The
@@ -153,7 +154,7 @@ rule genome_assembly_evaluation:
             --no-icarus \
             -t {threads} > {log} 2>&1 || {{
             echo "" >> {log}
-            echo "[FunFlux] genome_assembly_evaluation: QUAST exited with an error for sample {wildcards.sample}. QUAST is only a report that no other step reads, so the run continues; the assembly table will be missing from the MultiQC page for this sample. See the QUAST messages above." >> {log}
+            echo "[FunFlux] WARNING genome_assembly_evaluation {wildcards.sample}: QUAST exited with an error. QUAST is only a report that no other step reads, so the run continues; the assembly table will be missing from the MultiQC page for this sample. See the QUAST messages above." >> {log}
         }}
         """
 
@@ -204,7 +205,7 @@ if BUSCO_LINEAGE != "auto":
             busco --download {params.lineage} --download_path {params.data_dir} > {log} 2>&1
 
             if [ ! -s {output.ready} ]; then
-                echo "[FunFlux] busco_data: BUSCO did not download the lineage {params.lineage} (details in {log}). Check parameters.busco.lineage against the list that busco --list-datasets prints, or set it to auto." | tee -a {log} >&2
+                echo "[FunFlux] ERROR busco_data: BUSCO did not download the lineage {params.lineage} (details in {log}). Check parameters.busco.lineage against the list that busco --list-datasets prints, or set it to auto." | tee -a {log} >&2
                 exit 1
             fi
             """
@@ -327,6 +328,9 @@ rule completeness:
         "../../envs/busco.yaml"
     log:
         LOGS + "/completeness_{sample}.log"
+    # Snakemake records the job's time and peak memory here (00_common.smk, section 5).
+    benchmark:
+        BENCHMARKS + "/completeness_{sample}.tsv"
     shell:
         """
         # BUSCO writes its results into a folder named after the sample, inside BUSCO_DIR.
@@ -396,7 +400,8 @@ rule completeness:
 #
 # Qualimap is only a report, so like QUAST it may fail without stopping the run: the output
 # folder is created first, the part after || runs only when Qualimap fails and writes a
-# [FunFlux] line to the log, and MultiQC then simply has no mapping table for the sample.
+# "[FunFlux] WARNING" line to the log, and MultiQC then simply has no mapping table for the
+# sample.
 #
 # v1 -> v2: the Qualimap command is v1 FunFlux's (FunFluxL and FunFluxL+ had the same one).
 # (1) The CPU count is Snakemake's own threads: (capped at 24) and the heap a Snakemake
@@ -442,6 +447,6 @@ if HAS_READS:
                 -outdir {output.qualimap_dir} \
                 -outformat html > {log} 2>&1 || {{
                 echo "" >> {log}
-                echo "[FunFlux] map_evaluation: Qualimap exited with an error for sample {wildcards.sample}. Qualimap is only a report that no other step reads, so the run continues; the mapping table will be missing from the MultiQC page for this sample. See the Qualimap messages above." >> {log}
+                echo "[FunFlux] WARNING map_evaluation {wildcards.sample}: Qualimap exited with an error. Qualimap is only a report that no other step reads, so the run continues; the mapping table will be missing from the MultiQC page for this sample. See the Qualimap messages above." >> {log}
             }}
             """

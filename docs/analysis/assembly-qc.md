@@ -54,7 +54,7 @@ than 500 bp, QUAST's default minimum, are left out of every statistic except the
 name. `--no-icarus` leaves out QUAST's interactive contig viewer.
 
 When QUAST fails, its log ends with
-`[FunFlux] genome_assembly_evaluation: QUAST exited with an error for sample S. ...`,
+`[FunFlux] WARNING genome_assembly_evaluation S: QUAST exited with an error. ...`,
 `eval/quast/` stays in place, and the MultiQC page has no QUAST row for that sample.
 
 In `hybrid` mode, one QUAST call compares the screened Illumina guide assembly with the final
@@ -123,11 +123,15 @@ parameters:
     one batch, and their numbers are then not comparable. A fixed lineage gives every sample the
     same dataset, skips the eukaryota run and the placement, and leaves a smaller result folder.
 
-Each summary also exists as `.json`. The log names the lineage that the placement chose, in the
-line `Lineage <lineage> is selected, supported by <n> markers out of <m>`. A dataset name must
-match `[a-z0-9_]+_odb[0-9]+` after lower-casing, or the dry run stops. `busco --list-datasets`
-prints the available names, each with its version after a dot, as in `hypocreales_odb12.2`.
-Leave out the dot and the number after it.
+Each summary also exists as `.json`. The log, `logs/completeness_{sample}.log`, names the lineage
+that the placement chose in a line such as
+`Lineage ascomycota is selected, supported by 16 markers out of 81`. The line gives the lineage
+without the `_odb12` that the file names carry, as in
+`short_summary.specific.ascomycota_odb12.{sample}.txt`.
+
+A dataset name must match `[a-z0-9_]+_odb[0-9]+` after lower-casing, or the dry run stops.
+`busco --list-datasets` prints the available names, each with its version after a dot, as in
+`hypocreales_odb12.2`. Leave out the dot and the number after it.
 
 ### Reading the summary
 
@@ -199,7 +203,11 @@ disk afterwards:
 | `auto_lineage/`, `logs/`, `tmp/` | kept |
 | every `hmmer_output/` and `busco_sequences/` folder | deleted |
 
-The folder keeps hundreds of MB per sample.
+With the automatic lineage the folder kept 0.65 to 1.8 GB per sample in the runs listed under
+[Disk use per run](../reference/output.md#disk-use-per-run), 1.8 GB on *Botrytis cinerea* B05.10.
+Most of it is miniprot's output, in `logs/` and in the `miniprot_output/` folders. The cleaning
+script deletes that output and `tmp/`, which left about 50 MB on B05.10
+([Disk use](../reference/output.md#disk-use)).
 
 FunFlux passes `--opt-out-run-stats`, so BUSCO 6.0.0 sends no usage statistics to
 busco-data.ezlab.org and makes no ipinfo.io lookup. Without the flag, BUSCO would send run details,
@@ -237,7 +245,7 @@ settings in front of the command let Qualimap draw its plots on a server without
 Java runtime notes them with one `Picked up JAVA_TOOL_OPTIONS` line in the log, which is expected.
 
 When Qualimap fails, the log ends with
-`[FunFlux] map_evaluation: Qualimap exited with an error for sample S. ...`,
+`[FunFlux] WARNING map_evaluation S: Qualimap exited with an error. ...`,
 `eval/qualimap/` stays in place, empty, and the MultiQC page has no mapping table for the sample.
 
 The report gives the share of mapped reads, insert sizes of read pairs, mapping quality, GC

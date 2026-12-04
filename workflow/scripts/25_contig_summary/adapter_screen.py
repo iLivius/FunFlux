@@ -302,7 +302,8 @@ def main(argv=None):
                line; the tests pass a list).
     Does:      read_contig_lengths(), read_hits(), read_key_values(), merge_loci(),
                write_loci() and write_mqc(). An input that cannot be read ends the run with
-               exit status 1 and one [FunFlux] line on stderr, instead of a Python traceback.
+               exit status 1 and one "[FunFlux] ERROR screen_adapters <sample>: ..." line on
+               stderr, instead of a Python traceback.
     Used by:   rule screen_adapters (25_contig_summary.smk).
     """
     args = build_parser().parse_args(argv)
@@ -312,7 +313,7 @@ def main(argv=None):
         choice = read_key_values(args.read_choice)
         check = read_key_values(args.read_check)
     except (OSError, ValueError, IndexError) as error:
-        sys.exit(f"[FunFlux] screen_adapters {args.sample}: cannot read an input file: {error}")
+        sys.exit(f"[FunFlux] ERROR screen_adapters {args.sample}: cannot read an input file: {error}")
     loci = merge_loci(hits, contig_lengths)
     write_loci(args.out, loci)
     write_mqc(args.out_mqc, args.sample, loci, choice, check)

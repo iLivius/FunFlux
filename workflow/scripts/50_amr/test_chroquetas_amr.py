@@ -1483,12 +1483,12 @@ def test_a_species_not_in_the_database_is_not_screened(tmp_path, capsys):
 # ======================================================================
 
 def assert_stopped_with_message(tmp_path, argv, capsys, expected_text):
-    """Run main(argv); it must exit with code 1, print the [FunFlux] error line and write no table."""
+    """Run main(argv); it must exit with code 1, print the [FunFlux] ERROR line and write no table."""
     with pytest.raises(SystemExit) as stop:
         chroquetas_amr.main(argv)
     assert stop.value.code == 1
     err = capsys.readouterr().err
-    error_lines = [line for line in err.splitlines() if line.startswith("[FunFlux] amr_chroquetas: error:")]
+    error_lines = [line for line in err.splitlines() if line.startswith(f"[FunFlux] ERROR amr_chroquetas {SAMPLE}:")]
     assert len(error_lines) == 1
     assert expected_text in err
     for name in ("amr_summary.tsv", "amr_positions.tsv", "amr_summary_mqc.tsv"):
@@ -1587,7 +1587,7 @@ def test_command_line_run_exits_0_and_a_failure_exits_1(tmp_path):
     finished = subprocess.run([sys.executable, SCRIPT_PATH] + full_argv(crashed_case, script, database),
                               capture_output=True, text=True)
     assert finished.returncode == 1
-    assert "[FunFlux] amr_chroquetas: error:" in finished.stderr
+    assert f"[FunFlux] ERROR amr_chroquetas {SAMPLE}:" in finished.stderr
     assert "Traceback" not in finished.stderr
 
 

@@ -1,9 +1,12 @@
 # FunFlux v2.1.0 — Unified fungal whole-genome workflow (workflow/Snakefile).
 #
 # The entry point: the file Snakemake reads first. It prints the banner, reads the rule
-# files in a fixed order, and ends with two rules that only gather files: rule all, the
+# files in a fixed order, and defines two rules that only gather files: rule all, the
 # list of files a finished run must contain, and rule download_all, which fetches only
-# what the run downloads (to prepare a run for compute nodes without internet). The
+# what the run downloads (to prepare a run for compute nodes without internet). It ends
+# with the two handlers Snakemake runs when a run ends: they say on the console whether
+# the run succeeded and add one row to logs/run_outcome.tsv in the output folder; after a
+# failure, they also say how to make a report of the samples that finished. The
 # settings, the checks and the helper functions live in rules/shared/00_common.smk, and
 # every other rule lives in a rule file under rules/.
 #
@@ -26,8 +29,14 @@
 #  builds each rule's own conda environment the first time a run needs it, and reuses it
 #  afterwards.)
 
+# Python's standard tools used below: glob lists the rule files of a folder; importlib.util
+# loads the helper that records how a run ended (at the end of this file); os builds paths
+# and sets an environment variable; sys gives access to standard output, where the banner
+# goes.
 import glob
+import importlib.util
 import os
+import sys
 
 from snakemake.utils import min_version
 
@@ -50,6 +59,31 @@ min_version("9.14.6")
 # PYTHONNOUSERSITE=1 tells Python to skip that folder. It is set here, in the process
 # that starts every job, so every rule inherits it without any change to the rules.
 os.environ["PYTHONNOUSERSITE"] = "1"
+
+# Keep the banner and FunFlux's start-up lines in their place when the output is saved to a
+# file.
+#
+# print() writes to standard output. During a run, Snakemake writes its own lines to standard
+# error (in a dry run, to standard output). When both go to one file, as with
+# `snakemake ... > run.log 2>&1`, Python passes standard error on at once but collects
+# standard output in a buffer (a few kilobytes of memory, written out when it is full or when
+# the program ends). So in the saved log of a run, the banner, the mode line and every NOTE
+# that 00_common.smk prints arrived only when Snakemake ended, after its "Elapsed time:" line.
+# A terminal showed them in order anyway, because Python writes standard output line by line
+# when it goes to a terminal.
+#
+# line_buffering=True makes Python write standard output at the end of every line, wherever it
+# goes, so each line reaches the file when it is printed. Set here, before the banner, it holds
+# for every later print() of this Snakemake process. The jobs are not affected: each job is a
+# program of its own, with its own output. (Setting the environment variable
+# PYTHONUNBUFFERED=1 would keep the order too, but every job would inherit it, and it can slow
+# down tools that write much output through Python.)
+#
+# reconfigure() exists on standard output in every normal Python start. The check keeps FunFlux
+# working when Snakemake is started from another program that has put an object without it in
+# place of standard output.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(line_buffering=True)
 
 # The banner. Printed every time Snakemake reads the workflow (dry runs included), before
 # 00_common.smk prints the mode and checks the settings. r''' keeps the backslashes of
@@ -145,10 +179,13 @@ for _smk in _shared_files:
     include: _smk
 
 # 4) The report file, last. 90_report.smk gathers the QC results of the run into one
-#    MultiQC page. Today the order does not matter: Snakemake works out which job feeds
-#    which only after it has read every file. It is kept last anyway, because a reference
-#    to another rule's output by name (rules.<name>.output) works only for rules read
-#    earlier. The exists() check is the same safety as the folder listings above.
+#    MultiQC page, and defines rule multiqc_partial, the report of the samples that have
+#    every file, made only on request. Today the order does not matter: Snakemake works out
+#    which job feeds which only after it has read every file. It is kept last anyway,
+#    because a reference to another rule's output by name (rules.<name>.output) works only
+#    for rules read earlier. The exists() check is the same safety as the folder listings
+#    above; the onerror handler at the end of this file repeats it, because it uses names
+#    that 90_report.smk defines.
 _report_smk = os.path.join(workflow.basedir, "rules", "shared", "90_report.smk")
 if os.path.exists(_report_smk):
     include: _report_smk
@@ -198,13 +235,14 @@ rule all:
 # it must print "Nothing to be done (all requested files are present and up to date)".
 # A line "Rules with missing metadata: funannotate_db" after it is harmless: the
 # funannotate database was already in its folder (downloaded by hand, or from another
-# launch folder), so Snakemake holds no record of making it. (3) also catches a
+# launch folder), so Snakemake holds no record of making it. A
 # parameters.prediction.busco_db that the funannotate database downloaded in (2) does not
-# hold: that check (00_common.smk, section 9d) can only look once the database is on
-# disk, and it stops (3) with the command that adds the set, which needs internet
-# itself. The real run then finds everything in place and plans no download job. After any change to the config or to the input folders (a new sample, a
-# Medaka model, the AMR screen switched on, a lineage named), run (1) to (3) again
-# before the real run.
+# hold stops (2) itself, at rule normalize_funannotate_db right after the download
+# (40_annotation.smk), with the command that adds the set, which needs internet itself;
+# with the database on disk, (3) stops with the same message (00_common.smk, section 9d).
+# The real run then finds everything in place and plans no download job. After any change
+# to the config or to the input folders (a new sample, a Medaka model, the AMR screen
+# switched on, a lineage named), run (1) to (3) again before the real run.
 #
 # Run (1), (2), (3) and the real run from the same folder, with the same config and the
 # same --conda-prefix (if you use one):
@@ -261,7 +299,7 @@ rule all:
 # None, and Snakemake prints the usual description.
 if BUSCO_LINEAGE == "auto":
     _DOWNLOAD_ALL_MESSAGE = (
-        "[FunFlux] Note: parameters.busco.lineage is auto, so every BUSCO job downloads its "
+        "[FunFlux] NOTE: parameters.busco.lineage is auto, so every BUSCO job downloads its "
         "own data and needs internet. If the compute nodes have none, set "
         "parameters.busco.lineage to a lineage (for example hypocreales_odb12; "
         "busco --list-datasets lists them) and run download_all again."
@@ -278,3 +316,69 @@ rule download_all:
         _DOWNLOAD_ALL_MESSAGE
     input:
         download_targets()
+
+
+# ───────────── The end of a run: one line on the console, one row in logs/run_outcome.tsv ─────────────
+# What it is for: saying plainly how a run ended, and keeping that answer in the output folder.
+# Snakemake's own last lines and its exit status (0 or 1) say it too, but a failed job is named
+# only in an "Error in rule ..." block that can be hundreds of lines further up, and nothing
+# about the outcome is kept in the output folder.
+#
+# onsuccess: and onerror: are Snakemake's end-of-run handlers. Snakemake runs the code under
+# onsuccess: once every job of the run has finished, and the code under onerror: when a job
+# failed (with --keep-going, once the other jobs have finished) or the run was stopped with
+# Ctrl-C or a plain kill signal (after a plain kill, Snakemake first lets the running jobs
+# finish). A Snakemake killed outright (kill -9, a power cut) runs neither. Both get `log`, the
+# path of Snakemake's own log of this start (.snakemake/log/<date and time>.snakemake.log in
+# the launch folder), and hand it to report_run_end() of the helper module, which:
+#   * after a failure, reads from that log which jobs failed and where their logs are;
+#   * adds one row to RUN_OUTCOME_TSV (<output_dir>/logs/run_outcome.tsv, 00_common.smk
+#     section 5): when the run ended, success or failure, the failed jobs, their logs and
+#     Snakemake's log;
+#   * prints one line: "[FunFlux] RUN SUCCEEDED: ...", or "[FunFlux] ERROR run: ..." with the
+#     failed jobs and their logs.
+# It never breaks the end of a run: when the row cannot be written, the line still comes,
+# followed by a "[FunFlux] NOTE: ..." line, and Snakemake ends as it would have without it
+# (an error inside a handler would otherwise end even a run that worked with exit status 1).
+#
+# After a failure, the onerror handler also calls suggest_partial_report() of the same module.
+# The MultiQC report waits for every sample, so a run in which a sample failed ends without it.
+# When other samples have every file the report reads, the module prints one more line,
+# "[FunFlux] NOTE: ...", with the command that makes a report of those samples: rule
+# multiqc_partial in rules/shared/90_report.smk, which also defines the names handed over here.
+# That function never raises an error either.
+#
+# When neither handler runs (read in the code of Snakemake 9.14.6 and 9.27.1; tested with
+# 9.27.1):
+#   * in a dry run (-n), and with the options that run no workflow, such as --unlock,
+#     --list-conda-envs and --conda-create-envs-only;
+#   * in a start that finds nothing to do: Snakemake prints "Nothing to be done (all requested
+#     files are present and up to date)." and ends before it would run either handler;
+#   * in a start that stops before any job runs: a [FunFlux] ERROR at start-up, a missing input
+#     file, a locked folder;
+#   * inside the jobs. A job that Snakemake sends to a cluster, or runs as a Snakemake process
+#     of its own, reads this file again, but Snakemake starts it with --no-hooks ("hooks" is
+#     Snakemake's word for these handlers). So the handlers run only in the main Snakemake
+#     process, once per start;
+#   * when --no-hooks is given on the command line.
+# So the table holds one row per start that ran jobs: the last row is the outcome of the latest
+# such start, and the rows above it keep the history.
+#
+# The helper module (its path is RUN_OUTCOME_SCRIPT, 00_common.smk section 6) is loaded the way
+# 00_common.smk loads check_augustus_model.py (importlib: find the file, make an empty module
+# from it, run the file's code into it).
+_run_outcome_spec = importlib.util.spec_from_file_location("run_outcome", RUN_OUTCOME_SCRIPT)
+_RUN_OUTCOME = importlib.util.module_from_spec(_run_outcome_spec)
+_run_outcome_spec.loader.exec_module(_RUN_OUTCOME)
+
+onsuccess:
+    _RUN_OUTCOME.report_run_end("success", log, RUN_OUTCOME_TSV)
+
+onerror:
+    _RUN_OUTCOME.report_run_end("failure", log, RUN_OUTCOME_TSV)
+    # The NOTE about the partial MultiQC report (see above). Its names come from 90_report.smk,
+    # so it is skipped when step 4 did not include that file.
+    if os.path.exists(_report_smk):
+        _RUN_OUTCOME.suggest_partial_report(
+            log, MULTIQC_REPORT, MULTIQC_INPUTS_BY_SAMPLE, MULTIQC_REPORT_PARTIAL, MULTIQC_PARTIAL_COMMAND
+        )

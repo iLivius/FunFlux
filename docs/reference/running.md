@@ -1,9 +1,9 @@
 # Running FunFlux
 
 This page describes how to launch FunFlux and how to manage a run. It covers the dry run, CPU
-cores and memory, conda environments and run times. It also explains what to do when a run stops
-or a step must run again, how to run several batches or use a cluster, and what to remove before
-you share an output folder. Read it before the first run.
+cores and memory, conda environments and run times. It also explains how to tell whether a run
+succeeded, what to do when a run stops or a step must run again, how to run several batches or use
+a cluster, and what to remove before you share an output folder. Read it before the first run.
 
 A run starts from the repository root, with a dry run first:
 
@@ -19,9 +19,10 @@ snakemake --sdm conda --cores 24 --configfile config/config_custom.yaml
 ```
 
 The configuration must be named with `--configfile`, and without it the run stops with
-`[FunFlux] No configuration supplied.` FunFlux has no default configuration, so nothing missing
-from your copy is filled in from the template. `config/config_custom.yaml` is ignored by git, so a
-`git pull` leaves it alone. Every key is described on [Configuration](configuration.md).
+`[FunFlux] ERROR --configfile: no configuration supplied.` FunFlux has no default configuration, so
+nothing missing from your copy is filled in from the template. `config/config_custom.yaml` is
+ignored by git, so a `git pull` leaves it alone. Every key is described on
+[Configuration](configuration.md).
 
 !!! abstract "Terms used on this page"
 
@@ -61,9 +62,14 @@ Snakemake plans any job, so a dry run takes seconds:
 
 | Problem | What the dry run does |
 |---|---|
-| a wrong mode, a missing input folder, a bad sample name, a missing row in the annotation table, a mistyped key; when the contamination and mitochondrion screen runs, a decontamination table that is missing or malformed, or a sample in `include` mode without a genus | the first failed check prints a `[FunFlux]` message and stops ([Troubleshooting](../troubleshooting.md#stops-before-any-job-runs)) |
+| a wrong mode, a missing input folder, a bad sample name, a missing row in the annotation table, a mistyped key; when the contamination and mitochondrion screen runs, a decontamination table that is missing or malformed, or a sample in `include` mode without a genus | the first failed check prints a `[FunFlux] ERROR` message and stops ([Troubleshooting](../troubleshooting.md#stops-before-any-job-runs)) |
 | a missing eggNOG or InterProScan path (these are only tested for existence) | prints a `[FunFlux] NOTE:`; the run fails later, in that rule |
 | a missing `directories.blast_db`, with the screen on | prints the same NOTE, then stops with `MissingInputException in rule blob_json` (`blob_guide_json` in `hybrid` mode): the screen needs `nodes.dmp` and `names.dmp` from that folder |
+
+The word after `[FunFlux]` tells the kind of line: `ERROR` means that the run stops, `WARNING`
+that a step failed or was skipped while the run goes on (these lines go to the step's log),
+`NOTE` that something is worth knowing, and a line with none of these words is a routine summary
+([Where to look](../troubleshooting.md#where-to-look)).
 
 !!! warning "A missing eggNOG or InterProScan path does not stop the dry run"
 
@@ -86,6 +92,18 @@ Sample SAMPLE1 will be processed.
 AUGUSTUS: SAMPLE1 is trained on its BUSCO genes (checked once the database is unpacked).
 ```
 
+Other settings add or change some of these lines:
+
+| Setting | Line |
+|---|---|
+| `directories.antismash_db` set | `Using the local antiSMASH database at '<folder>'. Nothing will be downloaded.` ([antiSMASH databases](../getting-started/databases.md#antismash)) |
+| `directories.unite_db` set | `Using the local UNITE database at '<folder>'. Nothing will be downloaded.`, and, while `links.unite_its_link` is filled in too (the template fills it in), `[FunFlux] NOTE: directories.unite_db is set, so links.unite_its_link is not used.` ([UNITE](../getting-started/databases.md#unite)) |
+| the screen on | `Mitochondrion screen: <mode> (...)`, after the decontamination line ([Mitochondria](../analysis/mitochondria.md#settings)) |
+| GeneMark-ES enabled | `[FunFlux] NOTE: GeneMark-ES is enabled and needs a valid, unexpired licence key at <home>/.gm_key ...`, in place of the `GeneMark-ES: off` line ([GeneMark-ES](../getting-started/external-tools.md#genemark-es)) |
+| `longread` and `hybrid` mode | `Long-read assembler: hifiasm.` (or `flye`), and for each sample one `[FunFlux] <sample>: <read type> reads -> ...` line that says what is done with its reads ([One technology per sample](../modes/longread.md#one-technology-per-sample)) |
+| `longread` and `hybrid` mode, Medaka | one line: `Medaka model: <model>.` when `medaka_model` names a model, `Medaka model will be worked out from the FASTQ headers (checked before assembly).` when it is `auto`, `Medaka disabled in the config. Skipping consensus polishing.` when it is `false`, or `No ONT samples in this batch: any medaka_model setting is ignored.` in a batch without ONT samples ([Medaka model](../getting-started/databases.md#medaka)) |
+| samples with a `_pacbio` file | `[FunFlux] NOTE: samples with a _pacbio file are assumed to hold PacBio HiFi (CCS) reads: <samples>. ...` ([One technology per sample](../modes/longread.md#one-technology-per-sample)) |
+
 Then comes Snakemake's plan:
 
 - `Conda environment workflow/envs/<name>.yaml will be created.` for each environment not built
@@ -95,7 +113,8 @@ Then comes Snakemake's plan:
 - `Would remove temporary output <path>` for each temporary file
 - last, `This was a dry-run (flag -n). The order of jobs does not reflect the order of execution.`
 
-When the output is redirected to a file, FunFlux's lines can land after Snakemake's.
+The lines keep this order when you save the output to a file, for example with
+`> dryrun.log 2>&1`, and so do the lines of a real run.
 
 Check the `Job stats`. With Tiberius on, and GeneMark-ES, SignalP 6 and the AMR screen (the
 resistance-mutation screen) off, the first run of one sample plans:
@@ -155,7 +174,7 @@ tools are capped, so that several run side by side. In the table, "up to 12" mea
 | `resources.threads` | SPAdes (`illumina_assembly`), hifiasm or Flye (`long_read_assembly`), Tiberius (`tiberius_prediction`), funannotate predict (`funannotate_prediction`); the read mappings: PhiX removal (`map_phix`), the coverage track (`map_contigs`) and, in `hybrid`, the guide mapping and the read selection (`map_guide_contigs`, `map_sel_contigs`) |
 | up to 24 | BLAST (`blast_contigs`, `blast_guide_contigs`), QUAST (`genome_assembly_evaluation`), BUSCO (`completeness`), Qualimap (`map_evaluation`, `map_guide_evaluation`), bwa mem before Polypolish (`short_read_correction`; Polypolish itself runs on one thread) |
 | up to 16 | fastp (`trim_adapters`), fastplong (`trim_ont_adapters`) |
-| up to 12 | Medaka (`long_read_consensus`), RepeatModeler and RepeatMasker (`repeat_masking`), antiSMASH (`antismash_annotation`), eggNOG-mapper (`eggnog_annotation`), funannotate annotate (`funannotate_annotation`) |
+| up to 12 | Medaka (`long_read_consensus`), repeat masking with RepeatModeler and RepeatMasker (`repeat_masking`; with tantan it asks for one), antiSMASH (`antismash_annotation`), eggNOG-mapper (`eggnog_annotation`), funannotate annotate (`funannotate_annotation`) |
 | up to 10 | InterProScan (`iprscan_annotation`) |
 | up to 8 | nhmmer (`its_windows`), ITSx (`its_extraction`), NanoPlot (`raw_long_read_qc`, `filtered_long_read_qc`) |
 | `parameters.signalp6.torch_num_threads` (default 8), at most `resources.threads` | SignalP 6 (`signalp6_annotation`) |
@@ -197,6 +216,12 @@ the scheduler for, as described under [How the settings reach Slurm](#cluster-re
 InterProScan's Java heap is set in its own `interproscan.sh` (see
 [Troubleshooting](../troubleshooting.md#interproscan)).
 
+How much memory a run needs is given under [Memory](../getting-started/installation.md#memory): at
+least 32 GB for one sample at a time with the default settings, and 64 GB to be comfortable. Each
+run also measures its main heavy steps. Snakemake writes the time, the peak memory and the CPU time
+of each into `logs/benchmarks/` of the output folder ([Output files](output.md#benchmarks)), so after
+a first run you can see what your genomes need.
+
 ## Conda environments
 
 `--sdm conda`, short for `--software-deployment-method conda`, makes Snakemake build one conda
@@ -228,12 +253,14 @@ what happens when they move or are deleted:
 | `--list-conda-envs` (with `--sdm conda --configfile ...`) | prints the folder of each environment, for example to run `funannotate setup` inside the funannotate one with `conda activate <folder>` |
 | another `--conda-prefix`, or the prefix moved, for runs from the same launch folder | new environments, and the finished steps run again: Snakemake records where each step's environment was, and a step whose environment now sits elsewhere runs again (`Software environment definition has changed since last execution`), with every step after it |
 | a deleted `.snakemake/conda/` or prefix folder | new environments in the same place; finished steps are kept |
-| either of the two rows above, with SignalP 6 on | SignalP 6 was installed into the old signalp6 environment and has to be installed again: delete `00.resources/signalp6/installation.json` in the output folder ([Troubleshooting](../troubleshooting.md#signalp-6)) |
+
+SignalP 6 is not affected by any of these: it is installed into the output folder, not into an
+environment ([SignalP 6](../getting-started/external-tools.md#signalp-6)).
 
 !!! warning "Keep one `--conda-prefix` for an output folder"
 
-    A new place for the environments means building them, and installing SignalP 6, again. From
-    the same launch folder, it also re-runs every finished step.
+    A new place for the environments means building them again. From the same launch folder, it
+    also re-runs every finished step.
 
 Every job runs with `PYTHONNOUSERSITE=1`, so packages installed with `pip install --user` cannot
 be used instead of those of an environment.
@@ -280,6 +307,47 @@ only.
   started again by hand. Its run time, 7.3 h, is the sum of the two attempts, 3.7 and 3.6 h
   ([Validation](../about/validation.md#hifi-assembly)).
 
+## Whether a run succeeded
+
+A run that runs jobs ends with one `[FunFlux]` line that says how it went, among Snakemake's last
+lines:
+
+| Outcome | The `[FunFlux]` line | Exit status |
+|---|---|---|
+| every job worked | `[FunFlux] RUN SUCCEEDED: every requested file is complete (outcome written to <output_dir>/logs/run_outcome.tsv).` | 0 |
+| a job failed | `[FunFlux] ERROR run: 1 job(s) failed, so the run is incomplete: funannotate_prediction (sample=SAMPLE1). Their logs: <output_dir>/logs/funannotate_prediction_SAMPLE1.log. Fix the cause and start the same command again; the jobs that finished are not repeated (outcome written to <output_dir>/logs/run_outcome.tsv).` | 1 |
+| the run was stopped, for example with Ctrl-C | `[FunFlux] ERROR run: the run ended before every requested file was made, and Snakemake's log names no failed job ...` | 1 |
+
+The exit status is the number Snakemake hands back when it ends: `echo $?` right after the run
+prints it, and a batch script can test it. With `--keep-going`, the line comes once the other
+jobs have finished, and it lists every job that failed.
+
+After a failed run, one more line may follow. The MultiQC report waits for every sample, so a run
+in which a sample failed does not make it. If other samples have every file the report reads, a
+`[FunFlux] NOTE: there is no MultiQC report ...` line gives the command that makes a report of
+those samples, `snakemake multiqc_partial ...` ([Report](../analysis/report.md#partial-report)).
+When the output folder holds a report from an earlier run, for example of another batch, the line
+starts `[FunFlux] NOTE: the MultiQC report (...) is from an earlier run ...` instead. A run of
+`multiqc_partial` itself is not followed by this line.
+
+The same outcome is kept in `logs/run_outcome.tsv` in the output folder, one row per run that ran
+jobs, the latest last. Its columns are listed on [Output files](output.md#run-outcome). These
+starts add no row and print no such line, because Snakemake ends them before its end-of-run step:
+
+| Start | What Snakemake prints | Exit status |
+|---|---|---|
+| a dry run, `--unlock`, `--list-conda-envs` | its usual output | 0 |
+| a run that finds nothing to do | `Nothing to be done (all requested files are present and up to date).` | 0 |
+| a run that stops before any job starts: a `[FunFlux] ERROR` at start-up, a missing input file, a locked folder | the error | 1 |
+
+After such a start, the last row still describes the run before it. Two more cases:
+
+- A run killed outright adds no row: `kill -9`, a power cut, and usually a batch job that
+  reaches its time limit. A run stopped with Ctrl-C or a plain `kill` adds a `failure` row once
+  Snakemake has stopped; after a plain `kill`, Snakemake first lets the running jobs finish.
+- If the table cannot be written, for example on a full disk, the line comes without
+  `outcome written to`, and a `[FunFlux] NOTE:` line follows it. The exit status is the same.
+
 ## Resuming after an interruption
 
 Start the same command again from the same launch folder. Snakemake skips every job whose outputs
@@ -290,7 +358,7 @@ records which outputs were being written when the run stopped.
 |---|---|
 | `Error: Directory cannot be locked. ...` | A killed run (kill signal, power loss) left its lock. If no other Snakemake process runs from this folder, run the same command with `--unlock`, then the command again. |
 | `The files below seem to be incomplete. ...` | Jobs were running when the run stopped; their outputs may be half-written. Add `--rerun-incomplete` (`--ri`): those jobs start again from the beginning. |
-| `Exiting because a job execution failed. Look below for error messages` | A job failed and Snakemake deleted its outputs (`Removing output files of failed job ...`). The block `Error in rule <rule>:` names the log; fix the cause and run again ([Troubleshooting](../troubleshooting.md)). |
+| `Exiting because a job execution failed. Look above for error messages` (`Look below` in some earlier Snakemake 9 releases) | A job failed and Snakemake deleted its outputs (`Removing output files of failed job ...`). Most steps that stop on purpose print their reason first, in a `[FunFlux] ERROR <rule> <sample>: ...` line. The block `Error in rule <rule>:` names the log, and the `[FunFlux] ERROR run: ...` line that follows lists every failed job with its log ([Whether a run succeeded](#whether-a-run-succeeded)); fix the cause and run again ([Troubleshooting](../troubleshooting.md)). |
 
 Run the same command again, and add `--unlock` or `--rerun-incomplete` only when Snakemake prints
 the matching message:
@@ -303,7 +371,10 @@ snakemake --sdm conda --cores 24 --configfile config/config_custom.yaml --rerun-
 - `--unlock` needs `--configfile` as well, because FunFlux reads the configuration before
   Snakemake removes the lock, and stops without one.
 - `--keep-going` (`-k`) lets the jobs that do not depend on a failed job carry on, so the other
-  samples of a batch finish. It covers failures of running jobs, not `[FunFlux]` stops.
+  samples of a batch finish. It covers failures of running jobs, the `[FunFlux] ERROR` stops of
+  single steps among them, but not the checks that stop a run before any job starts. The MultiQC
+  report still waits for every sample; `snakemake multiqc_partial` makes a report of the samples
+  that finished ([Report](../analysis/report.md#partial-report)).
 - A resumed run does not download or install again what is already in `00.resources/`. That
   covers the UNITE reference, the antiSMASH database, the telomere repeat database, the SignalP 6
   installation, ChroQueTas and its database, the data of a named BUSCO lineage and the repaired
@@ -511,7 +582,7 @@ Four points about these commands, each with its reason:
 | Write `download_all` right after `snakemake`. | `--configfile` and `--sdm` take one or more values. At the end of the line `download_all` is read as a second configuration file, and Snakemake stops with `No such file or directory: 'download_all'`. |
 | Run steps 2 to 4 and the real run from the same folder, with the same configuration and the same `--conda-prefix`. | Relative paths in the configuration are read from the launch folder, and Snakemake keeps its records in `.snakemake/` there. Without `--conda-prefix` the environments are in that `.snakemake/conda/` too, and Medaka keeps the model weights the check downloads inside its environment. From another folder, the real run builds the environments again, without the weights. With another prefix it also runs every download step again: Snakemake records where each step's environment was (reason `Software environment definition has changed since last execution`), and step 4 plans the downloads instead of printing `Nothing to be done`. |
 | Run steps 2 to 4 again after any change to the configuration or to the input folders. | A new sample, another Medaka model, the AMR screen switched on or a lineage named each add a download. |
-| Run step 4 even when step 3 went well. | FunFlux checks `parameters.prediction.busco_db` against the funannotate database only once the database is on disk. A set the newly downloaded database lacks stops step 4 with the command that adds it, and that command needs internet too ([Troubleshooting](../troubleshooting.md#databases-and-links)). |
+| If step 3 stops at `normalize_funannotate_db`, add the BUSCO set it names, on the same computer. | FunFlux checks `parameters.prediction.busco_db` against the funannotate database as soon as the database is on disk: right after step 3 has downloaded it, and before any job of every later command. A set the database lacks stops the command with a message that gives the command adding the set, and that command needs internet too ([Troubleshooting](../troubleshooting.md#funannotate-database)). |
 
 `download_all` covers every download of the run except BUSCO with `lineage: auto`, and with that
 setting it prints a note that every BUSCO job will need internet. What it fetches depends on the
@@ -604,7 +675,12 @@ The memory and time a step asks for depend on the kind of step:
 Set `threads`, `ram_gb` and `runtime_hours` so that one job fits one node and one partition. The
 largest memory peaks measured on the 42.6 Mb genome of B05.10 were about 19 GB for SPAdes with 32
 threads (about 15 GB with 24), 17 GB for hifiasm, about 16 GB for Tiberius and 12 GB for Flye.
-The other heavy steps were not measured.
+[Memory](../getting-started/installation.md#memory) lists the other steps that were measured, and
+says which were not. Your own runs measure most of the heavy steps: the benchmark files in
+`logs/benchmarks/` hold the peak memory (`max_rss`, in MB) and the time of the main heavy steps
+([Output files](output.md#benchmarks) lists them). The BLAST steps can show up to about 230,000 MB
+there, most of it the cached database rather than memory BLAST needs
+([Memory](../getting-started/installation.md#memory)).
 A `ram_gb` well below the node's memory lets several heavy jobs share a node.
 
 - A step that asks for nothing gets Slurm's defaults, often a GB or two per CPU and the
@@ -620,7 +696,7 @@ Run B treats the allocated node like a single computer:
 
 | Step | What to do |
 |---|---|
-| Request | one node with N cores and enough memory: about 16 GB for Tiberius, `resources.ram_gb` (default 128) for SPAdes in `illumina` and `hybrid` mode, and up to 64 GB for Qualimap in the read-based modes ([Memory](../getting-started/installation.md#memory)) |
+| Request | one node with N cores and enough memory: at least 32 GB for one sample at a time with the default settings (64 GB to be comfortable), `resources.ram_gb` (default 128) for SPAdes in `illumina` and `hybrid` mode, and up to 64 GB for Qualimap in the read-based modes ([Memory](../getting-started/installation.md#memory)) |
 | Configure | `resources.threads: N`, the number of cores you request |
 | Prepare | when the node has no internet: the [preparation](#cluster-preparation) above, on the login node, with the folder and `--conda-prefix` of the batch script |
 | Launch | inside the job, from the same folder, the usual command with `--cores N` ([script below](#a-batch-script)) |
@@ -671,8 +747,6 @@ Both runs need shared storage, which on most clusters means project space plus t
   small quota. A `contigs` run needs 20 to 25 GB, and the read-based modes more
   ([Sharing environments](../getting-started/installation.md#conda-prefix)).
   `export CONDA_PKGS_DIRS=/path/to/project_space/conda_pkgs` moves conda's package cache there too.
-- With SignalP 6 on, a prefix that other people use also gives them the SignalP 6 installation,
-  which is licensed to you ([SignalP 6](../getting-started/external-tools.md#signalp-6)).
 - A compute node can have other base commands than the login node, so run the check under
   [Commands outside the conda environments](../getting-started/installation.md#host-commands)
   inside a job on a compute node.
@@ -715,7 +789,8 @@ downloads the newest version.
 GeneMark-ES reads its licence key from `~/.gm_key` in the home folder of the account the job runs
 under, so the key must be there on every compute node. FunFlux checks that the file exists before
 any job starts. In run A every job reads the workflow again, so a compute node that does not see
-the key stops that job with `[FunFlux] GeneMark is enabled but there is no licence key at <home>/.gm_key`.
+the key stops that job with
+`[FunFlux] ERROR directories.genemark_dir: GeneMark is enabled but there is no licence key at <home>/.gm_key`.
 On clusters whose home folder is shared, copying the key once is enough (see
 [GeneMark-ES](../getting-started/external-tools.md#genemark-es)).
 
@@ -728,15 +803,17 @@ last step of each sample, rule `cleanup` also removes the `clean_*` folders, `*.
 [Output files](output.md#temporary-files-and-folders-a-re-run-replaces).
 
 Before you share or archive an output folder, see [Disk use](output.md#disk-use) for its largest
-items. Deleting a final result makes the next run on that folder rebuild it, with every step
-after it.
+items and for `workflow/scripts/clean_funflux_output.sh`, which deletes the bulky working files of
+a finished folder that FunFlux will not run on again. Deleting a final result makes the next run
+on that folder rebuild it, with every step after it.
 
 !!! warning "Remove the SignalP 6 package from a copy you share"
 
-    `00.resources/signalp6/package/` (1.6 GB) holds DTU's licensed SignalP 6 model weights, and
-    FunFlux does not remove it. In a folder you keep running, a missing package stops the next
-    SignalP job with `SignalP installation manifest points to a missing model directory`.
+    `00.resources/signalp6/package/` (1.6 GB) holds SignalP 6 with DTU's licensed model weights.
+    The run does not remove it; `clean_funflux_output.sh --run` does. In a folder you keep
+    running, a missing package stops the next SignalP job with a message that asks you to delete
+    `00.resources/signalp6/installation.json`, so that SignalP 6 is installed again
+    ([Troubleshooting](../troubleshooting.md#signalp-6)).
 
 The environments are in `.snakemake/conda/` or in the `--conda-prefix` folder. After deleting that
-folder, they are built again on the next run, and SignalP 6 needs a new installation (see
-[Conda environments](#conda-environments)).
+folder, they are built again on the next run (see [Conda environments](#conda-environments)).

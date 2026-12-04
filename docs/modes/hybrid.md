@@ -34,7 +34,7 @@ Every sample needs both kinds of reads. A sample found on one side only stops th
 job starts, and the message lists the missing side:
 
 ```text
-[FunFlux] hybrid mode needs Illumina and long reads for every sample.
+[FunFlux] ERROR input: hybrid mode needs Illumina and long reads for every sample.
   No _ont or _pacbio file for: SAM3
 ```
 
@@ -96,7 +96,7 @@ reads and, for ONT samples, polishes the assembly with Medaka. Polypolish then c
 | Long-read polishing (ONT with Medaka) | `long_read_consensus` | Medaka 2.2.2 | `medaka/consensus.fasta` |
 | Short-read polishing | `short_read_correction` | Polypolish 0.6.1, bwa 0.7.19 | `polypolish/polished.fasta` |
 | Genome files | `finalize_assembly`, `separate_mitochondria` | | `contigs_all.fasta`, `contigs_final.fasta`, `contigs_mitochondrial.fasta` |
-| Adapter screen of the long-read draft | `blast_adapters`, `screen_adapters` | BLAST+ 2.16.0, FunFlux script | `eval/adapter_screen.tsv` |
+| Adapter screen of the long-read draft | `blast_adapters`, `screen_adapters` | BLAST+ 2.16.0, FunFlux script | `eval/adapter_blast.tsv`, `adapter_screen.tsv`, `adapter_screen_mqc.tsv` |
 
 Paths without a stage prefix are under `02.assembly/{sample}/`. One PacBio HiFi sample plans 62
 jobs, an ONT sample with Medaka 67, and the resistance-mutation screen adds 2
@@ -299,7 +299,7 @@ stops the run. `links.phix_link` and `directories.blast_db` are required. Every 
 │   ├── selected/                         {sample}_selected_R1.fastq, _R2.fastq (kept)
 │   └── long/                             {sample}_filtered.fastq (kept), adapters/ (ONT samples), raw_qc/, filtered_qc/
 └── 02.assembly/{sample}/
-    ├── guide/                            spades/, contigs_filt.fasta, contaminants/ (BAM kept, indexes temporary), mitochondria/, eval/qualimap/
+    ├── guide/                            spades/, contigs_filt.fasta, contaminants/ (BAM and its index kept, bowtie2 indexes temporary), mitochondria/, eval/qualimap/
     ├── hifiasm/ or flye/                 the assembler's own files
     ├── assembly.fasta  assembly_evidence.tsv  assembly_provenance.tsv
     ├── {sample}_medaka_model.txt         ONT samples with Medaka

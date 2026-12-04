@@ -50,6 +50,12 @@
 #     eval/busco/run_*/miniprot_output,       miniprot's index of the genome and its working
 #       auto_lineage/run_*/miniprot_output    files
 #   04.annotation/{sample}/
+#     funannotate/predict_tmp                 funannotate predict's temporary files (several GB
+#                                             in hundreds of thousands of files). They are
+#                                             deleted when the prediction ends, so they are
+#                                             there only after a run was killed during gene
+#                                             prediction, or failed there with Snakemake's
+#                                             --keep-incomplete
 #     funannotate/predict_misc/genemark, EVM  GeneMark-ES's and EVidenceModeler's working folders
 #     funannotate/predict_misc/tbl2asn/ and   tbl2asn's copies of the genome and its annotation,
 #       annotate_misc/tbl2asn/ (and 1/ in     the same files as in predict_results/ and
@@ -78,12 +84,16 @@
 #                                             parameters.busco.lineage names a lineage (a few
 #                                             hundred MB); busco/file_versions.tsv, the list of
 #                                             the release used, stays
-#     signalp6/package                        SignalP 6 with its model weights (1.6 GB). It is
+#     signalp6/package                        SignalP 6 as installed for this folder: the
+#                                             program and its model weights (1.6 GB). It is
 #                                             licensed by DTU for your own use and must not be
-#                                             in a copy you share. Without it FunFlux cannot run
-#                                             SignalP on this folder again: delete
-#                                             00.resources/signalp6/ as a whole before a new run,
-#                                             and SignalP 6 is installed again from your archive
+#                                             in a copy you share, and FunFlux needs it only
+#                                             while SignalP runs. installation.json, the record
+#                                             of the archive and SignalP version used, stays.
+#                                             To run SignalP on this folder again, delete
+#                                             00.resources/signalp6/installation.json first:
+#                                             SignalP 6 is then installed again from your
+#                                             archive
 #
 # --include-reads (off by default) also deletes the reads FunFlux keeps:
 #   01.reads/{sample}/long/{sample}_filtered.fastq               longread, hybrid
@@ -222,12 +232,14 @@ detect_workflow() {
 WORKFLOW="$(detect_workflow)"
 
 # A FunFlux v2 folder is cleaned only when every sample in it has finished. 06.report alone
-# does not show it: MultiQC does not wait for every step of a sample, and a later run on a
-# finished folder (a sample added) finds 06.report already there. So each sample folder in
-# 02.assembly/ must have the marker rule cleanup writes once that sample's annotation is
-# done, 04.annotation/{sample}/.cleanup_complete.txt. A sample without it is still
-# running, has failed, or was added by a run that has not finished, and its working files
-# may still be needed: the script stops before listing anything.
+# does not show it: MultiQC does not wait for every step of a sample, a later run on a
+# finished folder (a sample added) finds 06.report already there, and the partial report
+# (rule multiqc_partial, multiqc_report_partial.html) writes into 06.report precisely when
+# some samples have not finished. So each sample folder in 02.assembly/ must have the
+# marker rule cleanup writes once that sample's annotation is done,
+# 04.annotation/{sample}/.cleanup_complete.txt. A sample without it is still running, has
+# failed, or was added by a run that has not finished, and its working files may still be
+# needed: the script stops before listing anything.
 if [[ "$WORKFLOW" == "FunFlux v2" ]]; then
   unfinished_samples=()
   for sample_dir in 02.assembly/*/; do
@@ -303,9 +315,14 @@ case "$WORKFLOW" in
       "02.assembly/*/eval/busco/auto_lineage/run_*/miniprot_output"
       "02.assembly/*/eval/busco/run_*/miniprot_output"
 
-      # funannotate's working files and copies. Not predict_misc/ as a whole: the
-      # trained gene-finder models in predict_misc/ab_initio_parameters/ are what
+      # funannotate's working files and copies. predict_tmp/ holds funannotate predict's
+      # temporary files: rule funannotate_prediction removes it after a successful
+      # prediction, and Snakemake deletes it with the rest of funannotate/ after a failed
+      # one, so it is found only where a run was killed during gene prediction (or failed
+      # there with --keep-incomplete). Not predict_misc/ as a whole: the trained
+      # gene-finder models in predict_misc/ab_initio_parameters/ are what
       # predict_results/*.parameters.json points to.
+      "04.annotation/*/funannotate/predict_tmp"
       "04.annotation/*/funannotate/predict_misc/genemark"
       "04.annotation/*/funannotate/predict_misc/EVM"
       "04.annotation/*/funannotate/predict_misc/proteins.combined.fa"
@@ -355,7 +372,10 @@ case "$WORKFLOW" in
     # The BUSCO lineage data exist only when parameters.busco.lineage named a lineage:
     # rule busco_data downloaded them once for the run (in auto mode each BUSCO job
     # downloads its own data and deletes it when done). Rule busco_data would download
-    # them again, possibly a newer release of the lineage.
+    # them again, possibly a newer release of the lineage. signalp6/package is the
+    # SignalP 6 installation of this folder (licensed, and needed only while SignalP
+    # runs); installation.json next to it, the small record of what was installed,
+    # stays.
     TARGETS+=(
       "00.resources/unite/unite_its_sintax.identified.fasta"
       "00.resources/busco/lineages"
@@ -511,7 +531,7 @@ for pattern in "${TARGETS[@]}"; do
   done
 done
 
-echo "== Fungal BioFlux output cleanup =="
+echo "== FunFlux output cleanup =="
 echo "Workflow: $WORKFLOW"
 echo "Target: $TARGET_DIR"
 if [[ "$DO_RUN" -eq 1 ]]; then
@@ -563,8 +583,9 @@ if [[ "$WORKFLOW" == "FunFlux v2" ]]; then
   fi
   if [[ -d "00.resources/signalp6/package" ]]; then
     echo "NOTE: 00.resources/signalp6/package is SignalP 6, licensed by DTU for your own use; it must"
-    echo "      not be in a copy you share. Without it FunFlux cannot run SignalP on this folder again:"
-    echo "      delete 00.resources/signalp6/ as a whole before a new run."
+    echo "      not be in a copy you share. FunFlux needs it only while SignalP runs: to run SignalP on"
+    echo "      this folder again, delete 00.resources/signalp6/installation.json first, and SignalP 6"
+    echo "      is installed again from your archive."
     echo
   fi
   echo "NOTE: Check that no FunFlux run is using this folder. Once it is cleaned, do not run FunFlux"

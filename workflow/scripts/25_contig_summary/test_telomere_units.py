@@ -715,12 +715,12 @@ def test_unit_and_ends_files_are_written_as_specified(tmp_path):
 # ======================================================================
 
 def assert_stopped_with_message(paths, argv, capsys, expected_text):
-    """Run main(argv); it must exit with code 1, print one [FunFlux] error line and write nothing."""
+    """Run main(argv); it must exit with code 1, print one [FunFlux] ERROR line and write nothing."""
     with pytest.raises(SystemExit) as stop:
         telomere_units.main(argv)
     assert stop.value.code == 1
     message = capsys.readouterr().err
-    assert message.startswith("[FunFlux] telomere_units: error:")
+    assert message.startswith(f"[FunFlux] ERROR telomere_units {SAMPLE}:")
     assert expected_text in message
     assert message.count("\n") == 1
     assert not os.path.exists(paths.out_candidates)
@@ -951,6 +951,6 @@ def test_command_line_run_with_a_broken_database_exits_with_code_1(tmp_path):
         [sys.executable, SCRIPT_PATH] + full_argv(paths), capture_output=True, text=True,
     )
     assert finished.returncode == 1
-    assert "[FunFlux] telomere_units: error:" in finished.stderr
+    assert f"[FunFlux] ERROR telomere_units {SAMPLE}:" in finished.stderr
     assert "Traceback" not in finished.stderr
     assert not os.path.exists(paths.out_unit)

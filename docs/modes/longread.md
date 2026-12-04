@@ -37,7 +37,7 @@ One batch may mix ONT and PacBio HiFi samples. A sample with both an `_ont` and 
 stops the run before any job starts:
 
 ```text
-[FunFlux] sample 'SAM1' has both _ont and _pacbio files in /path/to/reads. Provide one long-read technology per sample.
+[FunFlux] ERROR input.longread_dir: sample 'SAM1' has both _ont and _pacbio files in /path/to/reads. Provide one long-read technology per sample.
 ```
 
 !!! warning "PacBio reads must be HiFi, and nothing checks the read type"
@@ -133,7 +133,7 @@ it writes the genome files.
 | Screen | `blast_contigs`, `blob_json`, `blob_table`, `screen_mitochondria`, `select_contigs` | BLAST+ 2.16.0, BlobTools 1.1.1 | `contaminants/`, `mitochondria/` |
 | Polishing (ONT with Medaka) | `long_read_consensus` | Medaka 2.2.2 | `medaka/consensus.fasta` |
 | Genome files | `finalize_assembly`, `separate_mitochondria` | | `contigs_all.fasta`, `contigs_final.fasta`, `contigs_mitochondrial.fasta` |
-| Adapter screen of the draft | `blast_adapters`, `screen_adapters` | BLAST+ 2.16.0, FunFlux script | `eval/adapter_screen.tsv` |
+| Adapter screen of the draft | `blast_adapters`, `screen_adapters` | BLAST+ 2.16.0, FunFlux script | `eval/adapter_blast.tsv`, `adapter_screen.tsv`, `adapter_screen_mqc.tsv` |
 
 Paths without a stage prefix are under `02.assembly/{sample}/`. One PacBio HiFi sample plans 45
 jobs, an ONT sample with Medaka 50, and the AMR screen adds 2
@@ -180,7 +180,7 @@ long reads. The total is not capped unless `target_bases` is set.
 NanoPlot reports on the raw reads (`raw_qc/`) and on the filtered reads (`filtered_qc/`), with read
 lengths on a log scale, so that the two reports show what trimming (ONT samples) and Filtlong
 removed. A NanoPlot failure
-leaves a `[FunFlux]` line in the log and does not stop the run. The MultiQC page then has no
+leaves a `[FunFlux] WARNING` line in the log and does not stop the run. The MultiQC page then has no
 read-QC row for the sample.
 
 ## Medaka model, checked before assembly
@@ -245,10 +245,14 @@ hifiasm -i --primary -f <bloom_filter_bits> [--hg-size ...] [-l ...] [--hom-cov 
     -t <resources.threads> -o hifiasm/hifiasm <filtered reads>
 ```
 
-`assembly.fasta` holds the primary contigs of `hifiasm/hifiasm.p_ctg.gfa`, and the rule stops when
-the graph holds no contig. The coverage in the evidence table is the `rd:i` read depth of each
-contig, and a contig whose name ends in `c` is recorded as circular. `-i` makes hifiasm ignore read
-corrections and overlaps saved by an earlier run.
+`assembly.fasta` holds the primary contigs of `hifiasm/hifiasm.p_ctg.gfa`. When the graph holds no
+contig, the rule stops with
+`[FunFlux] ERROR long_read_assembly <sample>: hifiasm assembled no contig, ...`,
+which names the filtered reads to check and the log
+([Troubleshooting](../troubleshooting.md#other-stops-in-the-shared-stages)). The coverage in the
+evidence table is the `rd:i` read depth of each contig, and a contig whose name ends in `c` is
+recorded as circular. `-i` makes hifiasm ignore read corrections and overlaps saved by an earlier
+run.
 
 | Key in `parameters.longread.hifiasm` | Default | hifiasm option (hifiasm 0.25.0 help) |
 |---|---|---|
@@ -273,7 +277,10 @@ flye <read flag> <filtered reads> --out-dir flye/ --threads <resources.threads> 
 ```
 
 `--iterations 5` runs five rounds of Flye's own polishing (the Flye default is 1). Flye's
-`assembly.fasta` is copied from `flye/` up one level. The evidence table comes from
+`assembly.fasta` is copied from `flye/` up one level. When Flye assembles nothing, it stops with
+its own error, `No disjointigs were assembled` or `No contigs were assembled`, and the rule adds
+`[FunFlux] ERROR long_read_assembly <sample>: Flye assembled no contig, ...`, which names the
+filtered reads to check and the log. The evidence table comes from
 `flye/assembly_info.txt`, which gives the mean read depth, the circularity, and the repeat and
 alternative-group flags.
 
@@ -365,9 +372,9 @@ medaka_consensus -i <filtered reads> -d contaminants/contigs_decontam.fasta -x -
 
 - `<model>` is the line in `{sample}_medaka_model.txt`: the checked name, or the path of the model
   file `auto` found.
-- A Medaka failure stops the run with a `[FunFlux] long_read_consensus:` line that names the model
-  and the log. Unlike the QC steps, polishing is never skipped on failure, because its output is
-  the genome.
+- A Medaka failure stops the run with a `[FunFlux] ERROR long_read_consensus <sample>:` line that
+  names the model and the log. Unlike the QC steps, polishing is never skipped on failure, because
+  its output is the genome.
 - Medaka is distributed under the Oxford Nanopore Technologies Public License 1.0, which grants use
   for research purposes. See [Licensing](../about/licensing.md).
 
@@ -423,7 +430,7 @@ Each sample has its reads in `01.reads` and its assembly in `02.assembly`:
     ├── hifiasm/ or flye/                 the assembler's own files
     ├── assembly.fasta  assembly_evidence.tsv  assembly_provenance.tsv
     ├── {sample}_medaka_model.txt         ONT samples with Medaka
-    ├── contaminants/                     BAM, depth table, BLAST table, BlobTools table, decisions, contigs_decontam.fasta
+    ├── contaminants/                     BAM and its index, depth table, BLAST table, BlobTools table, decisions, composition, contigs.list, contigs_decontam.fasta
     ├── mitochondria/                     mitochondrial_screen.tsv, confirmed_mitochondrial.ids
     ├── medaka/consensus.fasta            ONT samples with Medaka
     ├── contigs_all.fasta  contigs_final.fasta  contigs_mitochondrial.fasta

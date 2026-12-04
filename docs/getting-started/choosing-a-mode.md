@@ -119,7 +119,8 @@ with SPAdes headers loses contigs at this step.
 | Any other (Flye, hifiasm, a sequencing provider, a database download) | none | cut at the first space or tab |
 
 `logs/filter_contigs_{sample}.log` names the branch taken and reports `Kept N of M records.`, and
-the run stops when no contig is left.
+the run stops when no contig is left, or when two records share a contig name (the first word of
+the header).
 
 Later, before gene prediction, `funannotate clean` removes contigs shorter than 500 bp and
 duplicated contigs shorter than the N50, such as duplicated haplotypes in a provider assembly. Its
@@ -174,52 +175,52 @@ The checks run in a fixed order and stop at the first problem.
 A wrong `mode` value:
 
 ```text
-[FunFlux] mode: must be one of illumina | longread | hybrid | contigs (got: 'ilumina')
+[FunFlux] ERROR mode: must be one of illumina | longread | hybrid | contigs (got: 'ilumina')
 ```
 
 The input key of the mode is not set, or is not a folder:
 
 ```text
-[FunFlux] mode=illumina requires input.illumina_dir to be set in the config.
-[FunFlux] input.illumina_dir: '/path/to/reads' is not an existing directory.
+[FunFlux] ERROR input.illumina_dir: required in mode illumina, but it is missing or empty in the config.
+[FunFlux] ERROR input.illumina_dir: '/path/to/reads' is not an existing directory.
 ```
 
 `illumina` on long reads, or on files named `_R1_001.fastq.gz`:
 
 ```text
-[FunFlux] input.illumina_dir: no input files found. Expected names like {sample}_R1.fastq.gz and {sample}_R2.fastq.gz.
+[FunFlux] ERROR input.illumina_dir: no input files found. Expected names like {sample}_R1.fastq.gz and {sample}_R2.fastq.gz.
 ```
 
 `longread` on Illumina reads:
 
 ```text
-[FunFlux] input.longread_dir: no input files found. Expected names like {sample}_ont.fastq.gz or {sample}_pacbio.fastq.gz.
+[FunFlux] ERROR input.longread_dir: no input files found. Expected names like {sample}_ont.fastq.gz or {sample}_pacbio.fastq.gz.
 ```
 
 `contigs` on a folder of reads, or on compressed FASTA:
 
 ```text
-[FunFlux] input.contigs_dir: file extension 'gz' is not recognised (expected one of: fasta, fa, fna).
+[FunFlux] ERROR input.contigs_dir: file extension 'gz' is not recognised (expected one of: fasta, fa, fna).
 ```
 
 `hybrid` with a sample that has reads of one kind only:
 
 ```text
-[FunFlux] hybrid mode needs Illumina and long reads for every sample.
+[FunFlux] ERROR input: hybrid mode needs Illumina and long reads for every sample.
   No _ont or _pacbio file for: GXU8616
 ```
 
 A sample with both long-read suffixes:
 
 ```text
-[FunFlux] sample 'SAMPLE1' has both _ont and _pacbio files in /path/to/reads. Provide one long-read technology per sample.
+[FunFlux] ERROR input.longread_dir: sample 'SAMPLE1' has both _ont and _pacbio files in /path/to/reads. Provide one long-read technology per sample.
 ```
 
 Without `directories.blast_db`, a run with the screen (every read-based mode, and `contigs` mode
 with the screen on) stops before the input folder is read:
 
 ```text
-[FunFlux] directories.blast_db: required, but it is missing or empty in the config.
+[FunFlux] ERROR directories.blast_db: required, but it is missing or empty in the config.
 ```
 
 !!! warning "Three wrong choices do not stop the run"

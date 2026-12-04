@@ -264,6 +264,27 @@ def test_snakefile_and_the_config_templates_are_read(tmp_path, monkeypatch):
     ]
 
 
+def test_a_rule_made_with_use_rule_counts_as_a_rule(tmp_path, monkeypatch):
+    """`use rule <rule> as <name> with:` makes a copy of a rule under a new name
+    (rule multiqc_partial is made so), so a comment may name the copy; a name that
+    no rule has is still reported."""
+    files = {
+        "workflow/rules/shared/report.smk": (
+            "rule demo_report:\n"                                   # line 1
+            "    input: []\n"                                       # line 2
+            "use rule demo_report as demo_report_partial with:\n"   # line 3
+            "    input: []\n"                                       # line 4
+            "# rule demo_report_partial makes it for fewer samples\n"   # line 5
+            "# rule demo_report_whole makes it for every sample\n"  # line 6: no such rule
+        ),
+    }
+    repo = make_repository(tmp_path, monkeypatch, files)
+    problems, rule_typos, unknown_globals, shell_comments = run_check(repo)
+    assert problems == [
+        "workflow/rules/shared/report.smk:6: no rule named 'demo_report_whole'",
+    ]
+
+
 def test_environment_files_and_template_copies_are_not_read(tmp_path, monkeypatch):
     """Comments in workflow/envs/ are never read, nor those of a copy of a config
     template kept elsewhere: only the two template paths count."""

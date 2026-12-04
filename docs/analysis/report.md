@@ -5,7 +5,8 @@ run into one page. MultiQC 1.33 makes it in rule `multiqc`, once per run, when t
 the contig summary and, with the AMR screen on, the AMR table of every sample are ready. The
 contig summary waits for the finished annotation, so the report is one of the last jobs of a run. This page describes what MultiQC
 reads, how the rows are named, which numbers the report shows and which files rule `multiqc`
-writes. Read it to find a sample's row in the report or the file behind a number.
+writes. It also says how to make a report of the samples that finished when another sample has
+failed. Read it to find a sample's row in the report or the file behind a number.
 
 !!! abstract "Terms used on this page"
 
@@ -141,3 +142,55 @@ copies of each BUSCO summary, and without these two options each copy shows as o
 
 A personal MultiQC configuration cannot move the report or `multiqc_data/`, because
 `multiqc_config.yaml` sets their names and is read last.
+
+## When a sample fails { #partial-report }
+
+The report waits for every sample. If one sample fails at any step up to the end of its
+annotation, or in the AMR screen, the run does not make the report, even when `--keep-going`
+lets the other samples finish. Rule `multiqc_partial` then makes a report of the samples that
+have every file listed under [What feeds it](#what-feeds-it). A normal run never makes it. When
+some samples of a run failed and others have these files, the run ends with a line that gives
+the command:
+
+```text
+[FunFlux] NOTE: there is no MultiQC report (<output_dir>/06.report/multiqc_report.html), because it waits for every sample. 1 of 2 samples have every file it reads; to see them in a report now, run from the launch folder (add --conda-prefix if you use one): snakemake multiqc_partial --sdm conda --cores 1 --configfile <your configuration>. It writes <output_dir>/06.report/multiqc_report_partial.html; the full report is made once every sample has finished.
+```
+
+When the output folder already holds a report from an earlier run, for example of another batch
+of samples, the run leaves that report as it is, and the line starts
+`[FunFlux] NOTE: the MultiQC report (<output_dir>/06.report/multiqc_report.html) is from an earlier run: this run did not make it again, because it waits for every sample.`
+A run of `multiqc_partial` itself ends without this line, also when a step before the partial
+report failed.
+
+Run the command from the launch folder of the run, with the same configuration. Add
+`--conda-prefix` if the run used one, so that MultiQC's conda environment is not built again:
+
+```bash
+snakemake multiqc_partial --sdm conda --cores 1 --configfile config/config_custom.yaml
+```
+
+- **Which samples it holds.** FunFlux looks at the files when Snakemake plans the job. A sample
+  with every file goes in. A sample with a file missing is left out, and nothing runs for it. The
+  line Snakemake prints for the job names both groups, for example
+  `[FunFlux] NOTE multiqc_partial: the partial report holds 1 of 2 samples (SAMPLE1); left out, because a file the report reads is missing: SAMPLE2.`
+- **What runs.** Usually MultiQC alone. As in any run, Snakemake first remakes any file of a
+  finished sample that is out of date, for example after a setting was changed. Add `-n` to see
+  the plan first.
+- **Later.** Run the command again after more samples have finished, and it makes the partial
+  report again with them. Once every sample has finished, the normal command makes the full report.
+- **No sample ready.** If no sample has every file yet, it stops with
+  `[FunFlux] ERROR multiqc_partial: no sample has every file the MultiQC report reads yet, ...`,
+  which names a missing file.
+
+The partial report names its rows as the full report does. Its files sit next to those of the
+full report and never replace them:
+
+| Path | Content |
+|---|---|
+| `06.report/multiqc_report_partial.html` | the report of the samples that had every file |
+| `06.report/multiqc_config_partial.yaml` | the configuration it was made with; the same as `multiqc_config.yaml` except for the names of the report and its data folder |
+| `06.report/multiqc_data_partial/` | the numbers behind it, as in `multiqc_data/` |
+| `logs/multiqc_partial.log` | what MultiQC printed |
+
+The partial files stay when the full report is made later. Delete them then if you do not need
+them.

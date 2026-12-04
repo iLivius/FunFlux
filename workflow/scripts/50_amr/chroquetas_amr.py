@@ -242,8 +242,9 @@ without species folders, a position list of the database that does not look like
 one of ChroQueTas 1.0.1, a setting out of range, an output folder of a run that
 already exists, a path with a space (ChroQueTas cannot handle one), or a ChroQueTas
 run that did not finish stops the script with a message starting
-"[FunFlux] amr_chroquetas: error:" and exit status 1, and no table is written. For a
-run that did not finish, the message carries the last lines of ChroQueTas's output.
+"[FunFlux] ERROR amr_chroquetas <sample>:" and exit status 1, and no table is
+written. For a run that did not finish, the message carries the last lines of
+ChroQueTas's output.
 
 REFERENCES
 ----------
@@ -2098,8 +2099,9 @@ def main(argv=None):
         # OSError: a file cannot be opened or written (for example it does not exist).
         # ValueError: a setting outside its limits, a database without species folders,
         # a run that did not finish, or a ChroQueTas file that does not look like the
-        # files of ChroQueTas 1.0.1.
-        print(f"[FunFlux] {MESSAGE_NAME}: error: {problem}", file=sys.stderr)
+        # files of ChroQueTas 1.0.1. The line has the form of every stop during the run:
+        # the rule and the sample after "[FunFlux] ERROR".
+        print(f"[FunFlux] ERROR {MESSAGE_NAME} {args.sample}: {problem}", file=sys.stderr)
         sys.exit(1)
 
 

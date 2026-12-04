@@ -439,10 +439,12 @@ insertions has no rows):
 | `known_resistance_changes` | for a compared position, the changes the database lists there with a positive level for at least one drug, in the order of the database file: `E198A, E198G, E198K, E198V`. On a `wild type` row, the changes that would matter there; on an `unknown` row, the changes known at that position |
 | `fungamr_drugs` | ChroQueTas's text, unchanged: `Carbendazim(7/NA),Iprodione(8/NA)`; `-` where it names no drug (`NA`, or `Unknown` for a new mutation). Its drugs are separated by commas, but a few names hold a comma (`Fludioxonil,_Iprodione`) or brackets (`Azole(s)`): split it at each comma that follows a closing bracket (`),`), not at every comma |
 
-`05.amr/{sample}/amr_summary_mqc.tsv` is the same summary with header lines for MultiQC. They
-hold the section name and a description that names FungAMR, says what the verdicts mean and how
-to read the evidence levels. The rows of the file are named `{sample}: {target}`, so the tables of
-all samples merge into one table in the section **AMR mutations (ChroQueTas)** of
+`05.amr/{sample}/amr_summary_mqc.tsv` is the same summary prepared for MultiQC. It begins with
+five header lines marked by `#`, which hold the section name and a description that
+names FungAMR, says what the verdicts mean and how to read the evidence levels. Before the 12
+columns of the summary it has one more, `Sample`, which names each row `{sample}: {target}`, for
+example `SAMPLE1: Beta-tubulin`, so the file has both `Sample` and `sample`. With these row names
+the tables of all samples merge into one table in the section **AMR mutations (ChroQueTas)** of
 `06.report/multiqc_report.html` ([Report](report.md#sample-names)).
 
 The log `logs/amr_chroquetas_{sample}.log` holds ChroQueTas's messages of both runs. It ends with
@@ -498,9 +500,9 @@ script runs it as `bash ChroQueTas.sh ...` from `00.resources/chroquetas/`. Chro
 from the machine
 ([Commands outside the conda environments](../getting-started/installation.md#host-commands)).
 
-A failed ChroQueTas run stops the job with `[FunFlux] amr_chroquetas: error: ...` and the last
-20 lines of ChroQueTas's log ([Troubleshooting](../troubleshooting.md#chroquetas-amr-screen)). A
-run in which no target could be extracted is not a failure, and every target is then `not found`.
+A failed ChroQueTas run stops the job with `[FunFlux] ERROR amr_chroquetas <sample>: ...` and the
+last 20 lines of ChroQueTas's log ([Troubleshooting](../troubleshooting.md#chroquetas-amr-screen)).
+A run in which no target could be extracted is not a failure, and every target is then `not found`.
 
 The AMR screen reads only the assembly, so it runs early, beside the annotation, without waiting
 for it.
@@ -560,7 +562,7 @@ ChroQueTas, change the link and both checksums together
 ChroQueTas 1.0.1 writes, and the position lists of its database (`<target>.txt`, for the known
 resistance changes). A version that writes them differently stops `amr_chroquetas` with an error,
 and needs a newer FunFlux. The keys are checked before any job starts, and a value outside the
-list stops the run with a `[FunFlux] parameters.amr.<key>: ...` message
+list stops the run with a `[FunFlux] ERROR parameters.amr.<key>: ...` message
 ([Troubleshooting](../troubleshooting.md#amr-screen-settings)).
 
 The table lists what each change runs again.
@@ -698,7 +700,7 @@ therefore the expected outcome, and G143A is not expected.
   strain.
 - **Paths without spaces.** ChroQueTas uses its file paths without quotes, so a space in the path
   of the output folder or of the database breaks it. The job then stops with
-  `[FunFlux] amr_chroquetas: error: ...` before ChroQueTas starts.
+  `[FunFlux] ERROR amr_chroquetas <sample>: ...` before ChroQueTas starts.
 - **Evidence, not phenotype.** A verdict sums up what FungAMR records about a change
   ([Verdicts](#verdicts)). It is not a susceptibility test, and does not replace one for a
   decision on a treatment or a spray programme. ChroQueTas itself ends each completed run with the

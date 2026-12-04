@@ -351,7 +351,7 @@ rule its_windows:
         # below, whose message blames the profile names.
         fungal_profiles="$CONDA_PREFIX/bin/ITSx_db/HMMs/F.hmm"
         if [ ! -s "$fungal_profiles" ]; then
-            echo "[FunFlux] its_windows: ITSx's fungal profile file $fungal_profiles is missing or empty. Is the job running in its itsx conda environment (--sdm conda), with the pinned ITSx 1.1.3?" | tee -a {log} >&2
+            echo "[FunFlux] ERROR its_windows {wildcards.sample}: ITSx's fungal profile file $fungal_profiles is missing or empty. Is the job running in its itsx conda environment (--sdm conda), with the pinned ITSx 1.1.3?" | tee -a {log} >&2
             exit 1
         fi
 
@@ -369,7 +369,7 @@ rule its_windows:
         n_anchors=$(grep -c '^NAME' "$work_dir/anchors_58S.hmm" || true)
         echo "its_windows: $n_anchors 5.8S anchor profiles taken from ITSx's F.hmm" > {log}
         if [ "$n_anchors" -eq 0 ]; then
-            echo "[FunFlux] its_windows: no 5.8S profile found in $fungal_profiles (no NAME line contains 58S). Does this ITSx version name its 5.8S profiles differently?" | tee -a {log} >&2
+            echo "[FunFlux] ERROR its_windows {wildcards.sample}: no 5.8S profile found in $fungal_profiles (no NAME line contains 58S). Does this ITSx version name its 5.8S profiles differently?" | tee -a {log} >&2
             exit 1
         fi
 
@@ -407,8 +407,9 @@ rule its_windows:
 #              {sample}.ITS2.fasta, {sample}.full.fasta and {sample}.summary.txt; its messages go
 #              to the log. The OpenBLAS line is explained at rule its_windows.
 #              If the windows file is EMPTY (the genome has no recognisable 5.8S), ITSx is not
-#              run at all: the four output files are created empty and a [FunFlux] line in the
-#              log says why. This branch is necessary. Given an empty file, ITSx 1.1.3 writes
+#              run at all: the four output files are created empty and a [FunFlux] WARNING
+#              line in the log says why (WARNING: a step was skipped, but the run goes on).
+#              This branch is necessary. Given an empty file, ITSx 1.1.3 writes
 #              only its summary file; with more than one thread it prints "FATAL ERROR" and still
 #              exits with status 0, with one thread it exits with status 1. Either way the job
 #              would fail: at once on status 1, or on status 0 because the other three outputs
@@ -474,7 +475,7 @@ rule its_extraction:
         else
             # No window (no 5.8S in this genome): ITSx would fail on the empty file, so write
             # the four outputs empty and say why in the log.
-            echo "[FunFlux] its_extraction: no 5.8S window was found in the genome of {wildcards.sample} (the windows file is empty), so ITSx was not run. The ITS files are written empty." > {log}
+            echo "[FunFlux] WARNING its_extraction {wildcards.sample}: no 5.8S window was found in the genome (the windows file is empty), so ITSx was not run. The ITS files are written empty." > {log}
             touch {output.full} {output.its1} {output.its2} {output.summary}
         fi
         """

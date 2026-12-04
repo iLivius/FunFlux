@@ -10,8 +10,9 @@ cp config/config.yaml config/config_custom.yaml
 snakemake --sdm conda --cores 24 --configfile config/config_custom.yaml
 ```
 
-Without `--configfile`, the run stops at once with `[FunFlux] No configuration supplied.` Git
-ignores `config/config_custom.yaml`, so your filled-in copy is never committed.
+Without `--configfile`, the run stops at once with
+`[FunFlux] ERROR --configfile: no configuration supplied.` Git ignores `config/config_custom.yaml`,
+so your filled-in copy is never committed.
 
 !!! abstract "Terms used on this page"
 
@@ -37,7 +38,7 @@ FunFlux treats a wrong, empty, missing or unknown entry as follows.
 
 | In the file | What FunFlux does |
 |---|---|
-| a value outside the allowed values listed below | stops the run with a message that starts `[FunFlux] <key>:` |
+| a value outside the allowed values listed below | stops the run with a message that starts `[FunFlux] ERROR <key>:` |
 | `nan` or `inf` (YAML `.nan`, `.inf`) where a number is expected | refuses it, as above |
 | a missing optional key | uses the default given in the tables below. The template ships the same value unless a table says otherwise |
 | a missing or empty required key | stops the run |
@@ -60,6 +61,7 @@ FunFlux sees them. What a key then does depends on the key:
 |---|---|---|
 | `mode` of `decontamination`, `mitochondria`, `genemark`, `tiberius` and `signalp6`, and `amr.chroquetas` | read as `off`, so `decontamination.mode: off` works without quotes | the default of the key (`off` for `amr.chroquetas`) |
 | `amr.mito_genetic_code` | refused, and so is true | `auto` |
+| the switches that take `true` or `false`: `contigs.screen`, `decontamination.discard_no_hit`, `repeatmodeler_quick`, `repeatmodeler_ltrstruct`, `its.unite_identified_only`, `prediction.augustus_optimize`, `medaka_model_fallback_auto` of the long-read blocks, and `hybrid.short_read_guidance` | read as `false`, as are `0` and the same words in quotes; `true`, `yes`, `on` and `1`, quoted or not, read as `true` | `key:` gives the default, but `key: ""` stops the run |
 | `nt_version`, `masking_method`, `busco.lineage`, `prediction.busco_db`, `assembler`, `flye_input_mode` | read as empty, so the default applies: `masking_method: off` still masks with tantan | the default |
 
 In a key that has an `off` value, `off` needs no quotes. The six keys of the last row
@@ -201,7 +203,7 @@ files:
 |---|---|---|---|---|
 | `annotation_params` | required | path of a tab-separated table | all | The species name, protein evidence and AUGUSTUS model of each sample. See [Annotation parameter table](#annotation-parameter-table). |
 | `iprscan` | required | path of `interproscan.sh` | all | The InterProScan 5 launcher, installed by hand (FunFlux v2 was tested with 5.78-109.0). It runs on the Java 11 of the workflow's `interproscan` environment. FunFlux prints a NOTE when the file does not exist. |
-| `signalp6_archive` | empty | absolute path of a readable file | all, when `parameters.signalp6.mode` is not `off` | The SignalP 6 archive downloaded from DTU (for example `signalp-6.0i.fast.tar.gz`). It is installed once per output folder into `00.resources/signalp6/`, and the workflow never downloads SignalP. |
+| `signalp6_archive` | empty | absolute path of a readable file | all, when `parameters.signalp6.mode` is not `off` | The SignalP 6 archive downloaded from DTU (for example `signalp-6.0i.fast.tar.gz`). It is installed once per output folder, into `00.resources/signalp6/` and nowhere else, and the workflow never downloads SignalP. |
 
 ## `links`
 
@@ -411,7 +413,7 @@ percentage of the contig that its best direct hit covers.
 |---|---|---|---|---|
 | `mode` | `separate_confirmed` | `off`, `report`, `separate_confirmed` | screen | `separate_confirmed` writes `mitochondria/mitochondrial_screen.tsv`, protects the confirmed contigs from the contig selector, and writes them to `contigs_mitochondrial.fasta` instead of `contigs_final.fasta`, the nuclear genome that QC, ITS and gene prediction read. `report` writes the table only, so nothing is protected or split off. `off` classifies nothing. |
 | `min_direct_blast_qcov` | 35 | a number above 0 and at most 100 | screen | Without assembler evidence (`illumina` and `contigs` mode, and the `hybrid` guide), a direct hit with `qcovs` at or above this value confirms the contig, and a weaker one makes it a `mitochondrial_candidate`. With assembler evidence, it is the minimum that depth or circularity must back up. |
-| `min_assembler_coverage_ratio` | 3.0 | a number above 0 | `longread`, `hybrid` | Contig depth divided by the median contig depth, as reported by the assembler (Flye depth, hifiasm `rd:i`). A direct hit at or above `min_direct_blast_qcov`, plus a ratio at or above this value or a clean circle (circular, not a repeat, not an alternative copy), confirms the contig. |
+| `min_assembler_coverage_ratio` | 3.0 | a number above 0 | `longread`, `hybrid` | Contig depth divided by the median contig depth, as reported by the assembler (Flye depth, hifiasm `rd:i`). A direct hit at or above `min_direct_blast_qcov`, plus a ratio at or above this value or a clean circle (circular, not a repeat, not an alternative copy), confirms the contig. Another name, `min_flye_coverage_ratio`, is also accepted, with a NOTE. When both are set, `min_assembler_coverage_ratio` wins and the other is ignored without a message. |
 | `very_strong_qcov` | 70 | a number above 0 and at most 100 | `longread`, `hybrid` | A direct hit at or above this value confirms the contig without depth or circularity. |
 
 The assembler evidence comes from the hifiasm or Flye assembly of `longread` and `hybrid` mode.
@@ -453,7 +455,7 @@ Where the lineage data come from depends on the setting:
     internet in every BUSCO job.
 
 The dry run checks only the form of the name. A name BUSCO does not offer stops `busco_data` with a
-`[FunFlux] busco_data:` message. A dataset archive takes tens to hundreds of MB (274.6 MB for
+`[FunFlux] ERROR busco_data:` message. A dataset archive takes tens to hundreds of MB (274.6 MB for
 `hypocreales_odb12`), and with `auto` the BUSCO folder of one sample held 0.65 to 1.8 GB at the
 end of a run ([Disk use](output.md#disk-use)). See [Assembly QC](../analysis/assembly-qc.md).
 
@@ -498,9 +500,9 @@ that choice.
 
 A `parameters.contig_summary.telomere_motif` that is neither `auto` nor a plain unit stops the run
 with
-`[FunFlux] parameters.contig_summary.telomere_motif: must be auto (the unit is chosen from the data) or the telomere repeat unit of the species, 4 to 30 letters A, C, G and T, such as TTAGGG (got: <value>)`.
+`[FunFlux] ERROR parameters.contig_summary.telomere_motif: must be auto (the unit is chosen from the data) or the telomere repeat unit of the species, 4 to 30 letters A, C, G and T, such as TTAGGG (got: <value>)`.
 A malformed checksum stops it with
-`[FunFlux] parameters.contig_summary.telomere_db_sha256: must be the SHA-256 checksum of the telomere database file, 64 hexadecimal characters (got: <value>)`.
+`[FunFlux] ERROR parameters.contig_summary.telomere_db_sha256: must be the SHA-256 checksum of the telomere database file, 64 hexadecimal characters (got: <value>)`.
 The three numbers are checked as whole numbers against the limits above.
 
 Every dry run prints the settings in one line:
@@ -611,9 +613,10 @@ parameters:
 | `mode` | `on` | `on` (also `true`, `yes`, `1`, and an empty value), `off` (also `false`, `no`, `0`, `none`, and `null` in quotes) | all | With `on`, Tiberius predicts genes (step `tiberius_prediction`) before `funannotate predict`, which adds them to its evidence (`--other_gff <file>:1`). With `off`, Tiberius does not run, its model is not downloaded, and `links.tiberius_model_link` is not read. Tiberius is independent of GeneMark-ES, and both can be on. |
 | `model_sha256` | the checksum of the `fungi` model of 8 February 2026 | 64 hexadecimal characters (capitals are accepted) | Tiberius on | The SHA-256 that the file at `links.tiberius_model_link` must have, checked before it is unpacked. The address carries no version number. When its authors replace the model, the run stops until you accept the new file by putting its checksum (`sha256sum <archive>`) here. |
 
-Tiberius needs about 16 GB of memory, so switch it off on a computer with less free memory. What it
-does, and how its genes are combined with the others, is described under
-[Tiberius](../analysis/gene-prediction.md#tiberius).
+Tiberius needs about 16 GB of memory of its own, so switch it off on a computer with less free
+memory. A whole run with the default settings needs at least 32 GB
+([Memory](../getting-started/installation.md#memory)). What Tiberius does, and how its genes are
+combined with the others, is described under [Tiberius](../analysis/gene-prediction.md#tiberius).
 
 ### `signalp6`
 
@@ -631,7 +634,7 @@ parameters:
 | Key | Default | Allowed values | Modes | What it does |
 |---|---|---|---|---|
 | `mode` | `off` | `off`, `fast`, `slow`, `slow-sequential` (`off` also as empty, `false`, `no`, `0`, `none` or `null`) | all | Any value but `off` installs SignalP 6 from `files.signalp6_archive` once per output folder, predicts the signal peptides of the predicted proteins, and passes them to `funannotate annotate --signalp`. The archive must hold the model of the mode (table below). |
-| `archive_sha256` | empty | 64 hexadecimal characters | SignalP on | Compared with the SHA-256 of the archive before installing, by the step that installs SignalP 6 (`install_signalp6`) and not by the dry run. `sha256sum <archive>` prints it. |
+| `archive_sha256` | empty | empty, or 64 hexadecimal characters (capitals are accepted) | SignalP on | Its form is checked before any job starts, with every `mode`, `off` included. The step that installs SignalP 6 (`install_signalp6`) then compares it with the SHA-256 of the archive before installing; the dry run does not read the archive. `sha256sum <archive>` prints it. |
 | `torch_num_threads` | 8, or `resources.threads` when that is smaller | an integer ≥ 1. A value above `resources.threads` is lowered to it, with a NOTE | SignalP on | The threads of `signalp6_annotation`, passed as `--torch_num_threads`. |
 | `batch_size` | 10 | an integer ≥ 1 | SignalP on | `--bsize`, the number of proteins that SignalP 6 processes together. Raise it only after checking memory use. |
 
@@ -683,8 +686,8 @@ every position compared. The species is column 2 of the
 
 The template address names one commit, so the files behind it do not change. To use another
 version, change the link and both checksums together (`sha256sum <file>` prints them). A wrong value
-stops the run with `[FunFlux] parameters.amr.<key>: ...`, for example
-`[FunFlux] parameters.amr.mito_genetic_code: must be auto or the number of an NCBI genetic code: 1-6, 9-16 or 21-33 (got: <value>)`.
+stops the run with `[FunFlux] ERROR parameters.amr.<key>: ...`, for example
+`[FunFlux] ERROR parameters.amr.mito_genetic_code: must be auto or the number of an NCBI genetic code: 1-6, 9-16 or 21-33 (got: <value>)`.
 Every dry run prints one line, `AMR screen: ChroQueTas on (licence CC BY-NC-ND 4.0: non-commercial use).`
 or `AMR screen: off.`
 
@@ -740,7 +743,7 @@ the run in every mode.
 | `flye_input_mode` | `auto` | `auto`, `nano-raw`, `nano-hq`, while `pacbio-hifi` stops the run | `longread`, `hybrid` | The Flye read mode of ONT samples. `auto` gives `--nano-hq`, or `--nano-raw` when `medaka_model` names a model containing `fast`. PacBio samples always get `--pacbio-hifi`. Ignored with hifiasm, with a NOTE when it is set. |
 | `medaka_model` | `auto` | `auto` (also empty or an unquoted `null`, `true`, `yes`, `on`, `1`), `false` for no Medaka (also `no`, `off`, `0`, `none`, `null` in quotes), or any other text, taken as a model name | `longread`, `hybrid` | Medaka polishing of ONT samples. PacBio samples never use Medaka. `auto` takes the model from the basecaller tag in the first 100 reads of the raw FASTQ (exactly one tag must be present) and needs network access once. The model is checked before the assembler starts. |
 | `medaka_model_fallback_auto` | `false` | `true`, `false` | `longread`, `hybrid` | When a named model is not valid, try `auto` instead of stopping. |
-| `ont_adapter` | `detect` | `detect` (also empty), `off` (also `false`, `no`, `none`), or a sequence of 20 to 200 letters A, C, G and T | `longread`, `hybrid` | Removes the ONT sequencing adapter, and the barcode that follows it, from the read ends of ONT samples with fastplong before Filtlong. `detect` works the sequence out from the reads and leaves reads that are already trimmed as they are; a sequence is trimmed as written. A short unit repeated end to end (a telomere repeat, for example) stops the run, and a sequence under 50 bp gets a NOTE. PacBio samples are never trimmed ([Adapter trimming](../methods/adapter-trimming.md)). |
+| `ont_adapter` | `detect` | `detect` (also empty, an unquoted `null`, `true`, `yes` or `on`), `off` (also `false`, `no`, `none`, or `null` in quotes), or a sequence of 20 to 200 letters A, C, G and T | `longread`, `hybrid` | Removes the ONT sequencing adapter, and the barcode that follows it, from the read ends of ONT samples with fastplong before Filtlong. `detect` works the sequence out from the reads and leaves reads that are already trimmed as they are; a sequence is trimmed as written. A short unit repeated end to end (a telomere repeat, for example) stops the run. A sequence under 50 bp gets a NOTE, and so does one without the 20 bp core of the ONT adapter, `TTCGTTCAGTTACGTATTGC`; both are trimmed as written. PacBio samples are never trimmed ([Adapter trimming](../methods/adapter-trimming.md)). |
 | `filtlong.min_length` | 1000 | an integer ≥ 1 | `longread`, `hybrid` | Filtlong `--min_length`, in bp. |
 | `filtlong.keep_percent` | 90 | a number above 0 and at most 100 | `longread`, `hybrid` | `--keep_percent`, the share of the bases kept, best reads first. |
 | `filtlong.length_weight` | 10 | a number above 0 | `longread`, `hybrid` | `--length_weight`. Higher values favour longer reads. |
@@ -809,7 +812,7 @@ FunFlux checks the table before any job starts:
   `config/annotation_parameters.tsv`, for instance, calls the fourth column `model`.
 - Every data line, including a line for a sample outside the batch, has three or four tab-separated
   fields, and no sample name appears twice. Columns separated by spaces give, for example,
-  `[FunFlux] files.annotation_params: line 2 has 1 tab-separated columns; expected 3 or 4 (sample, species, proteins and, optionally, augustus_species).`
+  `[FunFlux] ERROR files.annotation_params: line 2 has 1 tab-separated columns; expected 3 or 4 (sample, species, proteins and, optionally, augustus_species).`
 - Every sample of the batch has a row, and its protein file exists and is not empty. A relative
   path is read from the launch folder. The protein files of samples outside the batch are not
   checked, so one table can serve several batches.
@@ -817,18 +820,23 @@ FunFlux checks the table before any job starts:
 A named AUGUSTUS model must be one of the stored models, the folder names in
 `<funannotate_db>/trained_species/`. The default funannotate database holds 166 of them, including
 `fusarium_graminearum`, `aspergillus_nidulans`, `botrytis_cinerea` and `neurospora_crassa`. With
-`FUNANNOTATE_DB` set, `funannotate species` lists them. Capitals count. When the name is checked
-depends on whether the database is on disk yet, and every dry run prints the choice for each
-sample:
+`FUNANNOTATE_DB` set, `funannotate species` lists them. Capitals count.
+
+Rule `augustus_model_check` runs for every sample right after the database is ready, whether or
+not the database was on disk at the start, because gene prediction reads the choice it writes to
+`04.annotation/{sample}/augustus_model.txt`. When the name is first checked depends on whether the
+database is on disk yet, and every dry run prints the choice for each sample:
 
 | The funannotate database | The name is checked | The dry-run line, for example |
 |---|---|---|
-| is on disk | before any job starts | `AUGUSTUS: SAMPLE1 uses the stored model fusarium_graminearum.` |
+| is on disk | before any job starts, and again by rule `augustus_model_check` | `AUGUSTUS: SAMPLE1 uses the stored model fusarium_graminearum.` |
 | is not downloaded yet | by rule `augustus_model_check`, right after the database is unpacked, with its log in `logs/augustus_model_check_{sample}.log` | `SAMPLE1 names the stored model fusarium_graminearum (checked once the database is unpacked)`, and a sample with an empty column 4 gets the same `(checked once the database is unpacked)` |
 
 A name that is not in the database stops the run, at the latest right after the database
 is unpacked. The message gives the closest names, for example
-`[FunFlux] files.annotation_params: sample 'SAMPLE1' names the AUGUSTUS model 'fusarium_graminaerum', which is not a trained species of the funannotate database at '<db>'. Did you mean 'fusarium_graminearum'? ...`.
+`[FunFlux] ERROR files.annotation_params: sample 'SAMPLE1' names the AUGUSTUS model 'fusarium_graminaerum', which is not a trained species of the funannotate database at '<db>'. Did you mean 'fusarium_graminearum'? ...`.
+When rule `augustus_model_check` stops, the line starts
+`[FunFlux] ERROR augustus_model_check SAMPLE1:` instead, followed by the same text.
 
 With column 4 empty, AUGUSTUS is trained on the genome and needs at least 200 BUSCO models for it
 ([The AUGUSTUS model](../analysis/gene-prediction.md#augustus-model)). If the database holds a

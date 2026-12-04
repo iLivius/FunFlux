@@ -81,12 +81,14 @@ label covers only `qualimap/`. A line without a label is written in every mode, 
 ├── 04.annotation/{sample}/              masking, gene prediction, functional annotation
 ├── 05.amr/{sample}/                     antifungal resistance mutations (ChroQueTas)   [AMR]
 ├── 06.report/                           MultiQC
-└── logs/                                one log per rule and sample
+└── logs/                                one log per rule and sample; run_outcome.tsv, how each run ended; benchmarks/, time and memory of the main heavy steps
 ```
 
 ### Disk use
 
 One sample in `contigs` mode takes in the order of 10 GB. The table shows where the space goes.
+While the sample's genes are predicted, funannotate's temporary files take about 3.5 GB more, in
+`04.annotation/{sample}/funannotate/predict_tmp/`, which is deleted when the step ends.
 
 | Folder | What takes the space | Size |
 |---|---|---|
@@ -111,13 +113,20 @@ To free space once you have checked the results, run
 `workflow/scripts/clean_funflux_output.sh <output folder>`. The script lists the bulky working
 files that no result needs, and deletes them only with `--run`:
 
-- assembler caches and read mappings;
-- the working files and copies of Medaka, BUSCO and funannotate;
-- the antiSMASH and UNITE databases and the BUSCO lineage data FunFlux downloaded;
-- the licensed SignalP 6 package.
+- the assemblers' working files and caches, and the read-mapping BAM files with their indexes;
+- the working files and copies of Medaka, BUSCO, funannotate and InterProScan, among them
+  funannotate's copy of the InterProScan XML (`annotate_misc/iprscan.xml`) and BUSCO's miniprot
+  output. In the *Botrytis cinerea* B05.10 runs this took the BUSCO folder from about 1.8 GB to
+  about 50 MB; `full_table.tsv`, which says where each BUSCO gene lies, stays;
+- the antiSMASH database and the UNITE reference that FunFlux downloaded, the BUSCO lineage data,
+  and the UNITE copy that keeps the records naming a genus (`unite_its_sintax.identified.fasta`),
+  which is deleted also when `directories.unite_db` is set;
+- the licensed SignalP 6 package, `00.resources/signalp6/package/`.
 
 The reads kept in `01.reads/` go only with `--include-reads`. The results, the logs and tbl2asn's
-validation reports stay.
+validation reports stay. The tables on this page describe a folder as the run leaves it, so a
+cleaned folder lacks these files even where a table lists them as kept.
+`clean_funflux_output.sh --help` prints the script's full list, with the reason for each item.
 
 !!! warning "Cleaning is for a folder that FunFlux will not use again"
 
@@ -174,8 +183,8 @@ behind it change.
 | `unite/identified_filter.txt` | two lines: `kept_with_genus: <n>` and `dropped_without_genus: <n>`, the records the filter kept and dropped (180,343 and 86,246 with the default link) | `unite_identified` | deliverable | all |
 | `antismash/databases/` | antiSMASH database from `download-antismash-databases`; with `directories.antismash_db`, one symbolic link per entry of your copy | `antismash_db` or `antismash_db_local` | intermediate | all |
 | `funannotate_db_paths.normalized.json` | marker that the paths inside the funannotate database were repaired, with the number of files checked and paths rewritten | `normalize_funannotate_db` | intermediate | all |
-| `signalp6/installation.json` | archive name and SHA-256, SignalP version, mode, model folder, and the conda environment SignalP 6 was installed into | `install_signalp6` | intermediate | SignalP |
-| `signalp6/package/` | the SignalP 6 package with the model weights of the DTU archive (1.6 GB, fast model) | `install_signalp6` | intermediate | SignalP |
+| `signalp6/installation.json` | the record of the SignalP 6 installation: archive name and SHA-256, SignalP version, mode, the package and model folders, and the conda environment whose Python and PyTorch the installation was tested with (for information; SignalP 6 is not installed there) | `install_signalp6` | intermediate | SignalP |
+| `signalp6/package/` | SignalP 6 as installed for this output folder: the program, which the SignalP jobs load from here, and the model weights of the DTU archive (1.6 GB, fast model) | `install_signalp6` | intermediate | SignalP |
 | `signalp6/.matplotlib/` | matplotlib cache | `install_signalp6` | intermediate | SignalP |
 | `signalp6/.signalp6-install-*/` | the unpacked archive during installation | `install_signalp6` | scratch | SignalP |
 | `tiberius/model/` | the Tiberius `fungi` model, unpacked from `links.tiberius_model_link` after its SHA-256 matched `parameters.tiberius.model_sha256`: `model_config.json`, `model_layers.json`, `weights.h5` (31 MB) | `tiberius_model` | intermediate | Tiberius |
@@ -231,7 +240,7 @@ folder holds only `contigs_final.fasta` and `eval/`.
 | Path | Content | Written by | Status | Modes |
 |---|---|---|---|---|
 | `contigs_final.fasta` | the nuclear genome | `filter_contigs` (no screen) or `separate_mitochondria` | deliverable | all |
-| `contigs_all.fasta` | the screened genome, mitochondrion included | `finalize_assembly` | deliverable | screen |
+| `contigs_all.fasta` | the screened genome, mitochondrion included. In `hybrid` mode and after Medaka it has one line per sequence, while `contigs_final.fasta` has 80 bases per line and can be the larger file, so compare sequences, not file sizes | `finalize_assembly` | deliverable | screen |
 | `contigs_mitochondrial.fasta` | the confirmed mitochondrial contigs, headers unchanged; an empty file when none was confirmed or `parameters.mitochondria.mode` is `off` or `report`. A contig whose best mitochondrial BLAST hit is an animal's or a plant's, such as a contig of human mitochondrial DNA, is classed `foreign_mitochondrial` and is not confirmed: it stays in the assembly, where the contamination screen keeps or removes it like any other contig | `separate_mitochondria` | deliverable | screen |
 | `contigs_filt.fasta` | the draft the screen examines: your FASTA after the contig filter (`contigs`), or the SPAdes contigs of at least 500 bp and 2x coverage (`illumina`) | `filter_contigs` | intermediate | contigs + screen, illumina |
 | `spades/` | SPAdes' working folder: the unfiltered `contigs.fasta`, `scaffolds.fasta`, the assembly graph, one `K<k>/` folder per k-mer size, `spades.log`; emptied whenever SPAdes runs again | `illumina_assembly` | intermediate | illumina |
@@ -254,7 +263,9 @@ on the first FASTA header:
 | `illumina`, SPAdes' `contigs.fasta` | the same SPAdes filter; an empty result stops the run |
 
 An assembly from another assembler therefore loses no contig at this step, only the text after
-the first space or tab of its headers. See [Pre-assembled contigs](../modes/contigs.md).
+the first space or tab of its headers. In `contigs` mode the run stops at this step when two
+records share their first word, the contig name. See
+[Pre-assembled contigs](../modes/contigs.md#the-contig-filter).
 
 ### contaminants/
 
@@ -349,6 +360,7 @@ label `{sample}_guide`, and the Illumina pairs that map to it are the selected p
 | `its_windows.tsv` | `window_id`, `contig`, `start`, `end`, `strand`, `anchor_hits`, `best_evalue`, `window_length` | `its_windows` | deliverable |
 | `{sample}.full.fasta`, `{sample}.ITS1.fasta`, `{sample}.ITS2.fasta` | ITSx output, one record per rDNA unit, named after its window | `its_extraction` | deliverable |
 | `{sample}.summary.txt` | ITSx summary | `its_extraction` | deliverable |
+| `{sample}.problematic.txt` | ITSx's list of the windows in which it missed part of the expected order, one line each with the window and what is missing, for example `End of SSU sequence not found`; written only when such a window exists, as in the long-read runs of *B. cinerea* B05.10 | `its_extraction` | deliverable |
 | `{sample}_ITS_copies.txt` | one row per distinct sequence: `region`, `sequence_id` (`-` when rejected), `length`, `copies`, `status` (`ok`, `rejected_too_short`, `rejected_too_long`), `windows` | `its_classification` | deliverable |
 | `{sample}_ITS1_taxonomy.txt`, `{sample}_ITS2_taxonomy.txt` | SINTAX result for the distinct sequences (`{sample}_ITS1_1`, ...); no header; record name, taxonomy with a confidence per rank, strand, taxonomy kept at `its_taxonomy_cutoff` | `its_classification` | deliverable |
 | `{sample}.ITSx_tmp/` | ITSx working folder | `its_extraction` | scratch |
@@ -372,19 +384,20 @@ on [Repeat masking](../analysis/repeat-masking.md),
 | `contigs_removed_by_clean.txt` | names of the contigs `funannotate clean` removed; an empty file when none | `funannotate_preprocess` | deliverable | all |
 | `contigs_mask.fasta` | `contigs_sort.fasta` with repeats in lowercase | `repeat_masking` | intermediate | all |
 | `repeatmasking/` | RepeatModeler library and RepeatMasker reports; empty with `masking_method: tantan`; emptied whenever the rule starts | `repeat_masking` | intermediate | all |
-| `genemark_check.txt` | date and outcome of the GeneMark-ES test on a 200 kb slice of `contigs_mask.fasta` | `genemark_check` | intermediate | GeneMark |
+| `genemark_check.txt` | date and outcome of the GeneMark-ES licence key test and of the GeneMark-ES test run on a 200 kb slice of `contigs_mask.fasta` | `genemark_check` | intermediate | GeneMark |
 | `tiberius/tiberius.gtf` | Tiberius's gene models (GTF): one transcript per gene, with exons, CDS, start and stop codons | `tiberius_prediction` | intermediate | Tiberius |
 | `tiberius/tiberius.evm.gff3` | the same models as GFF3 for EVidenceModeler, the file `funannotate predict` gets with `--other_gff` | `tiberius_gff3` | intermediate | Tiberius |
 | `augustus_model.txt` | what AUGUSTUS does for the sample: the stored AUGUSTUS model it uses as it is, or training on the genome's BUSCO genes (optimised or not); copied to the top of `logs/funannotate_prediction_{sample}.log` | `augustus_model_check` | intermediate | all |
-| `funannotate/predict_results/` | the gene prediction: `<Genus_species>_{sample}.gbk`, `.gff3`, `.proteins.fa`, `.cds-transcripts.fa`, `.mrna-transcripts.fa`, `.discrepency.report.txt`, `.error.summary.txt`, and `<model>.parameters.json` (the name of the stored AUGUSTUS model, or `<genus>_<species>_<sample>` in lower case for a model trained on the genome) | `funannotate_prediction` | intermediate | all |
+| `funannotate/predict_results/` | the gene prediction: `<Genus_species>_{sample}.gbk`, `.gff3`, `.proteins.fa`, `.cds-transcripts.fa`, `.mrna-transcripts.fa`, `.scaffolds.fa` (the genome, with its repeats in lowercase), `.tbl` (the feature table), `.stats.json` (genome and gene counts), tbl2asn's checks `.discrepency.report.txt`, `.error.summary.txt` and `.validation.txt`, and `<model>.parameters.json` (the name of the stored AUGUSTUS model, or `<genus>_<species>_<sample>` in lower case for a model trained on the genome) | `funannotate_prediction` | intermediate | all |
 | `funannotate/predict_misc/`, `funannotate/logfiles/` | funannotate's working files and logs | `funannotate_prediction` | intermediate | all |
-| `funannotate/annotate_results/` | the final annotation: `<Genus_species>_{sample}.gbk`, `.gff3`, `.tbl`, `.sqn`, `.agp`, `.contigs.fsa`, `.scaffolds.fa`, `.proteins.fa`, `.cds-transcripts.fa`, `.mrna-transcripts.fa`, `.annotations.txt`, `.clusters.txt`, `.stats.json`, `.discrepency.report.txt`, and `Gene2Products.must-fix.txt`, `Gene2Products.need-curating.txt`, `Gene2Products.new-names-passed.txt` | `funannotate_annotation` | deliverable | all |
+| `funannotate/predict_tmp/` | funannotate predict's temporary files, about 3.5 GB in about 650,000 files for a 42.6 Mb genome ([Temporary files and TMPDIR](../getting-started/installation.md#tmpdir)); a failed prediction loses it with the rest of `funannotate/` | `funannotate_prediction` | scratch | all |
+| `funannotate/annotate_results/` | the final annotation: `<Genus_species>_{sample}.gbk`, `.gff3`, `.tbl`, `.sqn`, `.agp`, `.contigs.fsa`, `.scaffolds.fa`, `.proteins.fa`, `.cds-transcripts.fa`, `.mrna-transcripts.fa`, `.annotations.txt`, `.clusters.txt` (only when antiSMASH found a gene cluster), `.stats.json`, `.discrepency.report.txt`, and `Gene2Products.must-fix.txt`, `Gene2Products.need-curating.txt`, `Gene2Products.new-names-passed.txt` | `funannotate_annotation` | deliverable | all |
 | `funannotate/annotate_misc/` | working files of funannotate annotate, among them `annotations.secretome.txt` (with SignalP), `genome.fixedproducts` and `iprscan.xml`, funannotate's copy of the InterProScan XML | `funannotate_annotation` | intermediate | all |
 | `iprscan/interproscan_out.xml` | InterProScan matches with GO terms and pathways (can be a few GB) | `iprscan_annotation` | deliverable | all |
 | `iprscan/tmp/` | InterProScan's working folder, left in place; empty or nearly so after a finished run | `iprscan_annotation` | intermediate | all |
 | `eggnog/{sample}.emapper.annotations`, `.emapper.hits`, `.emapper.seed_orthologs` | eggNOG-mapper results | `eggnog_annotation` | deliverable | all |
 | `eggnog/eggnog_tmp/` | eggNOG-mapper working folder | `eggnog_annotation` | temporary | all |
-| `antismash/` | `index.html` (the cluster report), `antismash.gbk` (read by funannotate annotate), `antismash.json`, `antismash.zip`, `regions.js`, one `<scaffold>.regionNNN.gbk` per region | `antismash_annotation` | deliverable | all |
+| `antismash/` | `index.html` (the cluster report), `antismash.gbk` (read by funannotate annotate when it holds a gene cluster), `antismash.json`, `antismash.zip`, `regions.js`, one `<scaffold>.regionNNN.gbk` per region; with no cluster there is no region file and `index.html` says `No results found on input.` | `antismash_annotation` | deliverable | all |
 | `signalp6/` | `prediction_results.txt` (read by funannotate annotate), `output.gff3`, `output.json`, `region_output.gff3`, `processed_entries.fasta`, `proteins.for_signalp.faa`, `.matplotlib/` | `signalp6_annotation` | deliverable | SignalP |
 | `.signalp6-{sample}.XXXXXX/` | SignalP working folder; it replaces `signalp6/` only after the result passed its checks | `signalp6_annotation` | scratch | SignalP |
 | `.annotation_complete.txt`, `.cleanup_complete.txt` | empty markers: funannotate annotate finished; the cleanup finished | `funannotate_annotation`, `cleanup` | intermediate | all |
@@ -404,18 +417,20 @@ sample. The method, the target statuses and the columns are explained on
 |---|---|---|---|
 | `amr_summary.tsv` | one row per target protein of the species: compartment, status (`evaluated`, `not evaluated`, `not found`, `not screened`), positions compared, the verdict (`resistance`, `conflicting`, `unknown`, `no resistance`, `wild type`), the FungAMR mutations with their verdicts and the new mutations found, the drugs with evidence of resistance and of no resistance with their levels, a note | `amr_chroquetas` | deliverable |
 | `amr_positions.tsv` | one row per FungAMR position of every copy read position by position: target, compartment, copy, position, reference and found amino acid, call (`FungAMR mutation`, `new mutation`, `no mutation`; or `no alignment` or `position not found` where the position could not be compared), verdict, the drugs with evidence of resistance and of no resistance with their levels in words, the changes with evidence of resistance at that position, ChroQueTas's drug text | `amr_chroquetas` | deliverable |
-| `amr_summary_mqc.tsv` | the summary behind MultiQC's header lines, rows named `{sample}: {target}` | `amr_chroquetas` | deliverable; MultiQC reads it |
+| `amr_summary_mqc.tsv` | the summary behind five MultiQC header lines that start with `#`, with an extra first column, `Sample`, that names each row `{sample}: {target}` | `amr_chroquetas` | deliverable; MultiQC reads it |
 | `chroquetas/nuclear/`, `chroquetas/mitochondrial/` | ChroQueTas's own output of the two runs, unchanged: its summary and statistics, one table per target copy, the extracted proteins, miniprot's alignments, the BLASTP comparisons, `tmp/`. A run that was not made has no folder: `mitochondrial/` exists only when the species has cytochrome b and its mitochondrial run was made | `amr_chroquetas` | deliverable |
 
 ## 06.report
 
-`06.report/` holds the MultiQC report of the run and the files behind it.
+`06.report/` holds the MultiQC report of the run and the files behind it, and the partial report
+when you ask for one.
 
 | Path | Content | Status |
 |---|---|---|
 | `multiqc_report.html` | QUAST and BUSCO results, the contig summary table and the Adapters table of every sample of the run, and the AMR table with the AMR screen on; in the read-based modes also fastp (`illumina`, `hybrid`), NanoPlot (`longread`, `hybrid`) and Qualimap | deliverable |
 | `multiqc_data/` | the tables behind the plots, for example `multiqc_general_stats.txt`, `multiqc_busco.txt`, `multiqc_quast.txt`, `multiqc_contig_summary.txt`, `multiqc_adapter_screen.txt` | deliverable |
 | `multiqc_config.yaml` | the MultiQC configuration of the run, with the sample-name rules | intermediate |
+| `multiqc_report_partial.html`, `multiqc_data_partial/`, `multiqc_config_partial.yaml` | the same three for the samples that had every file the report reads, written only when rule `multiqc_partial` is named on the command line, after a sample failed ([When a sample fails](../analysis/report.md#partial-report)) | deliverable |
 
 Rows are named after the tool and the sample, for example `QUAST assembly QC | <sample>` and
 `BUSCO completeness QC (<lineage>) | <sample>`. A sample has two BUSCO rows with the automatic
@@ -426,11 +441,14 @@ current run only and is rewritten when they change.
 
 ## logs
 
-`logs/` holds a log for every per-sample rule and sample, and the logs of the steps that run once
-for the whole run.
+`logs/` holds a log for every per-sample rule and sample, the logs of the steps that run once for
+the whole run, `run_outcome.tsv`, the record of how each run ended, and `benchmarks/`, the time
+and memory the main heavy steps needed.
 
 | File | Written by |
 |---|---|
+| `run_outcome.tsv` | FunFlux itself, when a run that ran jobs ends: one row per run ([below](#run-outcome)) |
+| `benchmarks/<rule>_{sample}.tsv` | Snakemake, for each job of a main heavy step that worked: its time and memory ([below](#benchmarks)) |
 | `<rule>_{sample}.log` | every per-sample rule, for example `funannotate_prediction_SAMPLE1.log` |
 | `funannotate_db.log`, `normalize_funannotate_db.log` | the funannotate database download and path repair |
 | `unite_db.log` | `unite_db` or `unite_db_local` |
@@ -444,25 +462,114 @@ for the whole run.
 | `install_signalp6.log` | the SignalP 6 installation |
 | `download_phix.log`, `build_phix.log` | the PhiX genome download and its bowtie2 index (`illumina`, `hybrid`) |
 | `multiqc.log` | the report |
+| `multiqc_partial.log` | the partial report (`multiqc_partial`), when you ask for one |
 
 Snakemake deletes the log of a job before it runs that job again, so each log holds the latest
-attempt only. Copy a log you want to keep before you run again. Some messages go only to the logs:
+attempt only. Copy a log you want to keep before you run again.
+
+An empty log is normal for some steps that worked, because their tools print nothing unless
+something goes wrong: BLAST (`blast_contigs`, `blast_guide_contigs`, `blast_adapters`),
+`contig_depth`, NanoPlot (`raw_long_read_qc`, `filtered_long_read_qc`), `repeat_masking` with
+tantan, `tiberius_gff3` and `antismash_annotation`. Whether a run worked is recorded in
+[run_outcome.tsv](#run-outcome).
+
+Some messages go only to the logs:
 
 | Only in the log | Log |
 |---|---|
 | the warnings of the contig selector | `select_contigs_{sample}.log` |
-| a QUAST, Qualimap or NanoPlot failure | `genome_assembly_evaluation_{sample}.log`, `map_evaluation_{sample}.log`, `map_guide_evaluation_{sample}.log`, `raw_long_read_qc_{sample}.log`, `filtered_long_read_qc_{sample}.log` |
-| a genome without 5.8S | `its_extraction_{sample}.log` |
+| a QUAST, Qualimap or NanoPlot failure (a `[FunFlux] WARNING` line) | `genome_assembly_evaluation_{sample}.log`, `map_evaluation_{sample}.log`, `map_guide_evaluation_{sample}.log`, `raw_long_read_qc_{sample}.log`, `filtered_long_read_qc_{sample}.log` |
+| a genome without 5.8S (a `[FunFlux] WARNING its_extraction` line) | `its_extraction_{sample}.log` |
 | the share of PhiX in an Illumina library | `map_phix_{sample}.log` |
 | fastp's and Filtlong's read totals | `trim_adapters_{sample}.log`, `filter_long_reads_{sample}.log` |
 | how many SPAdes contigs the filter kept | `filter_contigs_{sample}.log` |
 | which file became `contigs_all.fasta` | `finalize_assembly_{sample}.log` |
-| tidk's messages and the candidate units behind the telomere unit (the `[FunFlux] telomere_units` summary line and its NOTE reach the console too) | `telomere_units_{sample}.log` |
+| tidk's messages and the candidate units behind the telomere unit (the `[FunFlux] telomere_units` summary line and its NOTE, or the `[FunFlux] ERROR` line of a failed step, reach the console too) | `telomere_units_{sample}.log` |
 | the one-line summary of the contig summary: contigs per verdict, contig ends with a telomere, median depth, BUSCO lineage | `contig_summary_{sample}.log` |
-| ChroQueTas's messages of both runs, among them the targets it could not extract (the `[FunFlux] amr_chroquetas` summary line and its NOTE reach the console too) | `amr_chroquetas_{sample}.log` |
+| ChroQueTas's messages of both runs, among them the targets it could not extract (the `[FunFlux] amr_chroquetas` summary line and its NOTE, or the `[FunFlux] ERROR` line of a failed step, reach the console too) | `amr_chroquetas_{sample}.log` |
+
+The word after `[FunFlux]` tells what a line means: `ERROR` for a stop, `WARNING` for a step that
+failed or was skipped while the run went on, `NOTE` for information, and none of these words for a
+routine summary ([Where to look](../troubleshooting.md#where-to-look)).
 
 Snakemake writes its own log of each run to `.snakemake/log/` in the launch folder. See
 [Troubleshooting](../troubleshooting.md).
+
+### run_outcome.tsv { #run-outcome }
+
+`run_outcome.tsv` records how each run ended, one row per run that ran jobs, the latest last. It is
+a tab-separated table with a header line. FunFlux adds the row when the run ends, and prints the
+same outcome in one `[FunFlux]` line among the last lines of the run (after a failure, a NOTE about
+a partial MultiQC report can follow it).
+
+| Column | What it holds |
+|---|---|
+| `finished` | when the run ended: the local date and time, to the second, for example `2026-11-23T14:05:09` |
+| `outcome` | `success` when every job worked; `failure` when a job failed or the run was stopped |
+| `failed_jobs` | the failed jobs, each as `rule (wildcards)`, for example `funannotate_prediction (sample=SAMPLE1)`, or the rule alone for a step that runs once per run; separated by `;`, or `-` when there are none |
+| `job_logs` | the logs of those jobs, separated by `;`, or `-` |
+| `snakemake_log` | Snakemake's own log of the run, in `.snakemake/log/` of the launch folder |
+
+A dry run, a run that finds nothing to do and a run that stops before any job starts add no row
+([Whether a run succeeded](running.md#whether-a-run-succeeded)). A log that an older row names
+holds the latest attempt of its job, because Snakemake deletes the log of a job when it runs the
+job again.
+
+### benchmarks/ { #benchmarks }
+
+`benchmarks/` holds one benchmark file for each of the heavy steps listed below and each sample,
+`benchmarks/<rule>_{sample}.tsv`, named like the step's log. Snakemake watches the job while it
+runs and, when the job has worked, writes the file: a tab-separated table with a header line and
+one line of measurements. Nothing in FunFlux reads these files. They show how much time and memory
+these steps needed for your genomes, which is what a computer, or the memory and time a cluster
+job asks for, must be sized for ([Memory](../getting-started/installation.md#memory),
+[How the settings reach Slurm](running.md#cluster-resources)).
+
+These steps write one:
+
+| Step | Rule | Modes |
+|---|---|---|
+| SPAdes; in `hybrid`, the guide assembly | `illumina_assembly` | illumina, hybrid |
+| hifiasm or Flye | `long_read_assembly` | longread, hybrid |
+| the read mapping of the screen | `map_contigs` | screen |
+| BLAST against `core_nt` | `blast_contigs` | screen |
+| the read mapping and BLAST of the guide screen | `map_guide_contigs`, `blast_guide_contigs` | hybrid |
+| BUSCO | `completeness` | all |
+| repeat masking | `repeat_masking` | all |
+| Tiberius | `tiberius_prediction` | Tiberius |
+| funannotate predict | `funannotate_prediction` | all |
+| InterProScan | `iprscan_annotation` | all |
+| eggNOG-mapper | `eggnog_annotation` | all |
+| antiSMASH | `antismash_annotation` | all |
+| SignalP 6 | `signalp6_annotation` | SignalP |
+
+The columns, as Snakemake writes them:
+
+| Column | What it holds |
+|---|---|
+| `s` | the wall-clock time, in seconds |
+| `h:m:s` | the same time, in hours, minutes and seconds |
+| `max_rss` | the peak resident set size: the physical memory the job held at its peak, in MB. Read this column for memory |
+| `max_vms` | the peak virtual memory size: all the memory the job had reserved, used or not, in MB |
+| `max_uss` | the peak unique set size: the memory used by the job alone, which the system would free if the job ended, in MB |
+| `max_pss` | the peak proportional set size: like `max_rss`, but memory the job shares with other programs is divided among them, in MB |
+| `io_in`, `io_out` | the data the job read from and wrote to disk, in MB |
+| `mean_load` | the CPU load: the CPU use divided by the wall-clock time, in percent of one CPU, so that 800 means eight CPUs busy on average |
+| `cpu_time` | the CPU time, user and system together, in seconds |
+
+How to read them:
+
+- An MB here is 1,024 × 1,024 bytes, so dividing by 1,024 gives GB: 17,400 in `max_rss` is
+  17 GB.
+- Snakemake adds up the memory of every program the job starts, but it looks only every 30
+  seconds (every half second in the first 15 seconds). A memory peak shorter than that can be
+  missed, and so can the CPU time of a program that ends between two looks, so allow a margin.
+- A job that fails writes no benchmark file. When a step that worked before fails on a re-run, its
+  older file stays. After a second attempt of InterProScan, the file describes the attempt that
+  worked.
+- The memory columns of `blast_contigs` and `blast_guide_contigs` can show about 230,000 MB. Most
+  of it is the database in the page cache, not memory BLAST needs
+  ([Memory](../getting-started/installation.md#memory)).
 
 ## Temporary files and folders a re-run replaces
 
@@ -483,10 +590,14 @@ only while the run goes on.
 | `02.assembly/{sample}/polypolish/draft.fasta`, its bwa index files, `align_1.sam`, `align_2.sam`, `filtered_align_1.sam`, `filtered_align_2.sam`, `polished_raw.fasta` | hybrid |
 | `02.assembly/{sample}/eval/busco/busco_tmp/` (`busco.lineage: auto`), and BUSCO's `hmmer_output/` and `busco_sequences/` | all |
 | `03.taxonomy/{sample}/{sample}.ITSx_tmp/` | all |
+| `04.annotation/{sample}/funannotate/predict_tmp/`, funannotate predict's temporary files (about 3.5 GB) | all |
 | `04.annotation/{sample}/eggnog/eggnog_tmp/` | all |
 | `04.annotation/{sample}/.signalp6-{sample}.XXXXXX/`, the SignalP working folder, and `00.resources/signalp6/.signalp6-install-*/` | SignalP |
 | a folder in the system's temporary directory, for `its_windows` and `its_classification` | all |
 | a folder in the system's temporary directory, for `genemark_check` | GeneMark |
+
+The system's temporary directory is the folder that `TMPDIR` names, or `/tmp` when `TMPDIR` is not
+set ([Temporary files and TMPDIR](../getting-started/installation.md#tmpdir)).
 
 The folders below are outputs that Snakemake deletes before it runs their rule again.
 
@@ -505,6 +616,7 @@ The folders below are outputs that Snakemake deletes before it runs their rule a
 | `05.amr/{sample}/chroquetas/` | `amr_chroquetas` |
 | `00.resources/antismash/databases/` | `antismash_db` or `antismash_db_local` |
 | `06.report/multiqc_data/` | `multiqc` |
+| `06.report/multiqc_data_partial/` | `multiqc_partial` |
 
 !!! warning "Files you put into these folders are lost on a re-run"
 
@@ -528,7 +640,6 @@ A run also writes outside `directories.output_dir`, in the places below.
 | `.snakemake/` in the launch folder | Snakemake's records of what was made and how, locks, markers of unfinished jobs, run logs, and the conda environments unless `--conda-prefix` names another folder |
 | the BlobTools conda environment | `nodesDB.txt`, built by BlobTools from `nodes.dmp` and `names.dmp` on first use |
 | the Medaka conda environment, or `~/.medaka/data` when it cannot be written | the weights of each Medaka model, downloaded by the model check the first time a model is used |
-| the pip cache of the user | the wheel pip builds while installing SignalP 6 |
 
 The databases are described on [Reference databases](../getting-started/databases.md), and the
 environments and the launch folder on [Running FunFlux](running.md).

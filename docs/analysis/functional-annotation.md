@@ -182,7 +182,14 @@ antismash --taxon fungi --output-dir antismash --output-basename antismash \
 its own, so the clusters lie on the same gene set as the rest of the annotation. `antismash/` holds
 the interactive report `index.html`, the `antismash.gbk` that funannotate annotate reads,
 `antismash.json`, `antismash.zip` and one GenBank file per region, named
-`scaffold_N.regionNNN.gbk`.
+`scaffold_N.regionNNN.gbk`. A region is the stretch of a contig that antiSMASH reports for one
+cluster, or for several clusters that overlap.
+
+When antiSMASH finds no cluster, it still finishes normally. `index.html` then says
+`No results found on input.`, there is no region file, and `antismash.gbk` holds the contigs with
+their genes only. funannotate annotate then runs without the antiSMASH results (see
+[funannotate annotate](#funannotate-annotate)). Most fungal genomes have many clusters, so this
+mostly happens with small or reduced genomes.
 
 The database is `00.resources/antismash/databases/`, made once per output folder by one of two
 rules, as `directories.antismash_db` decides:
@@ -222,29 +229,36 @@ Rule `install_signalp6` runs once per output folder. In this order, it:
 1. checks the SHA-256 of the archive
 2. unpacks the archive, refusing paths that would leave the scratch folder
 3. checks that the model of the mode is there
-4. installs the SignalP package into the signalp6 environment (Python 3.10.13, PyTorch 1.13.1, CPU
-   only) without downloading anything
-5. moves the package with its model weights to `00.resources/signalp6/package/` (1.6 GB with the
-   fast model)
+4. moves the unpacked package, SignalP 6 with its model weights, to
+   `00.resources/signalp6/package/` (1.6 GB with the fast model), without downloading anything
+5. checks that SignalP 6 runs from there with the Python 3.10.13 and PyTorch 1.13.1 (CPU only) of
+   the signalp6 environment, and writes to its log the file Python loaded SignalP 6 from
 6. writes `00.resources/signalp6/installation.json`
 
-Its log is `logs/install_signalp6.log`.
+SignalP 6 is installed into the output folder only. Nothing goes into the signalp6 conda
+environment, which other output folders may share. Its log is `logs/install_signalp6.log`.
 [Licensed and external tools](../getting-started/external-tools.md#signalp-6) explains how to
 obtain the archive, and describes the installation in detail.
 
 Rule `signalp6_annotation` then runs for each sample:
 
 ```bash
-signalp6 --fastafile <proteins, headers cut to the ID> --organism eukarya \
+PYTHONPATH=00.resources/signalp6/package python -c 'import signalp; signalp.predict()' \
+  --fastafile <proteins, headers cut to the ID> --organism eukarya \
   --output_dir <scratch folder> --format none --mode <mode> --torch_num_threads {threads} \
   --bsize <batch_size> --model_dir 00.resources/signalp6/package/<model folder>
 ```
 
+`python -c 'import signalp; signalp.predict()'` does what the `signalp6` command of a usual
+installation does. `PYTHONPATH` names the folder Python loads SignalP 6 from, the one in the
+output folder.
+
 Around the command, the rule does the following:
 
-- **Before SignalP 6**, it checks that SignalP 6 is still installed in its conda environment. A
-  rebuilt environment (a changed environment file, another `--conda-prefix`, a deleted
-  `.snakemake/conda`) has lost it. The rule then stops and asks you to delete
+- **Before SignalP 6**, it checks the installation in the output folder: the package, the record
+  `installation.json`, the model folder, and that Python loads SignalP 6 from
+  `00.resources/signalp6/package/`. The log of the job names the file SignalP 6 was loaded from.
+  A missing or incomplete installation stops the rule, which asks you to delete
   `00.resources/signalp6/installation.json`, so that `install_signalp6` installs SignalP 6 again.
 - **Also before SignalP 6**, it cuts the protein headers to the transcript ID, the ID by which
   funannotate matches the results. An empty or repeated ID stops the rule.
@@ -276,7 +290,7 @@ funannotate annotate builds the final annotation from the results of the four to
 `funannotate_annotation` runs it as follows:
 
 ```bash
-funannotate annotate -i funannotate --antismash antismash/antismash.gbk \
+funannotate annotate -i funannotate [--antismash antismash/antismash.gbk] \
   --iprscan iprscan/interproscan_out.xml --eggnog eggnog/{sample}.emapper.annotations \
   [--signalp signalp6/prediction_results.txt] --cpus {threads}
 ```
@@ -288,15 +302,23 @@ To these results it adds its own searches against the funannotate database:
 | Pfam 38.2 | protein domains | HMMER |
 | UniProtKB/Swiss-Prot 2026_03 | curated proteins, for gene and product names | DIAMOND |
 | MEROPS 12.5 | peptidases | DIAMOND |
-| dbCAN, HMMdb V11 | carbohydrate-active enzymes | HMMER |
+| dbCAN, HMMdb V11; funannotate's log and `.stats.json` give the label of its database index instead, version 14.0 ([funannotate database snapshot](../getting-started/databases.md#funannotate-db)) | carbohydrate-active enzymes | HMMER |
 
 It also searches the BUSCO `dikarya` models. These are always `dikarya`, because
 `parameters.prediction.busco_db` is passed to funannotate predict only. funannotate annotate
 combines gene and product names from UniProt and eggNOG-mapper with its Gene2Product list 1.99,
 and compares the antiSMASH clusters with MIBiG 1.4.
 
-Four further points concern this step:
+Five further points concern this step:
 
+- `--antismash` is passed only when antiSMASH found at least one gene cluster. Given a result
+  without clusters, funannotate annotate would stop with an error, because its comparison with
+  MIBiG cannot run on an empty list of proteins. It therefore runs without the antiSMASH results,
+  and `[FunFlux] NOTE funannotate_annotation <sample>: antiSMASH found no gene cluster, ...` in
+  the log and on the console says so. With no cluster, antiSMASH has nothing to add to the genes,
+  so the only file missing from the final annotation is `<stem>.clusters.txt`. A missing or empty
+  `antismash/antismash.gbk` stops the step instead
+  ([Troubleshooting](../troubleshooting.md#other-stops-in-the-shared-stages)).
 - `PATH` is cut down to the funannotate environment plus `/usr/bin:/bin`, so an eggNOG-mapper or
   SignalP installed elsewhere on the computer cannot add results the configuration did not ask for.
 - funannotate annotate skips Phobius (`Skipping phobius predictions`), so the `Membrane` column of
@@ -320,7 +342,7 @@ files a GenBank submission needs. Most files are named `<stem>.*`, for example
 | `<stem>.proteins.fa` | proteins, one per mRNA |
 | `<stem>.cds-transcripts.fa`, `<stem>.mrna-transcripts.fa` | coding sequences, transcripts |
 | `<stem>.annotations.txt` | one row per transcript: gene and transcript ID, position, name, product, EC number, BUSCO, Pfam, InterPro, eggNOG, COG, GO terms, `Secreted`, `Membrane`, protease (MEROPS), CAZyme, antiSMASH, notes, and the sequences |
-| `<stem>.clusters.txt` | the genes of each antiSMASH cluster with their annotation and MIBiG hits |
+| `<stem>.clusters.txt` | the genes of each antiSMASH cluster with their annotation and MIBiG hits; not written when antiSMASH found no cluster |
 | `<stem>.stats.json` | counts: assembly statistics, genes, mRNAs, tRNAs, and the proteins with each kind of functional annotation |
 | `<stem>.scaffolds.fa` | the annotated genome (`scaffold_N`) |
 | `<stem>.tbl`, `.sqn`, `.agp`, `.contigs.fsa`, `.discrepency.report.txt` | files for a GenBank submission: the feature table, the submission file and the discrepancy report of tbl2asn 25.7, and an AGP file with the contigs split at gaps |

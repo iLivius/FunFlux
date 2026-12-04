@@ -12,8 +12,10 @@ The promises these tests pin down:
   * a name with characters no folder name has is refused even before the database exists;
   * an empty column 4 means training (optimised or not), unless a model is stored under
     the sample's own name, which funannotate would then use instead;
-  * the command line writes the record and exits 0, or prints the message to stderr,
-    writes nothing and exits 1.
+  * the command line writes the record and exits 0, or prints one
+    "[FunFlux] ERROR augustus_model_check <sample>: ..." line to stderr, writes nothing and
+    exits 1. The reason itself carries no prefix, because 00_common.smk puts the same reason
+    behind the setting's name when it stops at start-up.
 
 Every test builds a tiny fake database in pytest's temporary folder (tmp_path): only the
 folder names under trained_species/ matter here.
@@ -42,7 +44,7 @@ def test_a_stored_model_is_accepted(tmp_path):
 def test_a_misspelt_model_is_refused_with_the_closest_name(tmp_path):
     database = make_database(tmp_path, ["fusarium_graminearum", "neurospora_crassa"])
     message = cam.model_problem("SAMPLE1", "fusarium_graminaerum", database)
-    assert "sample 'SAMPLE1' names the AUGUSTUS model 'fusarium_graminaerum'" in message
+    assert message.startswith("sample 'SAMPLE1' names the AUGUSTUS model 'fusarium_graminaerum'")
     assert "Did you mean 'fusarium_graminearum'?" in message
 
 
@@ -120,4 +122,6 @@ def test_the_command_line_stops_on_a_missing_model(tmp_path, capsys):
                        "--model", "fusarium_graminaerum", "--optimize", "no", "--record", str(record)])
     assert status == 1
     assert not record.exists()
-    assert "Did you mean 'fusarium_graminearum'?" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert err.startswith("[FunFlux] ERROR augustus_model_check SAMPLE1: sample 'SAMPLE1' names the AUGUSTUS model")
+    assert "Did you mean 'fusarium_graminearum'?" in err

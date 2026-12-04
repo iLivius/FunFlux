@@ -31,7 +31,7 @@ Samples are found from the R1 files, and a sample without its R2 file stops the 
 job starts:
 
 ```text
-[FunFlux] input.illumina_dir: sample 'S1' has an R1 file but no R2 mate: /path/to/reads/S1_R2.fastq.gz
+[FunFlux] ERROR input.illumina_dir: sample 'S1' has an R1 file but no R2 mate: /path/to/reads/S1_R2.fastq.gz
 ```
 
 Names as the sequencer writes them, such as `S1_S1_L001_R1_001.fastq.gz`, are not found. Link
@@ -95,7 +95,7 @@ screened. The last step writes the nuclear genome, which QC, the ITS search and 
 | Read depth per contig | `contig_depth` | samtools 1.21 | `contaminants/{sample}_depth.tsv` |
 | Screen | `blast_contigs`, `blob_json`, `blob_table`, `screen_mitochondria`, `select_contigs` | BLAST+ 2.16.0, BlobTools 1.1.1 | `contaminants/`, `mitochondria/` |
 | Genome files | `finalize_assembly`, `separate_mitochondria` | | `contigs_all.fasta`, `contigs_final.fasta`, `contigs_mitochondrial.fasta` |
-| Adapter screen of the draft | `blast_adapters`, `screen_adapters` | BLAST+ 2.16.0, FunFlux script | `eval/adapter_screen.tsv` |
+| Adapter screen of the draft | `blast_adapters`, `screen_adapters` | BLAST+ 2.16.0, FunFlux script | `eval/adapter_blast.tsv`, `adapter_screen.tsv`, `adapter_screen_mqc.tsv` |
 
 Paths without a stage prefix are under `02.assembly/{sample}/`. One sample plans 47 jobs, 49 with
 the AMR screen on ([Dry run](../reference/running.md#dry-run)). The threads of each step are
@@ -174,7 +174,7 @@ the read (per-base) coverage", as the SPAdes manual says.
 
 The result, `contigs_filt.fasta`, is the draft the screen examines.
 `logs/filter_contigs_{sample}.log` records how many contigs were kept out of how many. When none
-is left, the run stops with `[FunFlux] filter_contigs: no contig of <sample> is left ...` instead
+is left, the run stops with `[FunFlux] ERROR filter_contigs <sample>: no contig is left ...` instead
 of handing an empty draft to BLAST.
 
 ## Coverage track and mapping QC
@@ -189,8 +189,8 @@ depth per contig.
 
 !!! note "A Qualimap failure does not stop the run"
 
-    When Qualimap fails, a `[FunFlux]` line in `logs/map_evaluation_{sample}.log` says so, and the
-    run goes on. The MultiQC page then has no mapping table for the sample: see
+    When Qualimap fails, a `[FunFlux] WARNING` line in `logs/map_evaluation_{sample}.log` says so,
+    and the run goes on. The MultiQC page then has no mapping table for the sample: see
     [Assembly QC](../analysis/assembly-qc.md#qualimap-read-modes).
 
 ## Screen and genome files
@@ -249,7 +249,7 @@ Up to `02.assembly`, the output folder of this mode looks like this:
 └── 02.assembly/{sample}/
     ├── spades/                           SPAdes output, including the unfiltered contigs.fasta
     ├── contigs_filt.fasta                after the 500 bp / 2x filter
-    ├── contaminants/                     BAM, depth table, BLAST table, BlobTools table, decisions, contigs_decontam.fasta
+    ├── contaminants/                     BAM and its index, depth table, BLAST table, BlobTools table, decisions, composition, contigs.list, contigs_decontam.fasta
     ├── mitochondria/                     mitochondrial_screen.tsv, confirmed_mitochondrial.ids
     ├── contigs_all.fasta                 screened assembly, mitochondrion included
     ├── contigs_final.fasta               nuclear genome: QUAST, BUSCO, ITS and annotation read this

@@ -2,7 +2,8 @@
 
 Every script that a rule runs lives in a folder named after **the rule file that
 runs it**. The folder name and the `.smk` file name are the same, so you can find
-the rule file by eye, without searching:
+the rule file by eye, without searching. The one folder without a number,
+`run_outcome/`, holds the helper that the Snakefile itself uses when a run ends:
 
 | script folder | run by (path inside `workflow/`) | what its script does |
 |---|---|---|
@@ -15,16 +16,17 @@ the rule file by eye, without searching:
 | `40_annotation/` | `rules/shared/40_annotation.smk` | `normalize_funannotate_db_paths.py` rewrites the absolute paths stored inside a downloaded funannotate database, so that they point into the database folder on this computer; `check_augustus_model.py` works out, as funannotate does, whether AUGUSTUS uses a stored model or is trained on the genome, stops on a model name the database does not hold, and records the choice (`rules/shared/00_common.smk` also imports it, to make the same check at parse time) |
 | `45_signalp6/` | `rules/shared/45_signalp6.smk` | `install_signalp6.py` installs SignalP 6 from the licensed archive the user supplies |
 | `50_amr/` | `rules/shared/50_amr.smk` (only when `parameters.amr.chroquetas` is on) | `chroquetas_amr.py` runs ChroQueTas, which rule chroquetas_db downloads, to screen the genome for the antifungal resistance mutations of the FungAMR database: once on the nuclear genome, and once for cytochrome b on the mitochondrial contigs with the mitochondrial genetic code; it matches the species of the annotation table to a database folder, turns ChroQueTas's files into one row per target protein and one row per position checked, and gives every change a verdict from FungAMR's evidence for and against resistance |
+| `run_outcome/` | `Snakefile`: its `onsuccess:` and `onerror:` handlers, which Snakemake runs once when a run that ran jobs ends (no rule runs it) | `run_outcome.py` reads Snakemake's own log of the run to find the jobs that failed and their logs, adds one row to `logs/run_outcome.tsv` in the output folder (when the run ended, success or failure, the failed jobs, their logs, Snakemake's log), and prints one line, `[FunFlux] RUN SUCCEEDED: ...` or `[FunFlux] ERROR run: ...`; after a failed run that did not make the MultiQC report while some samples have every file the report reads, it prints one more line, a `[FunFlux] NOTE: ...` with the command that makes a report of those samples (rule `multiqc_partial`, `rules/shared/90_report.smk`), unless the run was itself a run of that command |
 
-**A script loose in this folder, not in a numbered one, is not part of a run.**
+**A script loose in this folder, not in a subfolder, is not part of a run.**
 It is a maintenance tool you run by hand (`clean_funflux_output.sh`).
 
 ## Tests sit next to the script they test
 
 `15_mitochondria/mitochondria.py` is tested by `15_mitochondria/test_mitochondria.py`,
 and so on (`install_signalp6.py` has no tests). Because a test file and its script
-are in the same folder, pytest finds the script on its own. Nine tests
-(`test_find_ont_adapter.py`, `test_mitochondria.py`, `test_telomere_units.py`, `test_adapter_screen.py`, `test_contig_summary.py`, `test_its_windows.py`, `test_its_distinct.py`, `test_unite_identified.py`, `test_chroquetas_amr.py`) also put
+are in the same folder, pytest finds the script on its own. Ten tests
+(`test_find_ont_adapter.py`, `test_mitochondria.py`, `test_telomere_units.py`, `test_adapter_screen.py`, `test_contig_summary.py`, `test_its_windows.py`, `test_its_distinct.py`, `test_unite_identified.py`, `test_chroquetas_amr.py`, `test_run_outcome.py`) also put
 their own folder first on Python's search path, so the import works whichever
 folder pytest is started from.
 
@@ -50,7 +52,7 @@ environment (`envs/chroquetas.yaml`) are on PATH and the environment variable
 No rule spells out a script path. Each one is a constant in
 `rules/shared/00_common.smk` (`ONT_ADAPTER_SCRIPT`, `SELECT_TAXONOMY_SCRIPT`, `MITOCHONDRIA_SCRIPT`,
 `MEDAKA_CHECK_SCRIPT`, `TELOMERE_UNITS_SCRIPT`, `ADAPTER_SCREEN_SCRIPT`, `CONTIG_SUMMARY_SCRIPT`, `UNITE_IDENTIFIED_SCRIPT`, `ITS_WINDOWS_SCRIPT`, `ITS_DISTINCT_SCRIPT`, `NORMALIZE_DB_SCRIPT`,
-`AUGUSTUS_CHECK_SCRIPT`, `SIGNALP6_INSTALL_SCRIPT`, `CHROQUETAS_AMR_SCRIPT`), so moving a script means editing one line, not hunting
+`AUGUSTUS_CHECK_SCRIPT`, `SIGNALP6_INSTALL_SCRIPT`, `CHROQUETAS_AMR_SCRIPT`, `RUN_OUTCOME_SCRIPT`), so moving a script means editing one line, not hunting
 through the rule files. If you move something, run
 
 ```bash

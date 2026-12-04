@@ -175,8 +175,8 @@ Exit status 0 when the three files were written. A missing file, a database with
 the four columns, a tidk failure (the message includes tidk's own), a motif that is
 neither auto nor a unit of 4 to 30 letters A, C, G and T, a window outside 500 to
 100000 or fewer than 2 copies stops the script with one readable message starting
-"[FunFlux] telomere_units:" and exit status 1, and no output is written. tidk's own
-files go to a temporary folder that is removed at the end.
+"[FunFlux] ERROR telomere_units <sample>:" and exit status 1, and no output is
+written. tidk's own files go to a temporary folder that is removed at the end.
 
 REFERENCES
 ----------
@@ -1411,8 +1411,9 @@ def main(argv=None):
         # OSError: a file cannot be opened or written (for example it does not exist).
         # ValueError: a setting outside its limits, a database without the columns, a
         # FASTA with two records of one name, a tidk failure or a tidk table that does
-        # not look like tidk 0.3.0's.
-        print(f"[FunFlux] telomere_units: error: {problem}", file=sys.stderr)
+        # not look like tidk 0.3.0's. The line has the form of every stop during the
+        # run: the rule and the sample after "[FunFlux] ERROR".
+        print(f"[FunFlux] ERROR telomere_units {args.sample}: {problem}", file=sys.stderr)
         sys.exit(1)
 
 

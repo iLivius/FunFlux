@@ -35,7 +35,7 @@ tools they use and the files they read and write.
 | Rule | Tools | Reads | Writes (in `03.taxonomy/{sample}/` unless a path is given) |
 |---|---|---|---|
 | `its_windows` | nhmmer (HMMER 3.4) with the 5.8S profiles of ITSx 1.1.3, then `its_windows.py` | `contigs_final.fasta` | `its_windows.fasta`, `its_windows.tsv` |
-| `its_extraction` | ITSx 1.1.3 | `its_windows.fasta` | `{sample}.ITS1.fasta`, `{sample}.ITS2.fasta`, `{sample}.full.fasta`, `{sample}.summary.txt` |
+| `its_extraction` | ITSx 1.1.3 | `its_windows.fasta` | `{sample}.ITS1.fasta`, `{sample}.ITS2.fasta`, `{sample}.full.fasta`, `{sample}.summary.txt`; `{sample}.problematic.txt` when ITSx finds a problem |
 | `its_classification` | `its_distinct.py`, then VSEARCH 2.30.0 `--sintax` | the three ITSx FASTA files and the UNITE reference | `{sample}_ITS_copies.txt`, `{sample}_ITS1_taxonomy.txt`, `{sample}_ITS2_taxonomy.txt` |
 | `unite_db` or `unite_db_local`, once per run | curl and gzip, or a symbolic link | `links.unite_its_link` or `directories.unite_db` | `00.resources/unite/unite_its_sintax.fasta` and `PROVENANCE.txt` |
 | `unite_identified`, once per run | `unite_identified.py` | `unite_its_sintax.fasta` | `00.resources/unite/unite_its_sintax.identified.fasta` and `identified_filter.txt` |
@@ -109,9 +109,9 @@ Two problems with ITSx's profile file stop the rule before the search, each with
 log and on the console:
 
 - a missing or empty `F.hmm`:
-  `[FunFlux] its_windows: ITSx's fungal profile file <env>/bin/ITSx_db/HMMs/F.hmm is missing or empty. Is the job running in its itsx conda environment (--sdm conda), with the pinned ITSx 1.1.3?`
+  `[FunFlux] ERROR its_windows <sample>: ITSx's fungal profile file <env>/bin/ITSx_db/HMMs/F.hmm is missing or empty. Is the job running in its itsx conda environment (--sdm conda), with the pinned ITSx 1.1.3?`
 - no profile with `58S` in its NAME line:
-  `[FunFlux] its_windows: no 5.8S profile found in <env>/bin/ITSx_db/HMMs/F.hmm (no NAME line contains 58S). Does this ITSx version name its 5.8S profiles differently?`
+  `[FunFlux] ERROR its_windows <sample>: no 5.8S profile found in <env>/bin/ITSx_db/HMMs/F.hmm (no NAME line contains 58S). Does this ITSx version name its 5.8S profiles differently?`
 
 ## Step 2: ITSx on the windows
 
@@ -134,7 +134,7 @@ The options have the following effects:
 | `--only_full F` | report partial regions as well |
 | `--graphical F`, `--positions F`, `--not_found F` | no graphical output, no table of positions, no list of sequences without ITS |
 
-ITSx writes four files:
+ITSx writes four files, and a fifth when it finds a problem:
 
 | File | Content |
 |---|---|
@@ -142,6 +142,7 @@ ITSx writes four files:
 | `{sample}.ITS2.fasta` | one ITS2 record per rDNA unit |
 | `{sample}.full.fasta` | ITS1, 5.8S and ITS2 together, one record per rDNA unit |
 | `{sample}.summary.txt` | ITSx's own report: windows read, ITS detected on the main or the complementary strand, sequences judged chimeric |
+| `{sample}.problematic.txt` | only when ITSx missed part of the expected order in a window: one line per such window, with its name and what is missing, for example `End of SSU sequence not found` or `Start of LSU sequence not found`, or that the ITS region is longer than 1,500 bp. ITSx deletes the file when no window has a problem. The long-read runs of *Botrytis cinerea* B05.10, with more than 100 rDNA units each, wrote it for one or two windows |
 
 The scratch folder given with `--temp` is deleted when the rule ends. When `its_windows.fasta` is
 empty because no 5.8S gene was found, ITSx is not run. The four files are then written empty, and

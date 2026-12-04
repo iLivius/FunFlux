@@ -185,7 +185,7 @@ path repair checks its stored paths in every new output folder.
 | Step (name in the log) | When | What it does |
 |---|---|---|
 | `funannotate_db` | only while `<funannotate_db>/funannotate-db-info.txt` is missing | downloads the archive named by `links.funannotate_link` and its `.sha256` file from the same Zenodo record, checks the archive with `sha256sum -c` and unpacks it into the folder; archive and checksum file stay there. Log: `logs/funannotate_db.log` |
-| `normalize_funannotate_db` | in every new output folder | the funannotate database stores absolute paths in `funannotate-db-info.txt` and `trained_species/*/info.json`; the step rewrites those that do not point into your folder and leaves correct files alone. Summary: `00.resources/funannotate_db_paths.normalized.json` |
+| `normalize_funannotate_db` | in every new output folder | the funannotate database stores absolute paths in `funannotate-db-info.txt` and `trained_species/*/info.json`; the step rewrites those that do not point into your folder and leaves correct files alone, then checks that the folder holds the [BUSCO set](#busco-sets) named by `parameters.prediction.busco_db`. Summary: `00.resources/funannotate_db_paths.normalized.json` |
 
 A checksum mismatch stops the run with
 `[FunFlux] funannotate_db: ... does not match its checksum file ..., so it was NOT unpacked`.
@@ -207,13 +207,18 @@ Delete both files, the archive and its checksum file, and run again.
 ### Downloading it by hand
 
 For a machine without internet access at run time, these commands take the same steps as rule
-`funannotate_db`:
+`funannotate_db`: download, check, unpack. They download with `wget` rather than `curl`, because
+in November 2026 Zenodo refused the `curl` that comes with Ubuntu 22.04 (HTTP 403, see
+[Troubleshooting](../troubleshooting.md#databases-and-links)), while it accepted `wget`. Most Linux
+systems have `wget`; if yours does not, install it with the system's package manager or from
+conda-forge. `-c` lets a download that was cut off resume where it stopped when you run the same
+line again.
 
 ```bash
 mkdir -p /path/to/funannotate_db && cd /path/to/funannotate_db
-curl -L --fail -o funannotate_db_1.8.17_2026-10-08.tar.gz \
+wget -c -O funannotate_db_1.8.17_2026-10-08.tar.gz \
     'https://zenodo.org/records/23265189/files/funannotate_db_1.8.17_2026-10-08.tar.gz?download=1'
-curl -L --fail -o funannotate_db_1.8.17_2026-10-08.sha256 \
+wget -O funannotate_db_1.8.17_2026-10-08.sha256 \
     'https://zenodo.org/records/23265189/files/funannotate_db_1.8.17_2026-10-08.sha256?download=1'
 sha256sum -c funannotate_db_1.8.17_2026-10-08.sha256   # funannotate_db_1.8.17_2026-10-08.tar.gz: OK
 tar -xzf funannotate_db_1.8.17_2026-10-08.tar.gz --strip-components=1
@@ -296,8 +301,9 @@ Keep `dikarya` unless the fungus lies outside the Dikarya. AUGUSTUS needs at lea
 train on, so with `fungi` a sample is safer with a stored AUGUSTUS model in column 4. When a
 funannotate database is present and the named set is not, every Snakemake command stops before any
 job starts and prints the command that adds the set,
-`funannotate setup -i busco -b <set> -d <folder> -w`. Run it in FunFlux's funannotate
-environment, activated as below.
+`funannotate setup -i busco -b <set> -d <folder> -w`. A run that downloads the database stops
+with the same command right after the download, at rule `normalize_funannotate_db`, before any
+step uses the database. Run the command in FunFlux's funannotate environment, activated as below.
 
 For a fungus outside the Dikarya (Ascomycota and Basidiomycota), add a set such as `fungi` with
 funannotate 1.8.17, for example from the environment FunFlux built. Run the first command while
@@ -472,7 +478,7 @@ It keeps the file as `00.resources/telomeres/telo_database_v2.tsv`, with a `PROV
 it that records the source URL, the download date, the checksum and the row count. The template
 address names one commit of the repository `tolkit/a-telomeric-repeat-database` on GitHub, so the
 file behind it does not change. A file that does not match the checksum stops the run with
-`[FunFlux] telomere_db: ...`, and the download is kept with the suffix `.failed`. To move to a
+`[FunFlux] ERROR telomere_db: ...`, and the download is kept with the suffix `.failed`. To move to a
 newer version of the database, change the link and the checksum together:
 
 ```bash
@@ -502,8 +508,8 @@ file against `parameters.contig_summary.univec_sha256` with `sha256sum -c`, keep
 whose description names Illumina as `00.resources/adapters/univec_illumina.fasta`, and writes a
 `PROVENANCE.txt` beside it with the source URL, the date, the checksum and the record count. The
 address points into NCBI's archive, so the file behind it does not change. A file that does not
-match the checksum stops the run with `[FunFlux] univec_illumina: ...`, and the download is kept
-with the suffix `.failed`.
+match the checksum stops the run with `[FunFlux] ERROR univec_illumina: ...`, and the download is
+kept with the suffix `.failed`.
 
 ## ChroQueTas and the FungAMR database { #chroquetas }
 
@@ -529,7 +535,7 @@ unpacked. It then writes `species.txt`, which lists the 57 species folders one p
 `PROVENANCE.txt`, which records the three addresses, the download date, the checksums, the
 species count and the licence. The template address names one commit, the one tagged `v1.0.1`,
 so the files behind it do not change. A file that does not match its checksum stops the run with
-`[FunFlux] chroquetas_db: ...` and is kept with the suffix `.failed`.
+`[FunFlux] ERROR chroquetas_db: ...` and is kept with the suffix `.failed`.
 
 To move to a newer version, read the new script and its licence, then change the link and both
 checksums together. FunFlux reads the files ChroQueTas 1.0.1 writes, so a version that writes them
@@ -576,7 +582,7 @@ FunFlux checks before any job starts, and what the run does with the folder:
 |---|---|---|---|
 | `directories.blast_db` | the `core_nt` files, `taxdb.btd`, `taxdb.bti`, `nodes.dmp`, `names.dmp` | NOTE when the folder is missing; with the screen on, the dry run stops without `nodes.dmp` or `names.dmp` | reads it |
 | `directories.eggnog_db` | the files `download_eggnog_data.py` writes | NOTE when the folder is missing | reads it |
-| `directories.funannotate_db` | the unpacked funannotate database, or nothing yet | the `parameters.prediction.busco_db` set, when a funannotate database is present | downloads the database if it is missing; rewrites the paths inside it |
+| `directories.funannotate_db` | the unpacked funannotate database, or nothing yet | the `parameters.prediction.busco_db` set, when a funannotate database is present (otherwise right after the download) | downloads the database if it is missing; rewrites the paths inside it |
 | `directories.antismash_db` | `clusterblast/` and the other database folders | the run stops when the folder is missing or has no `clusterblast/` | links its entries into `00.resources/antismash/databases/` |
 | `directories.unite_db` | `unite_its_sintax.fasta`, uncompressed | the run stops when the file is missing | links the file into `00.resources/unite/` |
 

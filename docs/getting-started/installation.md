@@ -28,6 +28,7 @@ The installation takes six steps, in this order:
     | **pin file** | the file `<name>.linux-64.pin.txt` beside each environment file: the exact package builds FunFlux v2 was tested with, installed without solving dependencies |
     | **the screen** | the contamination and mitochondrion screen of the draft: BLAST against `core_nt`, BlobTools, the mitochondrion screen and the contig selector; in `contigs` mode only with `parameters.contigs.screen: true` |
     | **AMR screen** | the optional step, off by default (`parameters.amr.chroquetas`), in which ChroQueTas looks in each genome for the changes FungAMR lists for the species; results in `05.amr/` |
+    | **TMPDIR** | an environment variable, set in the shell before Snakemake starts (`export TMPDIR=<folder>`), that names the folder for temporary files; when it is not set, programs use `/tmp` |
 
 ## System requirements
 
@@ -40,20 +41,27 @@ Check that the computer meets these requirements before you install FunFlux:
 | Snakemake | 9.14.6 or a later 9.x release. FunFlux v2 was developed and tested with 9.14.6 and stops at start-up on an older version. Version 10 or later has not been tested. |
 | Commands | `bash` and the GNU base commands (`sha256sum`, `md5sum` and the rest of coreutils, `find`, `grep`, `sed`, `awk`) on the machine's own `PATH`, outside conda. With the AMR screen on, also a `grep` that knows `-P` (GNU grep). No `python`, `perl`, `curl`, `tar` or `gzip` is needed. See [Commands outside the conda environments](#host-commands). |
 | CPU | the number in `resources.threads` (template: 24), given again as `--cores` |
-| Memory | about 16 GB for Tiberius, on by default, and more than 14 GB for SignalP 6 in `slow` mode. See [Memory](#memory). |
-| Disk | about 380 GB of databases. The conda environments take 20 to 25 GB for a `contigs` run, 25 GB with the screen and SignalP 6, and the read-based modes add 4 to 10 environments, not measured. The output takes in the order of 10 GB per sample in `contigs` mode, plus the reads and assembly files of the read-based modes. See [Disk](#disk). |
+| Memory | at least 32 GB for one sample at a time with the default settings, and 64 GB to be comfortable. See [Memory](#memory). |
+| Disk | about 380 GB of databases. The conda environments take 20 to 25 GB for a `contigs` run, 25 GB with the screen and SignalP 6, and the read-based modes add 4 to 10 environments, not measured. The output takes in the order of 10 GB per sample in `contigs` mode, plus the reads and assembly files of the read-based modes, and about 3.5 GB more while a sample's genes are predicted. See [Disk](#disk). |
 | Network | conda packages and several database downloads, on the computer that runs Snakemake; inside the jobs, only BUSCO with the automatic lineage. See [Network access](#network). |
 
 ### Memory { #memory }
 
-With the default settings, plan for at least 16 GB of free memory, because of Tiberius. The table
-gives what is known of the memory each step needs.
+With the default settings, plan for at least 32 GB of memory for one sample at a time, and 64 GB
+to be comfortable. The largest steps need 15 to 17 GB each, and steps whose memory was not
+measured can run at the same time: once the genes are predicted, for example, InterProScan runs
+beside antiSMASH or eggNOG-mapper. The table gives the largest memory use measured for each step,
+on the 42.6 Mb genome of *Botrytis cinerea* B05.10 unless the row says otherwise.
 
 | Step | Memory |
 |---|---|
+| hifiasm (`longread`, `hybrid`) | 17.0 GB |
+| Flye (`longread`, `hybrid`) | 12 GB |
 | Tiberius, on by default | about 16 GB for a fungal genome of about 40 Mb; switch it off (`parameters.tiberius.mode: off`) on a computer with less free memory |
+| SPAdes (`illumina`, `hybrid`) | 14 GB with 22 threads, about 15 GB with 24 and 19 GB with 32, as it grows with the threads. `resources.ram_gb` (template: 128) is given to SPAdes as its memory limit (`-m`) |
+| minimap2, the long-read mapping of the screen (`longread`, `hybrid`) | 5.6 GB for minimap2 itself; the sorting of its alignments that follows was not measured |
+| BLAST against `core_nt`, in the screen | about 2 GB of its own (see the note below) |
 | SignalP 6 in `slow` mode | more than 14 GB ([SignalP 6](external-tools.md#signalp-6)) |
-| SPAdes (`illumina`, `hybrid`) | `resources.ram_gb` (template: 128), given to SPAdes as its memory limit (`-m`) |
 | Qualimap (`illumina`, `longread`, `hybrid`) | `resources.ram_gb`, capped at 64 GB, as its Java heap |
 | The other steps | not measured |
 
@@ -63,6 +71,22 @@ cap how many SPAdes jobs run at once, or `java_mem=N` for Qualimap. See
 [CPU cores and threads](../reference/running.md#cpu-cores-and-threads). On a cluster, `ram_gb` is
 also the memory every heavy step asks the scheduler for, as described under
 [How the settings reach Slurm](../reference/running.md#cluster-resources).
+
+Every run measures its main heavy steps. Snakemake writes the time and the peak memory of each into
+`logs/benchmarks/` of the output folder ([Output files](../reference/output.md#benchmarks)). After
+a first run on your own genomes, these files show what a computer, or a cluster job, needs for
+them.
+
+!!! note "BLAST against `core_nt` can seem to take about 225 GiB"
+
+    A benchmark file, or a monitor such as `top`, can show BLAST against `core_nt` at a peak of
+    about 225 GiB (about 230,000 MB in `max_rss`). Most of it is the database held in the page
+    cache, the memory in which Linux keeps the files that programs have read, so that reading them
+    again is fast. Linux counts the cached database as BLAST's memory, but gives that memory back
+    as soon as other programs need it, and BLAST then reads from the disk again. BLAST's own memory
+    is about 2 GB. More free memory does not change the result. It only makes BLAST faster,
+    because more of the database stays in memory. Two BLAST jobs that run at the same time, for
+    two samples for example, share the cached database, although each one shows the full figure.
 
 ### Run time { #run-time }
 
@@ -90,6 +114,7 @@ it.
 | conda environment of the AMR screen (`chroquetas`), when it is on | about 2 GB | the same folder |
 | output of one sample, `contigs` mode | in the order of 10 GB | `directories.output_dir` |
 | output of one sample, read-based modes: the kept reads (`01.reads/`), the assembler's working folder, the read-mapping BAM, the polishing files | whole sample: 13 GB in `illumina`, 20 to 31 GB in `longread` and 38 GB in `hybrid` on the 42.6 Mb genome of *Botrytis cinerea* B05.10; 16 to 17 GB in `longread` and 29 GB in `hybrid` on the 32.7 Mb genome of *Cordyceps cateniannulata* GXU-8616, with PacBio HiFi reads | `directories.output_dir` |
+| temporary files of funannotate predict, while one sample's genes are predicted | about 3.5 GB in about 650,000 files on the 42.6 Mb genome of *Botrytis cinerea* B05.10; deleted when the step ends | `04.annotation/{sample}/funannotate/predict_tmp/` in `directories.output_dir` |
 
 In the output of the read-based modes, the filtered long reads are kept uncompressed, and so are
 the selected Illumina pairs of `hybrid`.
@@ -100,6 +125,49 @@ hard-links files from its package cache, and the environments add less to the di
 
 Each measured run is listed under [Disk use per run](../reference/output.md#disk-use-per-run), and
 [Disk use](../reference/output.md#disk-use) shows where the space of the output folder goes.
+
+#### Temporary files and TMPDIR { #tmpdir }
+
+FunFlux keeps the large temporary files in the output folder. During gene prediction, funannotate
+predict writes about 3.5 GB in about 650,000 small files into
+`04.annotation/{sample}/funannotate/predict_tmp/`, for the 42.6 Mb genome of *Botrytis cinerea*
+B05.10. The folder is deleted when the step ends:
+
+- by the step itself, when the prediction succeeds;
+- by Snakemake, together with the rest of `funannotate/`, when the prediction fails.
+
+Two cases leave the folder behind: a run that is killed during gene prediction, where the next run
+with `--rerun-incomplete` deletes it, and a failed prediction in a run started with
+`--keep-incomplete`, which keeps every output of a failed job.
+
+Allow for this space in the output folder. If its disk limits the number of files you may have, as
+many cluster file systems do, allow for the files as well.
+
+Most other steps keep their working files in the output folder too. Some write temporary files to
+the folder that the environment variable `TMPDIR` names, or to `/tmp` when `TMPDIR` is not set, and
+on a single computer Snakemake gives every job that folder.
+
+When `TMPDIR` is set, FunFlux checks it before any job starts, and stops with a
+`[FunFlux] ERROR TMPDIR: ...` line unless it meets these rules:
+
+| Rule | Why |
+|---|---|
+| The folder exists, and you can write in it. | Otherwise Snakemake quietly gives every job `/tmp` instead. |
+| Its full path has at most 75 characters. A letter with an accent counts as two, and a relative path is counted from the launch folder. | funannotate predict's processes talk to each other through a socket file, a special file in `TMPDIR` whose path is 32 characters longer than `TMPDIR`. Linux accepts at most 107 characters for such a path, so a longer `TMPDIR` would stop gene prediction hours into the run with `AF_UNIX path too long`. |
+
+To use another folder, create it and export it before you start Snakemake:
+
+```bash
+mkdir -p /scratch/$USER/tmp
+export TMPDIR=/scratch/$USER/tmp
+```
+
+The jobs get the folder that `--default-resources tmpdir=<folder>` names, when you give it.
+Without it, they get this `TMPDIR` on a single computer, and the temporary folder of each compute
+node on a cluster. Gene prediction checks the length of the folder its job got before funannotate
+predict starts, and stops with `[FunFlux] ERROR funannotate_prediction <sample>: ...` if the path
+has more than 75 characters. If a cluster sets a longer `TMPDIR` on its nodes, name a folder with
+a shorter path, one that every node has, with `--default-resources tmpdir=<folder>`.
 
 ### Network access { #network }
 
@@ -374,14 +442,11 @@ snakemake --sdm conda --conda-prefix /path/to/funflux_envs --cores 24 \
   deleted when no configuration or clone using the prefix lists it. In a shared prefix, collect
   the lists of all configurations first. Do not use `--conda-cleanup-envs` for this, because in
   Snakemake 9.14.6 it deletes the environments of the current workflow.
-- **With the screen or SignalP 6**, the prefix must be writable by whoever runs FunFlux. BlobTools
-  writes its taxonomy index (`nodesDB.txt`) into its environment, and `install_signalp6` installs
-  SignalP 6 into the `signalp6` environment.
-- **A rebuilt `signalp6` environment** no longer contains SignalP 6. The next run stops in
-  `signalp6_annotation` and asks you to delete `00.resources/signalp6/installation.json`. See
-  [Troubleshooting](../troubleshooting.md#signalp-6).
-- **With SignalP 6 on**, everyone who uses the prefix also uses the SignalP 6 installed in it,
-  which is licensed to the person who installed it.
+- **With the screen**, the prefix must be writable by whoever runs FunFlux, because BlobTools
+  writes its taxonomy index (`nodesDB.txt`) into its environment.
+- **SignalP 6** is installed into each output folder, not into the prefix, so a shared prefix
+  holds no copy of it and a rebuilt environment does not lose it
+  ([SignalP 6](external-tools.md#signalp-6)).
 - **On a cluster**, the prefix must be on storage the compute nodes see, under the same path. See
   [Shared storage](../reference/running.md#cluster-storage).
 

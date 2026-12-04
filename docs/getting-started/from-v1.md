@@ -56,15 +56,15 @@ The "What to do" column of [Behaviour changes](#behaviour-changes) lists the res
 A v1 configuration has no `mode` key, so FunFlux v2 stops before any job starts:
 
 ```text
-[FunFlux] mode: this configuration has no 'mode' key. FunFlux v2 needs one of illumina | longread | hybrid | contigs, and an 'input:' block that names the input directory for that mode. A configuration written for FunFlux, FunFluxL or FunFluxL+ v1 does not run unchanged: start from the config template shipped with FunFlux v2 (see 'Coming from v1' in the documentation).
+[FunFlux] ERROR mode: this configuration has no 'mode' key. FunFlux v2 needs one of illumina | longread | hybrid | contigs, and an 'input:' block that names the input directory for that mode. A configuration written for FunFlux, FunFluxL or FunFluxL+ v1 does not run unchanged: start from the config template shipped with FunFlux v2 (see 'Coming from v1' in the documentation).
 ```
 
 Adding `mode:` is not enough. The input folder moved out of `directories`, and FunFluxL and
 FunFluxL+ kept their long-read settings at the top of `parameters`, where v2 stops on them:
 
 ```text
-[FunFlux] mode=illumina requires input.illumina_dir to be set in the config.
-[FunFlux] parameters.flye_input_mode: this setting moved into the block named after your mode: parameters.longread.flye_input_mode or parameters.hybrid.flye_input_mode.
+[FunFlux] ERROR input.illumina_dir: required in mode illumina, but it is missing or empty in the config.
+[FunFlux] ERROR parameters.flye_input_mode: this setting moved into the block named after your mode: parameters.longread.flye_input_mode or parameters.hybrid.flye_input_mode.
 ```
 
 Start from the v2 template and copy your paths and settings into it:
@@ -104,7 +104,7 @@ belong to the launch folder, not to `output_dir`.
 | | v1 | v2 |
 |---|---|---|
 | Command | `snakemake --configfile config/config.yaml --sdm conda --cores 12 --jobs 2`; Funnotator added `--snakefile workflow/Funnotator` | `snakemake --sdm conda --cores 24 --configfile config/config_custom.yaml` |
-| Configuration | `config/config.yaml` was loaded by default | must be named with `--configfile`; without it FunFlux stops with `[FunFlux] No configuration supplied.` |
+| Configuration | `config/config.yaml` was loaded by default | must be named with `--configfile`; without it FunFlux stops with `[FunFlux] ERROR --configfile: no configuration supplied.` |
 | CPUs | most rules took their threads from `resources.threads` through `resources: cpus`, which `--cores` does not limit, so tools could run on more threads than `--cores` allowed | every CPU-bound rule declares `threads:`, so `--cores`, equal to `resources.threads`, limits the whole run; no `--jobs` |
 | Working folder | Snakemake moved into `output_dir` (`workdir:`): relative paths in the config were read from there, and the conda environments were built in `<output_dir>/.snakemake/conda/` | Snakemake stays in the launch folder: relative paths are read from there, and `.snakemake/` with the conda environments is created there |
 
@@ -120,14 +120,14 @@ The v2 layout is the same in every mode, and a mode that has nothing for a folde
 
 ```text
 <output_dir>/
-├── 00.resources/    material shared by the run: UNITE, antiSMASH databases, telomere repeat database, SignalP 6, ChroQueTas, PhiX
+├── 00.resources/    material shared by the run: UNITE, antiSMASH databases, telomere repeat database, UniVec adapter records, Tiberius model, SignalP 6, ChroQueTas, PhiX, a named BUSCO lineage, the record of the funannotate database repair
 ├── 01.reads/        read QC, filtered and selected reads (not in contigs mode)
 ├── 02.assembly/     assembly, screen, mitochondrion split, QUAST, BUSCO, Qualimap
 ├── 03.taxonomy/     ITS extraction and classification
 ├── 04.annotation/   masking, gene prediction, functional annotation
 ├── 05.amr/          antifungal resistance mutations (new; only with the AMR screen on)
 ├── 06.report/       MultiQC
-└── logs/            one log per rule and sample
+└── logs/            one log per rule and sample; run_outcome.tsv, how each run ended; benchmarks/, time and memory of the main heavy steps
 ```
 
 **FunFlux 1.x and FunFluxL**
@@ -263,7 +263,7 @@ that the change needs no action.
 | The funannotate database archive is checked with `sha256sum -c` before it is unpacked (v1 downloaded the checksum file but did not check it). A mismatch stops the run | all | Delete the archive and its `.sha256` file and run again |
 | The template links a newer snapshot of the funannotate database, `funannotate_db_1.8.17_2026-10-08` (Zenodo record 23265189), with newer Swiss-Prot, Pfam, InterPro, Gene Ontology and gene2product releases. The v1 templates link the 2025-12-15 snapshot (record 18271295). What changed is listed under [funannotate database snapshot](databases.md#funannotate-db) | all | Point `directories.funannotate_db` at a new, empty folder, because a folder that holds the v1 snapshot keeps being used |
 | Since FunFlux 2.1.0, InterProScan runs with `-dp`: it computes every match itself and does not ask EBI's lookup service for matches already computed (the service did not answer InterProScan 5 in November 2026), so it needs no internet connection ([Functional annotation](../analysis/functional-annotation.md#interproscan)) | all | Nothing |
-| With GeneMark-ES on, the new rule `genemark_check` runs GeneMark-ES on a 200 kb slice of each masked genome before gene prediction (about a minute). An expired licence key therefore stops the run before `funannotate predict` starts instead of partway through it | all, with GeneMark-ES | Renew the key when the message asks for it |
+| With GeneMark-ES on, the new rule `genemark_check` tests the licence key and runs GeneMark-ES on a 200 kb slice of each masked genome before gene prediction (about a minute). An expired licence key therefore stops the run before `funannotate predict` starts instead of partway through it | all, with GeneMark-ES | Renew the key when the message asks for it |
 | The AUGUSTUS model (column 4 of the annotation parameter table, `files.annotation_params`) is optional. Empty or `-` makes funannotate train AUGUSTUS on the genome's BUSCO genes, which v1 never did, because v1 required a model. A named model must exist in the funannotate database, or the run stops with the closest names (v1 passed any name on, and funannotate silently trained AUGUSTUS under a misspelt one). The new rule `augustus_model_check` records the choice in `04.annotation/{sample}/augustus_model.txt` and at the top of the gene prediction log. `parameters.prediction.augustus_optimize` adds the long training | all | Nothing for a v1 table with a valid model name: AUGUSTUS gets the same option as in v1 |
 | Tiberius, a gene finder with a model trained by its authors on many fungal genomes, runs by default before gene prediction, and `funannotate predict` adds its gene models to the evidence it combines (`--other_gff`, weight 1). It needs about 16 GB of memory and downloads its model (30 MB) once per output folder. New keys `parameters.tiberius.mode` and `model_sha256`, new link `links.tiberius_model_link` | all | Nothing; `parameters.tiberius.mode: off` gives gene prediction without it, as in v1 |
 | New key `parameters.genemark.mode`: `auto`, the default, uses GeneMark-ES when `directories.genemark_dir` is set, and `off` never uses it. An empty value (`mode:` or `mode: ""`) means `auto`, as for the other mode keys | all | Nothing; leave `directories.genemark_dir` empty to run without GeneMark-ES |

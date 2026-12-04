@@ -1,12 +1,18 @@
 # FunFlux v2.1.0 — Stage 90: the report (rules/shared/90_report.smk)
 #
-# One rule: gather the quality-control results of the whole run into a single MultiQC page
+# Rule multiqc gathers the quality-control results of the whole run into a single MultiQC page
 # (06.report/multiqc_report.html), with sample names a person can read. MultiQC is a program
 # that searches folders for the output of many bioinformatics tools, recognises each tool by
 # its file names and contents, and draws their numbers side by side for all samples.
 #
 # The Snakefile includes this file LAST, after every file whose rules make a QC result. No
 # other rule reads the report; rule all asks for it.
+#
+# The report waits for every sample, so one sample that fails means no report for the whole run.
+# Rule multiqc_partial, at the end of this file, then makes a report of the samples that have
+# every file the report reads (06.report/multiqc_report_partial.html). Rule all does not ask for
+# it: it is made only when it is named on the command line, and the end of a failed run prints
+# the command (the onerror handler at the end of workflow/Snakefile).
 #
 # What goes in depends on what the mode produced, so the input list is built from the
 # capability flags of 00_common.smk (HAS_SHORT_READS, HAS_LONG_READS, HAS_READS, IS_HYBRID) and
@@ -54,10 +60,17 @@
 # output folder), DIR_REPORT, MULTIQC_REPORT, FASTP_JSON, NANOPLOT_RAW_DIR, NANOPLOT_FILTERED_DIR,
 # QUALIMAP_DIR, GUIDE_QUALIMAP_DIR, QUAST_DIR, BUSCO_DIR, CONTIG_SUMMARY_MQC, ADAPTER_SCREEN_MQC,
 # AMR_SUMMARY_MQC, AMR_ENABLED, SAMPLES, LOGS and the capability flags. A name that 00_common.smk
-# does not have is defined below, starting with an underscore.
+# does not have is defined below, starting with an underscore, except the three names that the
+# onerror handler at the end of workflow/Snakefile reads too: MULTIQC_INPUTS_BY_SAMPLE,
+# MULTIQC_REPORT_PARTIAL and MULTIQC_PARTIAL_COMMAND.
 #
 # conda: environment paths are written relative to THIS file (workflow/rules/shared/), so
 # "../../envs/multiqc.yaml" climbs shared/ -> rules/ -> workflow/ and then goes into envs/.
+
+# shlex, from Python's standard library, quotes a path for the shell when it holds a blank or
+# another character the shell would read differently (used in MULTIQC_PARTIAL_COMMAND, at the end
+# of this file).
+import shlex
 
 # The two other outputs of rule multiqc, next to the page: the configuration file the rule writes
 # for MultiQC (kept, so that the rename rules can be checked afterwards), and MultiQC's data
@@ -67,42 +80,46 @@ _MULTIQC_DATA = DIR_REPORT + "/multiqc_data"
 
 
 # ───────────── Which result files and folders MultiQC reads, in THIS mode ─────────────
-# Takes in:    the capability flags, AMR_ENABLED and SAMPLES (the sample names found in the input
-#              folder) from 00_common.smk.
-# Does:        lists, for every sample, the files and folders that hold the QC results of the
-#              active mode, in the order the table above has them: the read QC (fastp's JSON
-#              report, NanoPlot's two folders), the mapping QC (the Qualimap folder, and in
-#              hybrid mode the guide's Qualimap folder too), then QUAST_DIR, BUSCO_DIR, the
+# Takes in:    `samples`, the sample names to list the files of; the capability flags and
+#              AMR_ENABLED from 00_common.smk.
+# Does:        lists, for every one of those samples, the files and folders that hold the QC
+#              results of the active mode, in the order the table above has them: the read QC
+#              (fastp's JSON report, NanoPlot's two folders), the mapping QC (the Qualimap folder,
+#              and in hybrid mode the guide's Qualimap folder too), then QUAST_DIR, BUSCO_DIR, the
 #              contig summary table, the Adapters table and, when the AMR screen is on, the AMR
 #              table. MultiQC finds the right files inside the folders. Each group is added
 #              only when the run makes it: asking for a file that no rule makes would stop the
 #              workflow.
-# Produces:    a list of absolute paths. It is used twice: as the input of rule multiqc, which
-#              makes Snakemake build them first, and, turned into paths relative to the output
-#              folder, as the paths handed to MultiQC (see _relative_to_output_root).
-# Called by:   the line just below it, once, when Snakemake reads this file.
-def multiqc_qc_inputs():
+# Produces:    a list of absolute paths, tool by tool and, within each tool, sample by sample.
+# Called by:   (1) the line just below it, once, with every sample (SAMPLES, the sample names
+#              found in the input folder): the input of rule multiqc, which makes Snakemake build
+#              them first, and, turned into paths relative to the output folder, the paths handed
+#              to MultiQC (see _relative_to_output_root);
+#              (2) the partial report at the end of this file: once per sample, for the list of
+#              each sample's files (MULTIQC_INPUTS_BY_SAMPLE), and with the samples that have them
+#              all, for the input of rule multiqc_partial.
+def multiqc_qc_inputs(samples):
     paths = []
 
-    # expand() is a Snakemake helper: it fills {sample} in with every name in SAMPLES, giving
+    # expand() is a Snakemake helper: it fills {sample} in with every name in `samples`, giving
     # one path per sample.
     if HAS_SHORT_READS:
         # fastp's report of the Illumina reads (rule trim_adapters): the JSON holds the numbers.
-        paths += expand(FASTP_JSON, sample=SAMPLES)
+        paths += expand(FASTP_JSON, sample=samples)
     if HAS_LONG_READS:
         # NanoPlot on the raw and on the filtered long reads (rules raw_long_read_qc and
         # filtered_long_read_qc): MultiQC reads the NanoStats table in each folder.
-        paths += expand(NANOPLOT_RAW_DIR, sample=SAMPLES)
-        paths += expand(NANOPLOT_FILTERED_DIR, sample=SAMPLES)
+        paths += expand(NANOPLOT_RAW_DIR, sample=samples)
+        paths += expand(NANOPLOT_FILTERED_DIR, sample=samples)
     if HAS_READS:
         # Qualimap on the reads mapped to the draft (rule map_evaluation in shared/20_qc.smk).
-        paths += expand(QUALIMAP_DIR, sample=SAMPLES)
+        paths += expand(QUALIMAP_DIR, sample=samples)
     if IS_HYBRID:
         # Qualimap on the Illumina reads mapped to the guide assembly (rule
         # map_guide_evaluation in rules/hybrid/25_guide.smk).
-        paths += expand(GUIDE_QUALIMAP_DIR, sample=SAMPLES)
-    paths += expand(QUAST_DIR, sample=SAMPLES)
-    paths += expand(BUSCO_DIR, sample=SAMPLES)
+        paths += expand(GUIDE_QUALIMAP_DIR, sample=samples)
+    paths += expand(QUAST_DIR, sample=samples)
+    paths += expand(BUSCO_DIR, sample=samples)
     # The contig summary of every sample (rule contig_summary in shared/25_contig_summary.smk),
     # in the copy written for MultiQC: the table behind header lines that name the section
     # and the plot type. MultiQC reads it as it reads a tool's output, so listing the file is
@@ -110,29 +127,30 @@ def multiqc_qc_inputs():
     # MultiQC 1.33 keeps the row names written inside a custom-content table as they are:
     # -d (see rule multiqc) prefixes only the sample names it takes from FILE names. So the
     # rename lines below need no entry for this table.
-    paths += expand(CONTIG_SUMMARY_MQC, sample=SAMPLES)
+    paths += expand(CONTIG_SUMMARY_MQC, sample=samples)
     # The Adapters table: one row per sample from the contig adapter screen (rule
     # screen_adapters in shared/25_contig_summary.smk), with the read-level numbers of the ONT
     # samples whose reads fastplong trimmed. Read the same way as the contig summary: the row
     # names are the sample names, written by the script, and the rows of all samples merge
     # into one table because their files share the table id. fastplong's own JSON report is not
     # listed: MultiQC's fastp module would read it as a fastp run.
-    paths += expand(ADAPTER_SCREEN_MQC, sample=SAMPLES)
+    paths += expand(ADAPTER_SCREEN_MQC, sample=samples)
     if AMR_ENABLED:
         # The AMR table of every sample (rule amr_chroquetas in shared/50_amr.smk), in its copy
         # written for MultiQC. Read the same way as the contig summary just above: the script
         # names the rows "<sample>: <target>" itself, so no rename line is needed either.
-        paths += expand(AMR_SUMMARY_MQC, sample=SAMPLES)
+        paths += expand(AMR_SUMMARY_MQC, sample=samples)
     return paths
 
 
-_MULTIQC_INPUTS = multiqc_qc_inputs()
+_MULTIQC_INPUTS = multiqc_qc_inputs(SAMPLES)
 
 
 # Takes in a list of absolute paths (_MULTIQC_INPUTS) and returns the same paths relative to the
 # output folder OUT, e.g. <OUT>/02.assembly/SAMPLE1/eval/quast -> 02.assembly/SAMPLE1/eval/quast.
-# Called by: params qc_rel of rule multiqc. These short paths work because the rule changes into
-# OUT before it starts MultiQC; the params of rule multiqc explain why short paths are needed.
+# Called by: params qc_rel of rule multiqc, and _partial_report_qc_rel() for rule multiqc_partial
+# (end of this file). These short paths work because the rule changes into OUT before it starts
+# MultiQC; the params of rule multiqc explain why short paths are needed.
 def _relative_to_output_root(paths):
     relative_paths = []
     for path in paths:
@@ -453,3 +471,197 @@ EOF
           {params.qc_rel} \
           --outdir "{params.report_dir}" > "{log}" 2>&1
         """
+
+
+# ═══════════════ The partial report: the samples that have every file the report reads ═══════════════
+# Why it is needed. Rule multiqc lists every file of every sample as its input, so it runs only
+# once every sample has them all. One of them, the contig summary, is written after the finished
+# annotation (rule contig_summary in shared/25_contig_summary.smk). So a sample that fails at any
+# step up to the end of its annotation (the assembly, the screen, BUSCO, the gene prediction,
+# InterProScan, eggNOG-mapper, antiSMASH, SignalP 6 or funannotate annotate, for example), or in
+# the AMR screen when it is on, means no report for the whole run, even when Snakemake's
+# --keep-going lets the other samples finish. (A failed QUAST, Qualimap or NanoPlot run does not
+# count: those steps only warn, and leave their folder in place.)
+#
+# Rule multiqc_partial makes the report of the samples that have every file. Which samples these
+# are is decided when Snakemake plans the run, by looking at the files on disk: a sample is in the
+# report when every file the normal report reads for it exists. A sample with a file missing is
+# left out, and Snakemake plans no job for it, so the partial report never waits for a failed
+# sample and never starts its failed step again. For the samples in it, Snakemake's usual rules
+# hold, as in a normal run: a file that is out of date (a setting changed since it was made, for
+# example) is made again first. A dry run (-n) shows what it plans.
+#
+# It is not part of rule all, so a normal run never plans it; it is made only when it is named on
+# the command line:
+#     snakemake multiqc_partial --sdm conda --cores 1 --configfile <config>
+# At the end of a run in which some samples failed and others have every file, the onerror
+# handler at the end of workflow/Snakefile prints this command, with the run's own configuration
+# (suggest_partial_report() in run_outcome.py, the module the Snakefile loads for its end-of-run
+# handlers). Named again after more samples have finished, it makes the report again with them:
+# the list of its input files has changed, and Snakemake re-runs a job whose list of input files
+# has changed.
+#
+# What it writes, next to the files of the normal report and never in their place:
+# 06.report/multiqc_report_partial.html (MULTIQC_REPORT_PARTIAL), the configuration it was made
+# with (multiqc_config_partial.yaml), its data folder (multiqc_data_partial/), and its log,
+# logs/multiqc_partial.log.
+MULTIQC_REPORT_PARTIAL = DIR_REPORT + "/multiqc_report_partial.html"
+_MULTIQC_PARTIAL_CONFIG = DIR_REPORT + "/multiqc_config_partial.yaml"
+_MULTIQC_PARTIAL_DATA = DIR_REPORT + "/multiqc_data_partial"
+
+# The files the report reads, sample by sample: {sample name: [its paths]}, for example
+# {"SAMPLE1": ["<OUT>/02.assembly/SAMPLE1/eval/quast", ...]}. They are the files of
+# _MULTIQC_INPUTS, grouped by sample: multiqc_qc_inputs() is asked for one sample at a time, so
+# each sample's list follows the mode exactly as the list of the normal report does. Built once,
+# when Snakemake reads this file. Read by _first_missing_report_input() below, and by the onerror
+# handler at the end of workflow/Snakefile, which hands it to run_outcome.py.
+MULTIQC_INPUTS_BY_SAMPLE = {}
+for _sample in SAMPLES:
+    MULTIQC_INPUTS_BY_SAMPLE[_sample] = multiqc_qc_inputs([_sample])
+
+
+# The first of a sample's report files (MULTIQC_INPUTS_BY_SAMPLE) that does not exist on disk, as
+# an absolute path, or "" when they all exist. A folder counts like a file: the QUAST, BUSCO,
+# Qualimap and NanoPlot results are folders, and Snakemake deletes the folder of a step that
+# failed. os.path.exists() never raises an error: a path it cannot reach counts as missing.
+# Called by _samples_with_report_inputs() and _multiqc_partial_inputs() below.
+def _first_missing_report_input(sample):
+    for path in MULTIQC_INPUTS_BY_SAMPLE[sample]:
+        if not os.path.exists(path):
+            return path
+    return ""
+
+
+# The samples that have every file the report reads at the moment this is called, in the order of
+# SAMPLES. Called by _multiqc_partial_inputs() and _partial_report_summary() below, while Snakemake
+# plans a run that names rule multiqc_partial. (run_outcome.py checks the same files in the same
+# way, in samples_with_every_file(), for the NOTE at the end of a failed run.)
+def _samples_with_report_inputs():
+    ready_samples = []
+    for sample in SAMPLES:
+        if _first_missing_report_input(sample) == "":
+            ready_samples.append(sample)
+    return ready_samples
+
+
+# ───────────── The input of rule multiqc_partial ─────────────
+# Takes in:    wildcards, which Snakemake hands every input function (this rule has none, so they
+#              are not used); the files on disk.
+# Does:        finds the samples that have every file the report reads and lists their files in
+#              the order of the normal report (multiqc_qc_inputs). With no such sample there is
+#              nothing to report: it stops the run with a "[FunFlux] ERROR multiqc_partial: ..."
+#              line that names the first missing file of the first sample as an example.
+# Produces:    a list of absolute paths, the input of rule multiqc_partial.
+# Called by:   Snakemake, while it plans a run that names rule multiqc_partial, and only then: no
+#              other rule asks for the partial report, so a normal run never calls it.
+#
+# Why sys.exit() and not an error raised with `raise`: Snakemake wraps an error raised inside an
+# input function in a long message of its own, with a traceback (the list of Python lines that
+# led to the error). sys.exit() ends the run with the FunFlux line alone and exit status 1, as the
+# checks of 00_common.smk do, in a dry run and in a real run, and leaves no lock behind (checked
+# with Snakemake 9.14.6 and 9.27.1).
+def _multiqc_partial_inputs(wildcards):
+    ready_samples = _samples_with_report_inputs()
+    if not ready_samples:
+        # SAMPLES is never empty: 00_common.smk stops the run when it finds no sample.
+        example_sample = SAMPLES[0]
+        example_path = os.path.relpath(_first_missing_report_input(example_sample), OUT)
+        sys.exit(
+            "[FunFlux] ERROR multiqc_partial: no sample has every file the MultiQC report reads yet, "
+            f"so there is nothing to report (sample {example_sample} has no {example_path}, for "
+            "example). The contig summary, one of these files, is written after the annotation, so "
+            "it comes near the end of a sample. Run FunFlux until at least one sample has them all, "
+            "then run multiqc_partial again."
+        )
+    return multiqc_qc_inputs(ready_samples)
+
+
+# The paths handed to MultiQC: the job's input files, relative to the output folder and joined by
+# spaces, as params qc_rel of rule multiqc gives them (see there for why MultiQC gets relative
+# paths). `input` is the input of the job, which Snakemake hands a params function that asks for
+# it, so these are exactly the files _multiqc_partial_inputs() listed. Called by Snakemake for
+# params qc_rel of rule multiqc_partial.
+def _partial_report_qc_rel(wildcards, input):
+    return " ".join(_relative_to_output_root(input.qc_inputs))
+
+
+# The line Snakemake prints for the job of rule multiqc_partial, in place of its usual description
+# (the message of the rule, below): which samples are in the partial report, and which are left
+# out. For example:
+#   [FunFlux] NOTE multiqc_partial: the partial report holds 1 of 2 samples (SAMPLE1); left out,
+#   because a file the report reads is missing: SAMPLE2.
+# Called by Snakemake for params summary of rule multiqc_partial, while it plans the run, right
+# after _multiqc_partial_inputs(), so both see the same files.
+def _partial_report_summary(wildcards):
+    ready_samples = _samples_with_report_inputs()
+    left_out = []
+    for sample in SAMPLES:
+        if sample not in ready_samples:
+            left_out.append(sample)
+    if left_out:
+        left_out_text = ", ".join(left_out)
+    else:
+        left_out_text = "none"
+    return (
+        f"[FunFlux] NOTE multiqc_partial: the partial report holds {len(ready_samples)} of "
+        f"{len(SAMPLES)} samples ({', '.join(ready_samples)}); left out, because a file the report "
+        f"reads is missing: {left_out_text}."
+    )
+
+
+# The command that makes the partial report, as the NOTE at the end of a failed run shows it (the
+# onerror handler at the end of workflow/Snakefile hands it to run_outcome.py). It names the
+# configuration file(s) of this run: workflow.configfiles is Snakemake's list of the files given
+# with --configfile, as absolute paths (getattr() gives an empty list instead, should a later
+# Snakemake no longer have that name). shlex.quote() puts quotes around a path only when it needs
+# them. One core is enough: MultiQC uses one.
+_configfile_words = []
+for _configfile in getattr(workflow, "configfiles", []):
+    _configfile_words.append(shlex.quote(str(_configfile)))
+if _configfile_words:
+    _configfile_text = " ".join(_configfile_words)
+else:
+    # A configuration given only as --config key=value pairs, without a file.
+    _configfile_text = "<your configuration file>"
+MULTIQC_PARTIAL_COMMAND = f"snakemake multiqc_partial --sdm conda --cores 1 --configfile {_configfile_text}"
+
+
+# ───────────── multiqc_partial — a MultiQC report of the samples that have every file it reads ─────────────
+# Takes in:    the files rule multiqc reads, for the samples that have them all
+#              (_multiqc_partial_inputs).
+# Does:        what rule multiqc does, with the same conda environment, the same options and the
+#              same sample-name rules: writes the MultiQC configuration file and runs MultiQC on
+#              those files.
+# Produces:    06.report/multiqc_report_partial.html (MULTIQC_REPORT_PARTIAL), the configuration
+#              it was made with (multiqc_config_partial.yaml) and its data folder
+#              (multiqc_data_partial/), next to the files of rule multiqc and never in their place.
+# Consumed by: people. Not part of rule all: Snakemake makes it only when it is named on the
+#              command line.
+#
+# How it is written. `use rule multiqc as multiqc_partial with:` is Snakemake's way of making a
+# copy of a rule under a new name. The copy keeps everything of rule multiqc that is not listed
+# below, among them the conda environment and the whole command, so both reports are always made
+# the same way; a second copy of the command, written out, could drift apart from the first. The
+# items listed below replace those of rule multiqc: the input, the outputs and the log as a whole;
+# of the params, only the ones named (the others, out_root, report_dir, rename_block and
+# nanoplot_ignore, stay those of rule multiqc). summary is a new param, used only by the message.
+# (Checked in the code of Snakemake 9.14.6 and 9.27.1, which treat these items the same way, and
+# by running a copied rule with both.)
+# The message replaces the usual description Snakemake prints for the job, in a dry run and in a
+# real run, with the summary line of _partial_report_summary().
+use rule multiqc as multiqc_partial with:
+    input:
+        qc_inputs = _multiqc_partial_inputs,
+    output:
+        report_html = MULTIQC_REPORT_PARTIAL,
+        multiqc_yaml = _MULTIQC_PARTIAL_CONFIG,
+        data_dir = directory(_MULTIQC_PARTIAL_DATA),
+    params:
+        qc_rel = _partial_report_qc_rel,
+        report_name = os.path.basename(MULTIQC_REPORT_PARTIAL),
+        data_name = os.path.basename(_MULTIQC_PARTIAL_DATA),
+        summary = _partial_report_summary,
+    message:
+        "{params.summary}"
+    log:
+        LOGS + "/multiqc_partial.log"

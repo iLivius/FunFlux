@@ -46,10 +46,15 @@ the top of its log:
     augustus_mode   pretrained (the stored model, used as it is; AUGUSTUS is not trained on this genome)
     augustus_model  fusarium_graminearum
 The same lines are printed (the rule sends them to its log). Exit status 0; 1 when the named
-model is not in the database, with the [FunFlux] message on stderr and no record written.
+model is not in the database, with one line "[FunFlux] ERROR augustus_model_check <sample>: ..."
+on stderr and no record written.
 
 00_common.smk imports this file too, to make the same check while Snakemake reads the
 workflow when the database is already on disk; the functions below are written for both.
+That is why model_problem() and decide() give the reason without the "[FunFlux] ERROR ..."
+prefix: during the run the line names the rule and the sample (main() below), while at
+start-up, before any rule runs, 00_common.smk names the setting to fix instead
+("[FunFlux] ERROR files.annotation_params: ...").
 Uses only the Python standard library. Tests: test_check_augustus_model.py (same folder).
 """
 
@@ -101,7 +106,10 @@ def own_model_name(species, sample):
 
 
 def model_problem(sample, model, database):
-    """The [FunFlux] message why the named model cannot be used, or None when it can.
+    """Why the named model cannot be used, as one or more sentences, or None when it can.
+
+    The text has no "[FunFlux] ERROR ..." prefix: the caller adds the one that fits (see the
+    top of this file), so the text names the annotation table itself.
 
     sample   : the sample name, for the message
     model    : the name from column 4 (not empty)
@@ -110,9 +118,9 @@ def model_problem(sample, model, database):
     """
     if not re.fullmatch(MODEL_NAME_PATTERN, model):
         return (
-            f"[FunFlux] files.annotation_params: sample '{sample}' names the AUGUSTUS model '{model}', "
-            "which is not a possible model name (letters, digits, '_', '-' and '.' only). Leave column 4 "
-            "empty, or write '-', to train AUGUSTUS on this genome instead."
+            f"sample '{sample}' names the AUGUSTUS model '{model}', which is not a possible model name "
+            "(letters, digits, '_', '-' and '.' only). Leave column 4 of the annotation table empty, or "
+            "write '-', to train AUGUSTUS on this genome instead."
         )
     if database is None:
         return None
@@ -135,10 +143,10 @@ def model_problem(sample, model, database):
     else:
         hint = f"The names are the folder names in '{species_folder}'."
     return (
-        f"[FunFlux] files.annotation_params: sample '{sample}' names the AUGUSTUS model '{model}', "
-        f"which is not a trained species of the funannotate database at '{database}'. {hint} "
-        "Leave column 4 empty, or write '-', to train AUGUSTUS on this genome instead. (funannotate "
-        "itself would not stop: it would silently train AUGUSTUS under the name you typed.)"
+        f"sample '{sample}' names the AUGUSTUS model '{model}', which is not a trained species of the "
+        f"funannotate database at '{database}'. {hint} Leave column 4 of the annotation table empty, or "
+        "write '-', to train AUGUSTUS on this genome instead. (funannotate itself would not stop: it "
+        "would silently train AUGUSTUS under the name you typed.)"
     )
 
 
@@ -146,8 +154,8 @@ def decide(sample, species, model, database, optimize):
     """What funannotate predict will do with AUGUSTUS for this sample.
 
     Takes the same values as the command line (database must be on disk; optimize is True
-    or False). Returns (problem, mode, model_used): problem is the [FunFlux] message when
-    the named model cannot be used (mode and model_used are then None); otherwise problem
+    or False). Returns (problem, mode, model_used): problem is the text of model_problem()
+    when the named model cannot be used (mode and model_used are then None); otherwise problem
     is None, mode is one of the MODE_* texts and model_used the name of the stored model,
     or "-" when AUGUSTUS is trained.
     """
@@ -186,7 +194,9 @@ def main(argv=None):
     problem, mode, model_used = decide(args.sample, args.species, args.model.strip(), args.database,
                                        args.optimize == "yes")
     if problem:
-        print(problem, file=sys.stderr)
+        # The stop line names the rule that runs this script and the sample, the form every
+        # step uses when it stops during the run.
+        print(f"[FunFlux] ERROR augustus_model_check {args.sample}: {problem}", file=sys.stderr)
         return 1
     lines = [f"sample\t{args.sample}", f"augustus_mode\t{mode}", f"augustus_model\t{model_used}"]
     with open(args.record, "w") as handle:

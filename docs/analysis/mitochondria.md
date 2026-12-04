@@ -261,6 +261,10 @@ The six `assembler_*` columns are empty in `contigs` and `illumina` mode.
 
 `separate_mitochondria` reads `contigs_all.fasta` and the confirmed IDs and writes each contig to
 one of two files. Order and headers are kept, and sequences are written 80 bases per line.
+`contigs_all.fasta` keeps the layout of the file it was copied from: one line per sequence in
+`hybrid` mode and after Medaka, otherwise 80 bases per line. In those two cases
+`contigs_final.fasta` can be the larger file although it lacks the mitochondrion, so compare the
+sequences of the two files, not their sizes.
 
 | File, in `02.assembly/{sample}/` | Content | Read by |
 |---|---|---|

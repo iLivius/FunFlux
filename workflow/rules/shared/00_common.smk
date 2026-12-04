@@ -19,8 +19,12 @@
 # directory, a bad sample name, a missing annotation row or a typo in a parameter
 # name stops the run within seconds and says what to fix, instead of failing hours
 # into an assembly. There are two kinds of message:
-#   * a STOP — sys.exit("[FunFlux] <config key>: what is wrong and what to do").
-#              The run does not start.
+#   * a STOP — sys.exit("[FunFlux] ERROR <config key>: what is wrong and what to do").
+#              The run does not start. The word ERROR tells a stop apart from the
+#              other [FunFlux] lines at a glance; a step that stops during the run
+#              uses the same form, with the rule and the sample in place of the key.
+#              One message keeps an older form without ERROR: the checksum message
+#              of rule funannotate_db (40_annotation.smk says why).
 #   * a NOTE — print("[FunFlux] NOTE: ..."). Something worth knowing; the run goes
 #              ahead.
 # A few plain lines ("Mode: ...", "Sample SAMPLE1 will be processed.", ...) are printed
@@ -29,7 +33,8 @@
 # configurations and checks these messages: run it after every change to this file.
 #
 # Takes in: the configuration; the input directory of the active mode (listed, to
-#           find the samples); the annotation table (files.annotation_params).
+#           find the samples); the annotation table (files.annotation_params); the
+#           environment variable TMPDIR, when it is set (section 3b).
 # Produces: no files. Python names (constants and functions) that every rule file
 #           reads, and the messages above.
 #
@@ -45,11 +50,16 @@
 #                        test these, not the mode name, to decide which rules exist.
 # 3.  Output root and reference databases : OUT, the database folders and the
 #                        files the user supplies.
+#     3b. TMPDIR       : the folder for temporary files that Snakemake gives every
+#                        job; checked when it is set, in the main Snakemake process
+#                        (it must exist, be writable and have a path of at most 75
+#                        characters).
 # 4.  Resources        : CPUS, RAM, RUNTIME_HOURS, capped_cpus(), and the memory and
 #                        time a heavy step asks a cluster scheduler for
 #                        (HEAVY_MEM_MB, LONG_RUNTIME_MINUTES).
-# 5.  Stage layout     : the numbered output folders, and the path of every file
-#                        one stage passes to the next.
+# 5.  Stage layout     : the numbered output folders, the folders of the logs and
+#                        the benchmark files, and the path of every file one stage
+#                        passes to the next.
 # 6.  Scripts and shared constants : script paths, allowed sample-name characters
 #                        and file endings, the shared awk programs.
 # 7.  Helpers          : functions that the sections below need.
@@ -127,7 +137,7 @@ from snakemake.io import glob_wildcards
 # failing later with a Python error about a missing key.
 if not config:
     sys.exit(
-        "[FunFlux] No configuration supplied. Pass one explicitly, e.g.:\n"
+        "[FunFlux] ERROR --configfile: no configuration supplied. Pass one explicitly, e.g.:\n"
         "  snakemake --sdm conda --cores N --configfile config/config.yaml"
     )
 
@@ -141,7 +151,7 @@ MODES = ("illumina", "longread", "hybrid", "contigs")
 # around the word and lower() makes "Illumina" and "illumina" the same.
 if not str(config.get("mode") or "").strip():
     sys.exit(
-        "[FunFlux] mode: this configuration has no 'mode' key. FunFlux v2 needs one of "
+        "[FunFlux] ERROR mode: this configuration has no 'mode' key. FunFlux v2 needs one of "
         "illumina | longread | hybrid | contigs, and an 'input:' block that names the "
         "input directory for that mode. A configuration written for FunFlux, FunFluxL "
         "or FunFluxL+ v1 does not run unchanged: start from the config template shipped "
@@ -150,7 +160,7 @@ if not str(config.get("mode") or "").strip():
 MODE = str(config["mode"]).strip().lower()
 if MODE not in MODES:
     sys.exit(
-        "[FunFlux] mode: must be one of illumina | longread | hybrid | contigs "
+        "[FunFlux] ERROR mode: must be one of illumina | longread | hybrid | contigs "
         f"(got: {config['mode']!r})"
     )
 
@@ -187,7 +197,7 @@ def _section(name):
     # `resources` blocks.
     block = config.get(name, {}) or {}
     if not isinstance(block, dict):
-        sys.exit(f"[FunFlux] {name}: must be a block of 'key: value' lines.")
+        sys.exit(f"[FunFlux] ERROR {name}: must be a block of 'key: value' lines.")
     return block
 
 
@@ -201,7 +211,7 @@ def _required_text(section_name, key):
     # (download links).
     value = str(_section(section_name).get(key) or "").strip()
     if not value:
-        sys.exit(f"[FunFlux] {section_name}.{key}: required, but it is missing or empty in the config.")
+        sys.exit(f"[FunFlux] ERROR {section_name}.{key}: required, but it is missing or empty in the config.")
     return value
 
 
@@ -232,7 +242,7 @@ def _config_bool(dotted_key, value, default=False):
         return True
     if text in {"false", "0", "no", "off"}:
         return False
-    sys.exit(f"[FunFlux] {dotted_key}: expected true or false (got {value!r}).")
+    sys.exit(f"[FunFlux] ERROR {dotted_key}: expected true or false (got {value!r}).")
 
 
 def _to_int(dotted_key, value, minimum=None, maximum=None):
@@ -242,15 +252,15 @@ def _to_int(dotted_key, value, minimum=None, maximum=None):
     # refused (Python would otherwise treat True as 1). Used for every whole-number
     # setting, for example the threads, the BLAST depths and the ITS lengths.
     if isinstance(value, bool):
-        sys.exit(f"[FunFlux] {dotted_key}: expected a whole number (got {value!r}).")
+        sys.exit(f"[FunFlux] ERROR {dotted_key}: expected a whole number (got {value!r}).")
     try:
         number = int(str(value).strip())
     except (TypeError, ValueError):
-        sys.exit(f"[FunFlux] {dotted_key}: expected a whole number (got {value!r}).")
+        sys.exit(f"[FunFlux] ERROR {dotted_key}: expected a whole number (got {value!r}).")
     if minimum is not None and number < minimum:
-        sys.exit(f"[FunFlux] {dotted_key}: must be at least {minimum} (got {number}).")
+        sys.exit(f"[FunFlux] ERROR {dotted_key}: must be at least {minimum} (got {number}).")
     if maximum is not None and number > maximum:
-        sys.exit(f"[FunFlux] {dotted_key}: must be at most {maximum} (got {number}).")
+        sys.exit(f"[FunFlux] ERROR {dotted_key}: must be at most {maximum} (got {number}).")
     return number
 
 
@@ -259,11 +269,11 @@ def _to_float(dotted_key, value, minimum=None, maximum=None, minimum_exclusive=F
     # must be strictly greater than `minimum` (used for "above zero"). Used for the
     # mitochondrion thresholds, the ITS cutoff and the Filtlong shares and weights.
     if isinstance(value, bool):
-        sys.exit(f"[FunFlux] {dotted_key}: expected a number (got {value!r}).")
+        sys.exit(f"[FunFlux] ERROR {dotted_key}: expected a number (got {value!r}).")
     try:
         number = float(str(value).strip())
     except (TypeError, ValueError):
-        sys.exit(f"[FunFlux] {dotted_key}: expected a number (got {value!r}).")
+        sys.exit(f"[FunFlux] ERROR {dotted_key}: expected a number (got {value!r}).")
     # float() also accepts the words nan ("not a number") and inf or infinity, with
     # or without a sign, and YAML reads .nan and .inf as such numbers. None of them
     # is a usable setting: nan passes every range test below (any comparison with
@@ -271,7 +281,7 @@ def _to_float(dotted_key, value, minimum=None, maximum=None, minimum_exclusive=F
     # and inf is no threshold. So they get the same message as any other value that
     # is not a number.
     if not math.isfinite(number):
-        sys.exit(f"[FunFlux] {dotted_key}: expected a number (got {value!r}).")
+        sys.exit(f"[FunFlux] ERROR {dotted_key}: expected a number (got {value!r}).")
     if minimum is not None:
         # Two ways to be too small, with the matching wording for the message.
         if minimum_exclusive:
@@ -281,9 +291,9 @@ def _to_float(dotted_key, value, minimum=None, maximum=None, minimum_exclusive=F
             too_small = number < minimum
             relation = "at least"
         if too_small:
-            sys.exit(f"[FunFlux] {dotted_key}: must be {relation} {minimum} (got {number}).")
+            sys.exit(f"[FunFlux] ERROR {dotted_key}: must be {relation} {minimum} (got {number}).")
     if maximum is not None and number > maximum:
-        sys.exit(f"[FunFlux] {dotted_key}: must be at most {maximum} (got {number}).")
+        sys.exit(f"[FunFlux] ERROR {dotted_key}: must be at most {maximum} (got {number}).")
     return number
 
 
@@ -301,11 +311,11 @@ def _check_block(dotted_name, block, allowed_keys):
     # inside parameters.longread and parameters.hybrid (section 11).
     block = block or {}
     if not isinstance(block, dict):
-        sys.exit(f"[FunFlux] {dotted_name}: must be a block of 'key: value' lines.")
+        sys.exit(f"[FunFlux] ERROR {dotted_name}: must be a block of 'key: value' lines.")
     unknown = sorted(set(block) - set(allowed_keys))
     if unknown:
         sys.exit(
-            f"[FunFlux] {dotted_name}: unsupported key(s): {', '.join(unknown)}. "
+            f"[FunFlux] ERROR {dotted_name}: unsupported key(s): {', '.join(unknown)}. "
             f"Supported keys: {', '.join(sorted(allowed_keys))}."
         )
     return block
@@ -496,9 +506,9 @@ def _resolve_optional_db_dir(config_key, probe_relpath, hint):
     if not path:
         return ""
     if not os.path.isdir(path):
-        sys.exit(f"[FunFlux] directories.{config_key}: '{path}' is not a directory. {hint}")
+        sys.exit(f"[FunFlux] ERROR directories.{config_key}: '{path}' is not a directory. {hint}")
     if not os.path.exists(os.path.join(path, probe_relpath)):
-        sys.exit(f"[FunFlux] directories.{config_key}: '{path}' has no '{probe_relpath}'. {hint}")
+        sys.exit(f"[FunFlux] ERROR directories.{config_key}: '{path}' has no '{probe_relpath}'. {hint}")
     # Absolute, because the rule that uses it builds symbolic links to files inside it, and a
     # link's relative target is read from the folder the link sits in, not from here.
     return os.path.abspath(path)
@@ -537,6 +547,82 @@ IPRSCAN    = os.path.abspath(_required_text("files", "iprscan"))
 ANNOTATION = os.path.abspath(_required_text("files", "annotation_params"))
 if not os.path.isfile(IPRSCAN):
     _note(f"files.iprscan '{IPRSCAN}' does not exist on this machine; the InterProScan step will fail without it.")
+
+
+# ── 3b. TMPDIR, the folder for temporary files ──
+# TMPDIR is an environment variable: a setting of the shell that Snakemake is started from,
+# not of the configuration. It names the folder where programs put their temporary files;
+# when it is unset or empty, they use /tmp. On a single computer, Snakemake gives every job
+# that same folder as its TMPDIR (the end of this section says where a job's folder comes from
+# otherwise). The largest temporary files of a run, funannotate predict's, do not go there: they
+# go into the sample's own prediction folder (rule funannotate_prediction).
+# When TMPDIR is set, it is checked here, before any job starts, because two problems with it
+# would otherwise show up only hours later, or never:
+#   * A TMPDIR that does not exist, is not a folder or cannot be written to is passed over
+#     without a word: Python, and with it Snakemake, falls back to /tmp, so every job gets
+#     /tmp after all.
+#   * funannotate predict splits its work over several processes that talk to each other
+#     through a socket file (a special file that running programs exchange data through).
+#     Python's multiprocessing makes it at <TMPDIR>/pymp-XXXXXXXX/listener-XXXXXXXX, where
+#     each X is a random character: "/pymp-" and its 8 characters are 14, "/listener-" and
+#     its 8 are 18, so the path is TMPDIR plus 32 characters. Linux keeps a socket path in
+#     108 bytes, the last of which marks the end of the text, so the path may have at most
+#     107 characters. That leaves 107 - 32 = 75 for TMPDIR. A longer TMPDIR stops funannotate
+#     predict, hours into the run, with "OSError: AF_UNIX path too long".
+# The length is measured the way Python and Linux measure it:
+#   * on the full path. Python turns a relative TMPDIR into a full one, starting from the
+#     folder Snakemake was started in, and os.path.abspath below does the same;
+#   * in bytes (os.fsencode gives the bytes Linux sees). A plain letter, digit or
+#     punctuation mark takes one byte and a letter with an accent two, so for most paths the
+#     number of bytes is the number of characters. The messages call them characters.
+# The length is tested first: a path that is too long stays unusable even once the folder
+# exists, so its message is the more useful one.
+# The check runs at every start, dry runs included, but only in the main Snakemake process,
+# the one you start (workflow.is_main_process is True there). The commands of a job get
+# Snakemake's tmpdir resource as their TMPDIR: on a single computer, the TMPDIR checked here
+# (or /tmp when it is unset); on a cluster, the compute node's own temporary folder; and
+# anywhere, the folder named with --default-resources tmpdir=<folder>, when it is given. On a
+# cluster every job also reads the workflow again on its compute node, but the TMPDIR of that
+# Snakemake process is not the one the job's commands get, so a check there would test the
+# wrong folder, and could stop every job, BLAST and BUSCO included, over a folder that none of
+# them uses. Inside a job, a TMPDIR that is missing does no harm (Python falls back to /tmp),
+# and the length matters only to funannotate predict, so rule funannotate_prediction checks
+# the length of the TMPDIR its commands really get, right before funannotate predict starts.
+_TMPDIR_MAX_LENGTH = 107 - 32
+_tmpdir_setting = os.environ.get("TMPDIR", "")
+if _tmpdir_setting and workflow.is_main_process:
+    _tmpdir = os.path.abspath(_tmpdir_setting)
+    _tmpdir_length = len(os.fsencode(_tmpdir))
+    # The end of every message below: the way out that always works.
+    _tmpdir_unset_advice = "or unset it ('unset TMPDIR') to use /tmp."
+    if _tmpdir_length > _TMPDIR_MAX_LENGTH:
+        sys.exit(
+            f"[FunFlux] ERROR TMPDIR: '{_tmpdir}' is {_tmpdir_length} characters long, but gene "
+            f"prediction needs it to have at most {_TMPDIR_MAX_LENGTH}: funannotate predict makes a "
+            "socket file in TMPDIR whose path is 32 characters longer, Linux accepts at most 107, "
+            "and the step would stop hours into the run with 'AF_UNIX path too long'. Point TMPDIR "
+            f"to a folder with a shorter path, {_tmpdir_unset_advice}"
+        )
+    if not os.path.exists(_tmpdir):
+        sys.exit(
+            f"[FunFlux] ERROR TMPDIR: '{_tmpdir}' does not exist, so Snakemake would quietly give "
+            "every job /tmp as its temporary folder instead. Create the folder, point TMPDIR to an "
+            f"existing one, {_tmpdir_unset_advice}"
+        )
+    if not os.path.isdir(_tmpdir):
+        sys.exit(
+            f"[FunFlux] ERROR TMPDIR: '{_tmpdir}' is not a folder, so Snakemake would quietly give "
+            "every job /tmp as its temporary folder instead. Point TMPDIR to a folder, "
+            f"{_tmpdir_unset_advice}"
+        )
+    # os.access asks whether you may write in the folder (W_OK: create files in it) and enter
+    # it (X_OK: a folder needs this permission too before the files in it can be reached).
+    if not os.access(_tmpdir, os.W_OK | os.X_OK):
+        sys.exit(
+            f"[FunFlux] ERROR TMPDIR: '{_tmpdir}' is a folder you cannot write in, so Snakemake would "
+            "quietly give every job /tmp as its temporary folder instead. Point TMPDIR to a folder "
+            f"you can write in, {_tmpdir_unset_advice}"
+        )
 
 
 # ════════════════════════ 4. Resources ═════════════════════════
@@ -585,6 +671,9 @@ if not os.path.isfile(IPRSCAN):
 # them with --resources (for example --resources mem_mb=500000). A changed ram_gb or
 # runtime_hours re-runs nothing either: Snakemake does not compare resources with
 # those of the last run.
+#
+# What the main heavy steps really used is measured in every run: their benchmark files
+# (BENCHMARKS, section 5) record each job's time and peak memory.
 _resources = _section("resources")
 CPUS = _to_int("resources.threads", _resources.get("threads", 24), minimum=1)
 RAM  = _to_int("resources.ram_gb", _resources.get("ram_gb", 128), minimum=1)
@@ -625,6 +714,40 @@ DIR_ANNOTATION = OUT + "/04.annotation"  # repeat masking, gene prediction, func
 DIR_AMR        = OUT + "/05.amr"         # antifungal resistance mutations (ChroQueTas); made only when the step is on
 DIR_REPORT     = OUT + "/06.report"      # MultiQC
 LOGS           = OUT + "/logs"           # one log per rule and sample (one per rule for the once-per-run rules)
+BENCHMARKS     = LOGS + "/benchmarks"    # the benchmark files of the main heavy rules, one per rule and sample (see below)
+
+# How each run ended: one row per start of Snakemake that ran jobs (success or failure, the
+# failed jobs and their logs). No rule makes it: the onsuccess and onerror handlers at the end of
+# workflow/Snakefile add the row when the run ends, so Snakemake never plans it as a job.
+RUN_OUTCOME_TSV = LOGS + "/run_outcome.tsv"
+
+# The benchmark files: how much time and memory each heavy step needed.
+# These heavy steps have one: the assemblers, the read mapping and the BLAST search of the
+# screen (and of the guide screen in hybrid mode), BUSCO, repeat masking, Tiberius,
+# funannotate predict, InterProScan, eggNOG-mapper, antiSMASH and SignalP 6;
+# docs/reference/output.md lists their rules. Each of those rules names its file with
+# Snakemake's `benchmark:` directive, right after its log and built the same way:
+# BENCHMARKS + "/<rule>_{sample}.tsv", or BENCHMARKS + "/<rule>.tsv" for a rule that runs
+# once per run (none of them does at present).
+# Snakemake watches the job while it runs and, once the job has worked, writes the file: a
+# small tab-separated table with a header line and one line of measurements. Among them are
+# the wall-clock time (columns s and h:m:s), the peak memory (max_rss, in MB of 1024 x 1024
+# bytes) and the CPU time (cpu_time, in seconds); docs/reference/output.md lists every column.
+# What they are for: the memory and time each heavy step really needed is what a computer, or
+# the memory and time a cluster job asks for (section 4), must be sized for, and few tools
+# print it themselves. Nothing in the workflow reads the files. Points to know:
+#   * Snakemake adds up the memory of every program the job starts, but it looks only every
+#     30 seconds (every half second during the first 15 seconds), so a peak shorter than that
+#     can be missed, and so can the CPU time of a program that ends between two looks.
+#   * A job that fails writes no file. When a job that worked before fails on a re-run, its
+#     older file stays. After a retry (`retries:`), the file is that of the attempt that worked.
+#   * BLAST against core_nt shows a peak about as large as the database (about 225 GiB). BLAST
+#     reads the database files through the page cache, the memory in which Linux keeps the
+#     files programs have read and which it gives back when programs need it, and Linux counts
+#     those cached pages as BLAST's memory. BLAST's own memory is about 2 GB.
+#   * Adding the directive to a rule re-runs nothing that has already finished: Snakemake
+#     checks only the files that later steps read, and nothing reads these (checked with
+#     Snakemake 9.14.6 and 9.27.1).
 
 # ── 00.resources: files that belong to the run, not to a sample ──
 # Each is made once per run, and the jobs of every sample share it:
@@ -647,11 +770,18 @@ LOGS           = OUT + "/logs"           # one log per rule and sample (one per 
 #                                     funannotate_preprocess, augustus_model_check and
 #                                     funannotate_prediction wait for it, and rule all
 #                                     asks for it.
-#   SIGNALP6_DIR, SIGNALP6_MANIFEST : rule install_signalp6 installs SignalP 6 into its
-#                                     conda environment, moves the unpacked package with
-#                                     the model weights here (signalp6/package) and
-#                                     writes the manifest; rule signalp6_annotation
-#                                     reads the manifest.
+#   SIGNALP6_DIR, SIGNALP6_MANIFEST,
+#   SIGNALP6_PACKAGE_DIR            : rule install_signalp6 unpacks the SignalP 6 archive
+#                                     into SIGNALP6_PACKAGE_DIR (signalp6/package:
+#                                     SignalP's Python package and the model weights),
+#                                     checks that SignalP runs from there, and writes
+#                                     the manifest. That folder is the whole
+#                                     installation: nothing goes into a conda
+#                                     environment, which every output folder run with
+#                                     the same --conda-prefix shares. Rule
+#                                     signalp6_annotation loads SignalP from
+#                                     SIGNALP6_PACKAGE_DIR and reads the model folder
+#                                     from the manifest.
 #   TIBERIUS_MODEL_DIR              : the Tiberius fungi model (the trained network),
 #                                     downloaded as TIBERIUS_MODEL_ARCHIVE, checked and
 #                                     unpacked by rule tiberius_model (42_tiberius.smk)
@@ -707,6 +837,7 @@ ANTISMASH_DB_DIR        = DIR_RESOURCES + "/antismash/databases"
 FUNANNOTATE_DB_MARKER   = DIR_RESOURCES + "/funannotate_db_paths.normalized.json"
 SIGNALP6_DIR            = DIR_RESOURCES + "/signalp6"
 SIGNALP6_MANIFEST       = SIGNALP6_DIR + "/installation.json"
+SIGNALP6_PACKAGE_DIR    = SIGNALP6_DIR + "/package"      # SignalP 6 as installed: its Python package and the model weights
 TIBERIUS_MODEL_ARCHIVE = DIR_RESOURCES + "/tiberius/model.tar.gz"     # deleted once it is unpacked
 TIBERIUS_MODEL_DIR     = DIR_RESOURCES + "/tiberius/model"
 TIBERIUS_MODEL_CONFIG  = TIBERIUS_MODEL_DIR + "/model_config.json"    # the network's settings
@@ -1019,7 +1150,8 @@ SIGNALP6_RESULTS = ANNOTATION_DIR + "/signalp6/prediction_results.txt"
 #                         is the one output the rule can declare (the header of
 #                         funannotate_annotation in 40_annotation.smk has the
 #                         details). Rule cleanup waits for it.
-#   GENEMARK_CHECK      : written by rule genemark_check (41_genemark.smk), a
+#   GENEMARK_CHECK      : written by rule genemark_check (41_genemark.smk), a test
+#                         of the licence key with gmhmme3 -v followed by a
 #                         GeneMark-ES test run on a 200 kb slice, so a dead licence
 #                         key shows up in a minute, not well into the gene
 #                         prediction (see genemark_gate in section 12).
@@ -1068,6 +1200,8 @@ MULTIQC_REPORT = DIR_REPORT + "/multiqc_report.html"   # the run's MultiQC page 
 # ═════════════ 6. Scripts and shared constants ═════════════
 # Every helper script lives in a directory named after the rule file that runs it
 # (workflow/scripts/README.md has the table), and its path is declared here ONCE.
+# The one exception is the helper that the Snakefile itself uses when a run ends, which
+# has a directory of its own, run_outcome/.
 # Moving a script means editing one line, not hunting through the rule files.
 # workflow.basedir is the folder that holds the Snakefile (workflow/), as an
 # absolute path, so these paths work wherever snakemake is started.
@@ -1089,6 +1223,9 @@ MULTIQC_REPORT = DIR_REPORT + "/multiqc_report.html"   # the run's MultiQC page 
 #                             AUGUSTUS models (sections 9d and 12)
 #   SIGNALP6_INSTALL_SCRIPT : rule install_signalp6
 #   CHROQUETAS_AMR_SCRIPT   : rule amr_chroquetas (50_amr.smk)
+#   RUN_OUTCOME_SCRIPT      : no rule: the onsuccess and onerror handlers at the end of
+#                             workflow/Snakefile load it, to record how the run ended in
+#                             RUN_OUTCOME_TSV (section 5)
 WORKFLOW_DIR = workflow.basedir
 SCRIPTS_DIR  = os.path.join(WORKFLOW_DIR, "scripts")
 ONT_ADAPTER_SCRIPT      = os.path.join(SCRIPTS_DIR, "05_ont_adapters", "find_ont_adapter.py")
@@ -1116,6 +1253,7 @@ NORMALIZE_DB_SCRIPT     = os.path.join(SCRIPTS_DIR, "40_annotation", "normalize_
 AUGUSTUS_CHECK_SCRIPT   = os.path.join(SCRIPTS_DIR, "40_annotation", "check_augustus_model.py")
 SIGNALP6_INSTALL_SCRIPT = os.path.join(SCRIPTS_DIR, "45_signalp6", "install_signalp6.py")
 CHROQUETAS_AMR_SCRIPT   = os.path.join(SCRIPTS_DIR, "50_amr", "chroquetas_amr.py")
+RUN_OUTCOME_SCRIPT      = os.path.join(SCRIPTS_DIR, "run_outcome", "run_outcome.py")
 
 # Sample names become file names, wildcards, report labels and the locus-tag prefix
 # funannotate puts on every gene. These characters break paths or make wildcard
@@ -1176,17 +1314,17 @@ def validate_extensions(where, expected, extensions, allowed_suffixes):
     # Returns the single validated extension, or stops with a message. Called by the
     # sample discovery of every mode (section 12).
     if not extensions:
-        sys.exit(f"[FunFlux] {where}: no input files found. Expected names like {expected}.")
+        sys.exit(f"[FunFlux] ERROR {where}: no input files found. Expected names like {expected}.")
     distinct = sorted(set(extensions))
     if len(distinct) != 1:
         sys.exit(
-            f"[FunFlux] {where}: more than one file extension in this folder "
+            f"[FunFlux] ERROR {where}: more than one file extension in this folder "
             f"({', '.join(distinct)}). All files in it must use the same one."
         )
     extension = distinct[0]
     if not extension.endswith(allowed_suffixes):
         sys.exit(
-            f"[FunFlux] {where}: file extension '{extension}' is not recognised "
+            f"[FunFlux] ERROR {where}: file extension '{extension}' is not recognised "
             f"(expected one of: {', '.join(allowed_suffixes)})."
         )
     return extension
@@ -1229,7 +1367,7 @@ def id_from_url(url):
     path = unquote(urlparse(url).path)
     filename = os.path.basename(path)
     if not filename:
-        sys.exit(f"[FunFlux] links.funannotate_link: cannot read a file name from the URL: {url}")
+        sys.exit(f"[FunFlux] ERROR links.funannotate_link: cannot read a file name from the URL: {url}")
     if filename.endswith(".tar.gz"):
         return filename[:-len(".tar.gz")]
     if filename.endswith(".tgz"):
@@ -1250,7 +1388,7 @@ def zenodo_record_from_url(url):
     if len(parts) >= 3 and parts[0] == "records":
         return parts[1]
     sys.exit(
-        "[FunFlux] links.funannotate_link: expected a Zenodo URL of the form "
+        "[FunFlux] ERROR links.funannotate_link: expected a Zenodo URL of the form "
         f"https://zenodo.org/records/<id>/files/<archive>, got: {url}"
     )
 
@@ -1362,10 +1500,10 @@ def _decontam_settings(default_mode):
     # (which keeps auto) know it.
     mode = _mode_word(settings.get("mode"), default_mode)
     if mode == "auto":
-        sys.exit(f"[FunFlux] parameters.decontamination.mode: 'auto' is not available in FunFlux. {_AUTO_MODE_REMOVED_TEXT}")
+        sys.exit(f"[FunFlux] ERROR parameters.decontamination.mode: 'auto' is not available in FunFlux. {_AUTO_MODE_REMOVED_TEXT}")
     if mode not in {"off", "include", "exclude"}:
         sys.exit(
-            "[FunFlux] parameters.decontamination.mode: must be one of off | include | exclude "
+            "[FunFlux] ERROR parameters.decontamination.mode: must be one of off | include | exclude "
             f"(got: {settings.get('mode')!r})"
         )
     settings["mode"] = mode
@@ -1458,7 +1596,7 @@ def _stop_if_not_utf8(key, path):
             handle.read()
     except UnicodeDecodeError:
         sys.exit(
-            f"[FunFlux] parameters.decontamination.{key}: '{path}' is not UTF-8 text. "
+            f"[FunFlux] ERROR parameters.decontamination.{key}: '{path}' is not UTF-8 text. "
             "Save it again as plain text with UTF-8 encoding."
         )
 
@@ -1474,7 +1612,7 @@ def _read_decontam_table(key, path, required_columns):
     # column. Returns the rows, each a dict of column name -> cell text (None for a
     # cell the row does not have). Called twice by _check_decontam_tables.
     if not os.path.isfile(path):
-        sys.exit(f"[FunFlux] parameters.decontamination.{key}: '{path}' is not an existing file.")
+        sys.exit(f"[FunFlux] ERROR parameters.decontamination.{key}: '{path}' is not an existing file.")
     _stop_if_not_utf8(key, path)
     with open(path, "r", encoding="utf-8", newline="") as handle:
         reader = csv.DictReader(handle, delimiter="\t")
@@ -1486,7 +1624,7 @@ def _read_decontam_table(key, path, required_columns):
                 missing_columns.append(column)
         if missing_columns:
             sys.exit(
-                f"[FunFlux] parameters.decontamination.{key}: '{path}' must start with a tab-separated "
+                f"[FunFlux] ERROR parameters.decontamination.{key}: '{path}' must start with a tab-separated "
                 f"header line that has the columns {' and '.join(required_columns)} "
                 f"(missing: {', '.join(missing_columns)})."
             )
@@ -1518,7 +1656,7 @@ def _check_decontam_tables(samples):
     # any other line as a list of genera.
     if exclude_file_path:
         if not os.path.isfile(exclude_file_path):
-            sys.exit(f"[FunFlux] parameters.decontamination.exclude_genera_file: '{exclude_file_path}' is not an existing file.")
+            sys.exit(f"[FunFlux] ERROR parameters.decontamination.exclude_genera_file: '{exclude_file_path}' is not an existing file.")
         _stop_if_not_utf8("exclude_genera_file", exclude_file_path)
 
     # include_genera_by_sample: collect the genera of each sample. A sample may have
@@ -1549,12 +1687,12 @@ def _check_decontam_tables(samples):
             mode = str(row.get("mode") or "").strip().lower()
             if mode == "auto":
                 sys.exit(
-                    f"[FunFlux] parameters.decontamination.sample_overrides: sample '{sample}' has mode 'auto' "
+                    f"[FunFlux] ERROR parameters.decontamination.sample_overrides: sample '{sample}' has mode 'auto' "
                     f"in '{overrides_path}'. Mode auto is not available in FunFlux. {_AUTO_MODE_REMOVED_TEXT}"
                 )
             if mode not in {"", "off", "include", "exclude"}:
                 sys.exit(
-                    f"[FunFlux] parameters.decontamination.sample_overrides: sample '{sample}' has mode '{mode}' "
+                    f"[FunFlux] ERROR parameters.decontamination.sample_overrides: sample '{sample}' has mode '{mode}' "
                     f"in '{overrides_path}'; the mode column must be off, include, exclude or blank "
                     "(blank keeps the run-wide mode)."
                 )
@@ -1587,7 +1725,7 @@ def _check_decontam_tables(samples):
             discard_cell = override_discard[sample]
             if discard_cell and discard_cell not in yes_no_words:
                 sys.exit(
-                    f"[FunFlux] parameters.decontamination.sample_overrides: sample '{sample}' has discard_no_hit "
+                    f"[FunFlux] ERROR parameters.decontamination.sample_overrides: sample '{sample}' has discard_no_hit "
                     f"'{discard_cell}' in '{overrides_path}'; the discard_no_hit column must be true or false "
                     "(also yes/no, on/off, 1/0) or blank (blank keeps the run-wide setting)."
                 )
@@ -1595,7 +1733,7 @@ def _check_decontam_tables(samples):
             samples_without_genus.append(sample)
     if samples_without_genus:
         sys.exit(
-            "[FunFlux] parameters.decontamination: mode include keeps only the genera you name, but no genus "
+            "[FunFlux] ERROR parameters.decontamination: mode include keeps only the genera you name, but no genus "
             f"is given for sample(s) {', '.join(samples_without_genus)}. Name the genus in include_genera, "
             "in include_genera_by_sample (one row per sample) or in the include_genera column of sample_overrides."
         )
@@ -1626,7 +1764,7 @@ _mito = _parameter_block(
 MITO_MODE = _mode_word(_mito.get("mode"), "separate_confirmed")
 if MITO_MODE not in {"off", "report", "separate_confirmed"}:
     sys.exit(
-        "[FunFlux] parameters.mitochondria.mode: must be one of off | report | separate_confirmed "
+        "[FunFlux] ERROR parameters.mitochondria.mode: must be one of off | report | separate_confirmed "
         f"(got: {_mito.get('mode')!r})"
     )
 MITO_MIN_QCOV = _to_float(
@@ -1718,7 +1856,7 @@ if SCREEN and BLAST_MAX_TARGET_SEQS < 5:
 MASKING_METHOD = str(PARAMETERS.get("masking_method") or "tantan").strip().lower()
 if MASKING_METHOD not in {"tantan", "repeatmodeler_repeatmasker"}:
     sys.exit(
-        "[FunFlux] parameters.masking_method: must be tantan | repeatmodeler_repeatmasker "
+        "[FunFlux] ERROR parameters.masking_method: must be tantan | repeatmodeler_repeatmasker "
         f"(got: {PARAMETERS.get('masking_method')!r})"
     )
 REPEATMODELER_QUICK    = _config_bool("parameters.repeatmodeler_quick", PARAMETERS.get("repeatmodeler_quick", True), True)
@@ -1815,7 +1953,7 @@ BUSCO_LINEAGE = str(_busco.get("lineage") or "auto").strip().lower()
 # newest version itself.
 if BUSCO_LINEAGE != "auto" and not re.fullmatch(r"[a-z0-9_]+_odb[0-9]+", BUSCO_LINEAGE):
     sys.exit(
-        "[FunFlux] parameters.busco.lineage: must be 'auto' or a BUSCO lineage name such as "
+        "[FunFlux] ERROR parameters.busco.lineage: must be 'auto' or a BUSCO lineage name such as "
         f"hypocreales_odb12 (got: {_busco.get('lineage')!r}). busco --list-datasets prints "
         "each name with its version after a dot, as in hypocreales_odb12.2: leave out the "
         "dot and the number after it."
@@ -1843,9 +1981,12 @@ else:
 _prediction = _parameter_block("prediction", {"busco_db", "augustus_optimize"})
 PREDICTION_BUSCO_DB = str(_prediction.get("busco_db") or "dikarya").strip()
 if not re.fullmatch(r"[A-Za-z0-9_]+", PREDICTION_BUSCO_DB):
-    sys.exit(f"[FunFlux] parameters.prediction.busco_db: expected a plain dataset name such as dikarya (got: {PREDICTION_BUSCO_DB!r})")
+    sys.exit(f"[FunFlux] ERROR parameters.prediction.busco_db: expected a plain dataset name such as dikarya (got: {PREDICTION_BUSCO_DB!r})")
 # Check the dataset only when the database is already on disk; otherwise the
-# database is about to be downloaded and there is nothing to look at yet.
+# database is about to be downloaded and there is nothing to look at yet. In that
+# case rule normalize_funannotate_db (40_annotation.smk) makes the same check right
+# after the download, with the same message behind its own name, minutes into the
+# run instead of hours later in funannotate predict.
 # The stop message gives the command that adds a set:
 #   funannotate setup -i busco -b <set> -d <database folder> -w
 #   -i busco : download BUSCO sets only. Setup also copies into trained_species/
@@ -1862,7 +2003,7 @@ if not re.fullmatch(r"[A-Za-z0-9_]+", PREDICTION_BUSCO_DB):
 if os.path.isfile(os.path.join(FUNANNOTATEDB, "funannotate-db-info.txt")):
     if not os.path.isdir(os.path.join(FUNANNOTATEDB, PREDICTION_BUSCO_DB)):
         sys.exit(
-            f"[FunFlux] parameters.prediction.busco_db: '{PREDICTION_BUSCO_DB}' is not in the funannotate "
+            f"[FunFlux] ERROR parameters.prediction.busco_db: '{PREDICTION_BUSCO_DB}' is not in the funannotate "
             f"database at '{FUNANNOTATEDB}'. Add it with FunFlux's funannotate conda environment activated "
             "('Other BUSCO sets for gene prediction' in the documentation shows how to find it): "
             f"funannotate setup -i busco -b {PREDICTION_BUSCO_DB} -d {FUNANNOTATEDB} -w"
@@ -1928,9 +2069,11 @@ _augustus_check_spec.loader.exec_module(AUGUSTUS_CHECK)
 # The licence is a key file, ~/.gm_key, that EXPIRES. An expired key does not show
 # up at start-up: gmes_petap.pl only checks that the file exists, and the failure
 # arrives well into funannotate predict as "Your license period has ended".
-# Rule genemark_check (41_genemark.smk) therefore test-runs GeneMark on a small
-# slice of each genome first. When GeneMark is on, this section checks the folder,
-# the gmes_petap.pl program and the key file now, before any job starts.
+# Rule genemark_check (41_genemark.smk) therefore tests the key first, with
+# GeneMark's own key check (gmhmme3 -v, about a second), and then test-runs GeneMark
+# on a small slice of each genome, so an expired key stops the run before gene
+# prediction starts. When GeneMark is on, this section checks the folder, the
+# gmes_petap.pl program and the key file now, before any job starts.
 # GENEMARK_ENABLED decides whether 41_genemark.smk defines its rule and whether
 # funannotate_prediction hands GeneMark to funannotate; GENEMARK_KEY is the key path
 # named in its messages.
@@ -1944,21 +2087,22 @@ if _genemark_mode in {"off", "false", "0", "no", "none", "null"}:
 elif _genemark_mode == "auto":
     GENEMARK_ENABLED = bool(GENEMARKDIR)
 else:
-    sys.exit(f"[FunFlux] parameters.genemark.mode: must be auto | off (got: {_genemark.get('mode')!r})")
+    sys.exit(f"[FunFlux] ERROR parameters.genemark.mode: must be auto | off (got: {_genemark.get('mode')!r})")
 GENEMARK_KEY = os.path.expanduser("~/.gm_key")
 if GENEMARK_ENABLED:
     if not os.path.isabs(GENEMARKDIR):
-        sys.exit("[FunFlux] directories.genemark_dir: must be an absolute path when GeneMark is enabled.")
+        sys.exit("[FunFlux] ERROR directories.genemark_dir: must be an absolute path when GeneMark is enabled.")
     _gmes = os.path.join(GENEMARKDIR, "gmes_petap.pl")
     if not (os.path.isfile(_gmes) and os.access(_gmes, os.X_OK)):
-        sys.exit(f"[FunFlux] directories.genemark_dir: '{GENEMARKDIR}' has no executable gmes_petap.pl.")
+        sys.exit(f"[FunFlux] ERROR directories.genemark_dir: '{GENEMARKDIR}' has no executable gmes_petap.pl.")
     if not os.path.isfile(GENEMARK_KEY):
         sys.exit(
-            f"[FunFlux] GeneMark is enabled but there is no licence key at {GENEMARK_KEY}. Download your key "
+            f"[FunFlux] ERROR directories.genemark_dir: GeneMark is enabled but there is no licence key at {GENEMARK_KEY}. Download your key "
             "from the GeneMark site, or set parameters.genemark.mode: off to run without GeneMark."
         )
-    _note(f"GeneMark-ES is enabled and needs a valid, unexpired licence key at {GENEMARK_KEY}. An expired key "
-          "stops funannotate predict late in the run; renew it before a long run.")
+    _note(f"GeneMark-ES is enabled and needs a valid, unexpired licence key at {GENEMARK_KEY} (a key is valid "
+          "for one year from its download). Rule genemark_check tests the key of every sample before gene "
+          "prediction starts, and an expired key stops the run there.")
 else:
     print("GeneMark-ES: off (funannotate runs its no-GeneMark branch).")
 
@@ -2008,11 +2152,11 @@ if _tiberius_mode in {"on", "true", "yes", "1"}:
 elif _tiberius_mode in {"off", "false", "no", "0", "none", "null"}:
     TIBERIUS_ENABLED = False
 else:
-    sys.exit(f"[FunFlux] parameters.tiberius.mode: must be on | off (got: {_tiberius.get('mode')!r})")
+    sys.exit(f"[FunFlux] ERROR parameters.tiberius.mode: must be on | off (got: {_tiberius.get('mode')!r})")
 TIBERIUS_MODEL_SHA256 = str(_tiberius.get("model_sha256") or TIBERIUS_DEFAULT_MODEL_SHA256).strip().lower()
 if not re.fullmatch(r"[0-9a-f]{64}", TIBERIUS_MODEL_SHA256):
     sys.exit(
-        "[FunFlux] parameters.tiberius.model_sha256: expected the SHA-256 checksum of the model archive, "
+        "[FunFlux] ERROR parameters.tiberius.model_sha256: expected the SHA-256 checksum of the model archive, "
         f"64 characters 0-9 and a-f (got: {_tiberius.get('model_sha256')!r})"
     )
 if TIBERIUS_ENABLED:
@@ -2023,11 +2167,15 @@ else:
 # ── 9f. SignalP 6 (optional, licensed) ──
 # SignalP 6 predicts which proteins are secreted. It is proprietary DTU software: a
 # licensed user downloads the official archive by hand, and the workflow installs that
-# exact local archive into its own conda environment. It never downloads SignalP and
-# never contains a DTU URL.
+# exact local archive into the output folder (SIGNALP6_PACKAGE_DIR, section 5), never
+# into a conda environment. It never downloads SignalP and never contains a DTU URL.
 #   mode              : off (the default; an empty value, false, no, none or null
 #                       also mean off) | fast | slow | slow-sequential.
-#   archive_sha256    : optional checksum of the archive, checked by the installer.
+#   archive_sha256    : optional SHA-256 checksum of the archive (the fingerprint
+#                       described at rule funannotate_db): empty, or 64 characters 0-9
+#                       and a-f (capitals are accepted and lowered). Its form is checked
+#                       now, like that of the other checksum settings; rule
+#                       install_signalp6 compares it with the archive itself.
 #   torch_num_threads : threads for SignalP's neural network, and the thread count of
 #                       rule signalp6_annotation (default: CPUS or 8, whichever is
 #                       smaller). A larger number may be set, up to CPUS; a number
@@ -2050,16 +2198,27 @@ elif _signalp6_mode in {"fast", "slow", "slow-sequential"}:
     SIGNALP6_MODE = _signalp6_mode
 else:
     sys.exit(
-        "[FunFlux] parameters.signalp6.mode: must be off | fast | slow | slow-sequential "
+        "[FunFlux] ERROR parameters.signalp6.mode: must be off | fast | slow | slow-sequential "
         f"(got: {_signalp6.get('mode')!r})"
+    )
+# The checksum: empty means "none given" (the installer then only records the archive's
+# checksum); anything else must have the form of a SHA-256 checksum. Checked whatever the
+# mode, like the other SignalP settings and the other checksums, so that a shortened or
+# mistyped value stops the run here, before any job starts, and not later, when
+# install_signalp6 runs.
+if SIGNALP6_ARCHIVE_SHA256 and not re.fullmatch(r"[0-9a-f]{64}", SIGNALP6_ARCHIVE_SHA256):
+    sys.exit(
+        "[FunFlux] ERROR parameters.signalp6.archive_sha256: must be empty or the SHA-256 checksum of the "
+        "SignalP 6 archive, 64 hexadecimal characters, the first field that sha256sum <archive> prints "
+        f"(got: {_signalp6.get('archive_sha256')!r})"
     )
 if SIGNALP6_ENABLED:
     if not SIGNALP6_ARCHIVE:
-        sys.exit("[FunFlux] files.signalp6_archive: required when parameters.signalp6.mode is not off.")
+        sys.exit("[FunFlux] ERROR files.signalp6_archive: required when parameters.signalp6.mode is not off.")
     if not os.path.isabs(SIGNALP6_ARCHIVE):
-        sys.exit("[FunFlux] files.signalp6_archive: must be an absolute path to the official DTU archive.")
+        sys.exit("[FunFlux] ERROR files.signalp6_archive: must be an absolute path to the official DTU archive.")
     if not os.path.isfile(SIGNALP6_ARCHIVE):
-        sys.exit(f"[FunFlux] files.signalp6_archive: '{SIGNALP6_ARCHIVE}' is not a readable file.")
+        sys.exit(f"[FunFlux] ERROR files.signalp6_archive: '{SIGNALP6_ARCHIVE}' is not a readable file.")
 # The thread count is capped at CPUS (resources.threads, the budget of the whole
 # run) with capped_cpus (section 4), so that SignalP stays within that budget like
 # every other rule. Snakemake itself only lowers a rule's threads to --cores, and
@@ -2103,7 +2262,7 @@ elif HAS_SHORT_READS:
         _kmers = [int(k) for k in _kmers_text.split(",")]
     except ValueError:
         sys.exit(
-            "[FunFlux] parameters.spades_kmers: expected auto, or whole numbers separated by commas "
+            "[FunFlux] ERROR parameters.spades_kmers: expected auto, or whole numbers separated by commas "
             f"(got: {_kmers_value!r})."
         )
     # Every k must be odd, at least 1 and below 128 ...
@@ -2111,7 +2270,7 @@ elif HAS_SHORT_READS:
     # ... and the list strictly ascending: sorted, with no k given twice.
     _kmers_ascending = _kmers == sorted(set(_kmers))
     if _kmer_not_allowed or not _kmers_ascending:
-        sys.exit(f"[FunFlux] parameters.spades_kmers: every k must be odd and below 128, and the list ascending (got: {_kmers_text}).")
+        sys.exit(f"[FunFlux] ERROR parameters.spades_kmers: every k must be odd and below 128, and the list ascending (got: {_kmers_text}).")
     SPADES_KMERS = _kmers_text
 
 # ── 9h. The contig summary (25_contig_summary.smk) ──
@@ -2179,7 +2338,7 @@ else:
     CONTIG_SUMMARY_TELOMERE_MOTIF = CONTIG_SUMMARY_TELOMERE_MOTIF.upper()
     if not re.fullmatch(r"[ACGT]{4,30}", CONTIG_SUMMARY_TELOMERE_MOTIF):
         sys.exit(
-            "[FunFlux] parameters.contig_summary.telomere_motif: must be auto (the unit is chosen from "
+            "[FunFlux] ERROR parameters.contig_summary.telomere_motif: must be auto (the unit is chosen from "
             "the data) or the telomere repeat unit of the species, 4 to 30 letters A, C, G and T, such "
             f"as TTAGGG (got: {_contig_summary.get('telomere_motif')!r})"
         )
@@ -2189,7 +2348,7 @@ TELOMERE_DB_DEFAULT_SHA256 = "1d4f5c8c2cce6a76aaa8de01602317a8e0b8d0401711b96f3c
 TELOMERE_DB_SHA256 = str(_contig_summary.get("telomere_db_sha256") or TELOMERE_DB_DEFAULT_SHA256).strip().lower()
 if not re.fullmatch(r"[0-9a-f]{64}", TELOMERE_DB_SHA256):
     sys.exit(
-        "[FunFlux] parameters.contig_summary.telomere_db_sha256: must be the SHA-256 checksum of the "
+        "[FunFlux] ERROR parameters.contig_summary.telomere_db_sha256: must be the SHA-256 checksum of the "
         f"telomere database file, 64 hexadecimal characters (got: {_contig_summary.get('telomere_db_sha256')!r})"
     )
 # The checksum of UniVec build 10.1 (https://ftp.ncbi.nlm.nih.gov/pub/UniVec/archive/10.1/UniVec);
@@ -2198,7 +2357,7 @@ UNIVEC_DEFAULT_SHA256 = "687d8aa872d4ee215c9e0b3b004d0ee709fb243436d36d159a3f0ac
 UNIVEC_SHA256 = str(_contig_summary.get("univec_sha256") or UNIVEC_DEFAULT_SHA256).strip().lower()
 if not re.fullmatch(r"[0-9a-f]{64}", UNIVEC_SHA256):
     sys.exit(
-        "[FunFlux] parameters.contig_summary.univec_sha256: must be the SHA-256 checksum of the "
+        "[FunFlux] ERROR parameters.contig_summary.univec_sha256: must be the SHA-256 checksum of the "
         f"UniVec file, 64 hexadecimal characters (got: {_contig_summary.get('univec_sha256')!r})"
     )
 CONTIG_SUMMARY_TELOMERE_WINDOW = _to_int(
@@ -2336,7 +2495,7 @@ if _chroquetas_mode in {"on", "true", "yes", "1"}:
 elif _chroquetas_mode in {"off", "false", "no", "0", "none", "null"}:
     AMR_ENABLED = False
 else:
-    sys.exit(f"[FunFlux] parameters.amr.chroquetas: must be on | off (got: {_amr.get('chroquetas')!r})")
+    sys.exit(f"[FunFlux] ERROR parameters.amr.chroquetas: must be on | off (got: {_amr.get('chroquetas')!r})")
 
 # The mitochondrial code, kept as text: "auto", or the number written as text. The word auto
 # is accepted in any case. Anything else must be the number of an NCBI genetic code; a YAML
@@ -2352,7 +2511,7 @@ if _mito_code_value is None:
 else:
     _mito_code_text = str(_mito_code_value).strip()
 _mito_code_message = (
-    "[FunFlux] parameters.amr.mito_genetic_code: must be auto or the number of an NCBI genetic code: "
+    "[FunFlux] ERROR parameters.amr.mito_genetic_code: must be auto or the number of an NCBI genetic code: "
     f"1-6, 9-16 or 21-33 (got: {_mito_code_value!r})"
 )
 if _mito_code_text == "" or _mito_code_text.lower() == "auto":
@@ -2370,7 +2529,7 @@ CHROQUETAS_SCRIPT_SHA256 = str(
 ).strip().lower()
 if not re.fullmatch(r"[0-9a-f]{64}", CHROQUETAS_SCRIPT_SHA256):
     sys.exit(
-        "[FunFlux] parameters.amr.chroquetas_script_sha256: must be the SHA-256 checksum of ChroQueTas.sh, "
+        "[FunFlux] ERROR parameters.amr.chroquetas_script_sha256: must be the SHA-256 checksum of ChroQueTas.sh, "
         f"64 hexadecimal characters (got: {_amr.get('chroquetas_script_sha256')!r})"
     )
 CHROQUETAS_DB_SHA256 = str(
@@ -2378,7 +2537,7 @@ CHROQUETAS_DB_SHA256 = str(
 ).strip().lower()
 if not re.fullmatch(r"[0-9a-f]{64}", CHROQUETAS_DB_SHA256):
     sys.exit(
-        "[FunFlux] parameters.amr.chroquetas_db_sha256: must be the SHA-256 checksum of the FungAMR database "
+        "[FunFlux] ERROR parameters.amr.chroquetas_db_sha256: must be the SHA-256 checksum of the FungAMR database "
         f"archive, 64 hexadecimal characters (got: {_amr.get('chroquetas_db_sha256')!r})"
     )
 if AMR_ENABLED:
@@ -2460,7 +2619,7 @@ UNITEURL = _optional_text("links", "unite_its_link")
 if UNITEDB and UNITEURL:
     _note("directories.unite_db is set, so links.unite_its_link is not used.")
 if not UNITEDB and not UNITEURL:
-    sys.exit("[FunFlux] links.unite_its_link: required, unless directories.unite_db names a local UNITE copy.")
+    sys.exit("[FunFlux] ERROR links.unite_its_link: required, unless directories.unite_db names a local UNITE copy.")
 
 if TIBERIUS_ENABLED:
     TIBERIUS_MODEL_URL = _required_text("links", "tiberius_model_link")
@@ -2519,7 +2678,7 @@ if HAS_LONG_READS:
     # (assembly.fasta plus the evidence and provenance tables).
     LONG_READ_ASSEMBLER = str(_lr.get("assembler") or "hifiasm").strip().lower()
     if LONG_READ_ASSEMBLER not in {"hifiasm", "flye"}:
-        sys.exit(f"[FunFlux] {_lr_name}.assembler: must be hifiasm | flye (got: {_lr.get('assembler')!r})")
+        sys.exit(f"[FunFlux] ERROR {_lr_name}.assembler: must be hifiasm | flye (got: {_lr.get('assembler')!r})")
 
     # ── Medaka (ONT only) ──
     # Medaka polishes an ONT assembly with the reads. Its model must match how the
@@ -2549,12 +2708,12 @@ if HAS_LONG_READS:
     _flye_mode = str(_lr.get("flye_input_mode") or "auto").strip().lower()
     if _flye_mode == "pacbio-hifi":
         sys.exit(
-            f"[FunFlux] {_lr_name}.flye_input_mode: 'pacbio-hifi' is not a value any more. FunFlux decides "
+            f"[FunFlux] ERROR {_lr_name}.flye_input_mode: 'pacbio-hifi' is not a value any more. FunFlux decides "
             "per sample from the file name: name PacBio HiFi reads {sample}_pacbio.fastq.gz and they get "
             "Flye --pacbio-hifi automatically."
         )
     if _flye_mode not in {"auto", *FLYE_MODE_MAP}:
-        sys.exit(f"[FunFlux] {_lr_name}.flye_input_mode: must be auto | nano-raw | nano-hq (got: {_lr.get('flye_input_mode')!r})")
+        sys.exit(f"[FunFlux] ERROR {_lr_name}.flye_input_mode: must be auto | nano-raw | nano-hq (got: {_lr.get('flye_input_mode')!r})")
     if _flye_mode == "auto":
         if has_explicit_medaka_model(MEDAKA_MODEL) and "fast" in str(MEDAKA_MODEL).lower():
             FLYE_ONT_FLAG = "--nano-raw"
@@ -2592,7 +2751,7 @@ if HAS_LONG_READS:
         FILTLONG_TARGET_BASES = str(_target_bases).strip()
         if not re.fullmatch(r"\d+(?:\.\d+)?(?:[kKmMgG](?:[bB])?)?", FILTLONG_TARGET_BASES):
             sys.exit(
-                f"[FunFlux] {_lr_name}.filtlong.target_bases: must be empty or a size such as "
+                f"[FunFlux] ERROR {_lr_name}.filtlong.target_bases: must be empty or a size such as "
                 f"1500000000 or 1.5g (got: {_target_bases!r})"
             )
     # The cap as Filtlong's command line takes it: "--target_bases 1.5g", or empty when
@@ -2638,12 +2797,12 @@ if HAS_LONG_READS:
         _ont_sequence = ONT_ADAPTER_MODULE.clean_sequence(_ont_adapter)
         if _ont_sequence is None or not 20 <= len(_ont_sequence) <= 200:
             sys.exit(
-                f"[FunFlux] {_lr_name}.ont_adapter: write detect, off, or the sequence to trim "
+                f"[FunFlux] ERROR {_lr_name}.ont_adapter: write detect, off, or the sequence to trim "
                 f"(20 to 200 bases of A, C, G and T; got: {_ont_adapter!r})"
             )
         if ONT_ADAPTER_MODULE.is_tandem_repeat(_ont_sequence):
             sys.exit(
-                f"[FunFlux] {_lr_name}.ont_adapter: {_ont_sequence} is a short unit repeated end to end "
+                f"[FunFlux] ERROR {_lr_name}.ont_adapter: {_ont_sequence} is a short unit repeated end to end "
                 "(a telomere repeat, for example), not an adapter. Trimming it would cut real genome "
                 "from the read ends."
             )
@@ -2682,7 +2841,7 @@ if HAS_LONG_READS:
     if not _is_empty_value(_genome_size) and str(_genome_size).strip() != "0":
         _genome_size = str(_genome_size).strip()
         if not re.fullmatch(r"\d+(?:\.\d+)?(?:[kKmMgG])?", _genome_size):
-            sys.exit(f"[FunFlux] {_lr_name}.hifiasm.genome_size: must be empty or a size such as 40000000 or 40m (got: {_genome_size!r})")
+            sys.exit(f"[FunFlux] ERROR {_lr_name}.hifiasm.genome_size: must be empty or a size such as 40000000 or 40m (got: {_genome_size!r})")
         _hifiasm_args += ["--hg-size", _genome_size]
     # purge_dups: how aggressively duplicated haplotypes are purged (-l: 0 = off .. 3).
     # auto (or an empty value, default, none, null) keeps hifiasm's own choice: no -l.
@@ -2705,7 +2864,7 @@ if HAS_LONG_READS:
     if not _is_empty_value(_telomere):
         _telomere = str(_telomere).strip().upper()
         if not re.fullmatch(r"[ACGTRYSWKMBDHVN]+", _telomere):
-            sys.exit(f"[FunFlux] {_lr_name}.hifiasm.telomere_motif: must be empty or a DNA/IUPAC motif (got: {_telomere!r})")
+            sys.exit(f"[FunFlux] ERROR {_lr_name}.hifiasm.telomere_motif: must be empty or a DNA/IUPAC motif (got: {_telomere!r})")
         _hifiasm_args += ["--telo-m", _telomere]
     # The part of the hifiasm command line that is the same for every sample. The one
     # per-sample difference (--ont for ONT reads) is added in section 13.
@@ -2774,12 +2933,12 @@ KNOWN_PARAMETER_KEYS = {
 for _key in sorted(PARAMETERS):
     if _key in MOVED_LONG_READ_KEYS:
         sys.exit(
-            f"[FunFlux] parameters.{_key}: this setting moved into the block named after your mode: "
+            f"[FunFlux] ERROR parameters.{_key}: this setting moved into the block named after your mode: "
             f"parameters.longread.{MOVED_LONG_READ_KEYS[_key]} or parameters.hybrid.{MOVED_LONG_READ_KEYS[_key]}."
         )
     if _key not in KNOWN_PARAMETER_KEYS:
         sys.exit(
-            f"[FunFlux] parameters.{_key}: unknown setting (a typo?). Known settings: "
+            f"[FunFlux] ERROR parameters.{_key}: unknown setting (a typo?). Known settings: "
             f"{', '.join(sorted(KNOWN_PARAMETER_KEYS - {'genus'}))}."
         )
 
@@ -2802,9 +2961,9 @@ def _require_input_dir(config_key):
     # never changes (section 3).
     value = _optional_text("input", config_key)
     if not value:
-        sys.exit(f"[FunFlux] mode={MODE} requires input.{config_key} to be set in the config.")
+        sys.exit(f"[FunFlux] ERROR input.{config_key}: required in mode {MODE}, but it is missing or empty in the config.")
     if not os.path.isdir(value):
-        sys.exit(f"[FunFlux] input.{config_key}: '{value}' is not an existing directory.")
+        sys.exit(f"[FunFlux] ERROR input.{config_key}: '{value}' is not an existing directory.")
     return value
 
 
@@ -2819,7 +2978,7 @@ def _check_sample_names(samples):
         bad = sorted(set(char for char in sample if char in BAD_CHARS))
         if bad:
             sys.exit(
-                f"[FunFlux] sample name '{sample}' contains characters that are not allowed "
+                f"[FunFlux] ERROR input: sample name '{sample}' contains characters that are not allowed "
                 f"({' '.join(repr(char) for char in bad)}). Rename the input files."
             )
         if not re.fullmatch(LOCUS_TAG_PATTERN, sample):
@@ -2838,7 +2997,7 @@ def _require_r2_mates(samples, illumina_dir, short_extn):
     for sample in samples:
         r2_path = os.path.join(illumina_dir, f"{sample}_R2.{short_extn}")
         if not os.path.exists(r2_path):
-            sys.exit(f"[FunFlux] input.illumina_dir: sample '{sample}' has an R1 file but no R2 mate: {r2_path}")
+            sys.exit(f"[FunFlux] ERROR input.illumina_dir: sample '{sample}' has an R1 file but no R2 mate: {r2_path}")
 
 
 def _discover_long_reads(directory):
@@ -2858,7 +3017,7 @@ def _discover_long_reads(directory):
         for sample, extension in zip(samples, exts):
             if sample in found:
                 sys.exit(
-                    f"[FunFlux] sample '{sample}' has both _{found[sample][0]} and _{technology} files "
+                    f"[FunFlux] ERROR input.longread_dir: sample '{sample}' has both _{found[sample][0]} and _{technology} files "
                     f"in {directory}. Provide one long-read technology per sample."
                 )
             found[sample] = (technology, extension)
@@ -2927,7 +3086,7 @@ elif MODE == "hybrid":
     _missing_long = sorted(set(_short_samples) - set(_found))
     _missing_short = sorted(set(_found) - set(_short_samples))
     if _missing_long or _missing_short:
-        _lines = ["[FunFlux] hybrid mode needs Illumina and long reads for every sample."]
+        _lines = ["[FunFlux] ERROR input: hybrid mode needs Illumina and long reads for every sample."]
         if _missing_long:
             _lines.append("  No _ont or _pacbio file for: " + ", ".join(_missing_long))
         if _missing_short:
@@ -2969,7 +3128,7 @@ def parse_annotation_file(annotation_file):
     # protein files or the model names; the checks after the lookup functions below
     # do that, for the samples of this run only. Called once, just below (ANNOTATIONS).
     if not os.path.isfile(annotation_file):
-        sys.exit(f"[FunFlux] files.annotation_params: '{annotation_file}' not found.")
+        sys.exit(f"[FunFlux] ERROR files.annotation_params: '{annotation_file}' not found.")
     annotations = {}
     with open(annotation_file, "r") as handle:
         for line_number, line in enumerate(handle, start=1):
@@ -2984,7 +3143,7 @@ def parse_annotation_file(annotation_file):
             # empty arrives here with three columns.
             if len(fields) not in (3, 4):
                 sys.exit(
-                    f"[FunFlux] files.annotation_params: line {line_number} has {len(fields)} tab-separated "
+                    f"[FunFlux] ERROR files.annotation_params: line {line_number} has {len(fields)} tab-separated "
                     "columns; expected 3 or 4 (sample, species, proteins and, optionally, augustus_species)."
                 )
             sample, species, protein_file = fields[:3]
@@ -2995,7 +3154,7 @@ def parse_annotation_file(annotation_file):
             # Absolute, like every other user-supplied path (see the databases in section 3).
             protein_file = os.path.abspath(protein_file)
             if sample in annotations:
-                sys.exit(f"[FunFlux] files.annotation_params: sample '{sample}' appears more than once (line {line_number}).")
+                sys.exit(f"[FunFlux] ERROR files.annotation_params: sample '{sample}' appears more than once (line {line_number}).")
             annotations[sample] = {
                 "species_name": species,
                 "protein_file": protein_file,
@@ -3073,7 +3232,8 @@ def funannotate_proteins(wildcards):
 
 
 def genemark_gate(wildcards):
-    # The file that proves GeneMark-ES started on a test slice of this sample's genome.
+    # The file that proves GeneMark-ES accepted its licence key and started on a test
+    # slice of this sample's genome (rule genemark_check).
     # funannotate_prediction lists it as an input when GeneMark is switched on, so an
     # expired licence key stops the run before gene prediction begins instead of well
     # into it. With GeneMark off it returns an empty list, which Snakemake
@@ -3131,19 +3291,22 @@ def funannotate_gff3(wildcards):
 # for a sample that is not in this batch cannot stop the run.
 for _sample in SAMPLES:
     if _sample not in ANNOTATIONS:
-        sys.exit(f"[FunFlux] files.annotation_params: sample '{_sample}' has no row in '{ANNOTATION}'.")
+        sys.exit(f"[FunFlux] ERROR files.annotation_params: sample '{_sample}' has no row in '{ANNOTATION}'.")
     _protein_file = ANNOTATIONS[_sample]["protein_file"]
     if not os.path.isfile(_protein_file):
-        sys.exit(f"[FunFlux] files.annotation_params: protein file '{_protein_file}' of sample '{_sample}' does not exist.")
+        sys.exit(f"[FunFlux] ERROR files.annotation_params: protein file '{_protein_file}' of sample '{_sample}' does not exist.")
     if os.path.getsize(_protein_file) == 0:
-        sys.exit(f"[FunFlux] files.annotation_params: protein file '{_protein_file}' of sample '{_sample}' is empty.")
+        sys.exit(f"[FunFlux] ERROR files.annotation_params: protein file '{_protein_file}' of sample '{_sample}' is empty.")
 
 # The AUGUSTUS model of each sample of this batch (section 9d). When the database is
 # already on disk (it has its index file), check_augustus_model.py decides now what
 # funannotate will do, exactly as rule augustus_model_check will, and a named model that
 # is not there stops the run. When the database is not on disk yet, only the characters
 # of a name can be checked now; the rule checks the rest right after the download. One
-# line then says what AUGUSTUS will do for each sample.
+# line then says what AUGUSTUS will do for each sample. The script gives the reason of a
+# stop without the "[FunFlux] ERROR ..." prefix, because the rule, which runs the same
+# functions later, names itself there; here, before any rule runs, the stop names the
+# setting to fix, files.annotation_params.
 _funannotate_db_on_disk = os.path.isfile(os.path.join(FUNANNOTATEDB, "funannotate-db-info.txt"))
 _augustus_plan = []
 _samples_with_model = []
@@ -3155,7 +3318,7 @@ for _sample in SAMPLES:
         if _model:
             _problem = AUGUSTUS_CHECK.model_problem(_sample, _model, None)
             if _problem:
-                sys.exit(_problem)
+                sys.exit(f"[FunFlux] ERROR files.annotation_params: {_problem}")
             _augustus_plan.append(f"{_sample} names the stored model {_model} (checked once the database is unpacked)")
         # Even an empty column 4 is decided only then: funannotate would use a model the
         # database holds under the sample's own name instead of training.
@@ -3168,7 +3331,7 @@ for _sample in SAMPLES:
         _sample, ANNOTATIONS[_sample]["species_name"], _model, FUNANNOTATEDB, PREDICTION_AUGUSTUS_OPTIMIZE
     )
     if _problem:
-        sys.exit(_problem)
+        sys.exit(f"[FunFlux] ERROR files.annotation_params: {_problem}")
     if _mode == AUGUSTUS_CHECK.MODE_STORED:
         _augustus_plan.append(f"{_sample} uses the stored model {_model_used}")
     elif _mode == AUGUSTUS_CHECK.MODE_OWN_STORED:

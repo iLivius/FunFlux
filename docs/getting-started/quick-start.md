@@ -191,8 +191,8 @@ snakemake --sdm conda --cores 24 --configfile config/config_custom.yaml -n
 
 `-n` builds the plan and stops. FunFlux checks the configuration and the input files before it
 plans any job, so the dry run takes seconds and writes nothing to `output_dir`. It stops at the
-first problem with a `[FunFlux]` line that names the key, file or sample to fix. For the example
-it prints, after the banner:
+first problem with a `[FunFlux] ERROR` line that names the key, file or sample to fix. For the
+example it prints, after the banner:
 
 ```text
 Mode: contigs — Annotation of fungal genome assemblies you already have.
@@ -208,6 +208,9 @@ AUGUSTUS: SAMPLE1 is trained on its BUSCO genes (checked once the database is un
 ```
 
 The `Decontamination mode` line is printed in every run, and without the screen it has no effect.
+Other settings add or change some lines: with GeneMark-ES enabled, for example, a
+`[FunFlux] NOTE: GeneMark-ES is enabled ...` line takes the place of `GeneMark-ES: off`. The
+lines of the main settings are listed under [Dry run](../reference/running.md#dry-run).
 
 Snakemake then prints `Conda environment ... will be created.` for every environment not built
 yet (15 here), followed by the jobs it plans:
@@ -257,7 +260,7 @@ other settings change the plan as follows:
 |---|---|
 | funannotate database already in `funannotate_db` | no `funannotate_db` |
 | `directories.antismash_db` or `directories.unite_db` set | `antismash_db_local` or `unite_db_local` instead of the download job |
-| GeneMark-ES on | `genemark_check` per sample: GeneMark-ES on a 200 kb slice of the masked genome before gene prediction (about a minute), so that an expired licence key stops the run before `funannotate predict` starts instead of partway through it |
+| GeneMark-ES on | `genemark_check` per sample: a test of the licence key, then GeneMark-ES on a 200 kb slice of the masked genome, before gene prediction (about a minute), so that an expired licence key stops the run before `funannotate predict` starts instead of partway through it |
 | SignalP 6 on | `install_signalp6` once, `signalp6_annotation` per sample |
 | `parameters.tiberius.mode: off` | no `tiberius_model`, and no `tiberius_prediction` and `tiberius_gff3` per sample |
 | `parameters.its.unite_identified_only: false` | no `unite_identified`: SINTAX classifies against the whole UNITE release |
@@ -307,6 +310,12 @@ nodes without internet, are described on [On a cluster](../reference/running.md#
 Snakemake keeps its records and the conda environments in `.snakemake/` inside the launch folder.
 Launch from the same folder every time, or add `--conda-prefix /path/to/conda_envs`, so that the
 environments are built once.
+
+When every job has worked, the run ends with `[FunFlux] RUN SUCCEEDED: every requested file is
+complete`. When a job failed, a `[FunFlux] ERROR run: ...` line among the last lines lists the
+failed jobs and their logs; in a batch, a NOTE about a partial MultiQC report can follow it.
+`logs/run_outcome.tsv` keeps the outcome of every run that ran jobs
+([Whether a run succeeded](../reference/running.md#whether-a-run-succeeded)).
 
 After an interruption, run the same command: finished jobs are kept and the rest is redone.
 Snakemake asks for `--unlock` after a killed run, and for `--rerun-incomplete` when a job left
@@ -369,7 +378,7 @@ table with an underscore for the space.
 | SignalP 6 | `04.annotation/{sample}/signalp6/prediction_results.txt` |
 | Antifungal resistance mutations, with the AMR screen on | `05.amr/{sample}/amr_summary.tsv` |
 | QUAST and BUSCO of all samples on one page | `06.report/multiqc_report.html` |
-| Logs, one per rule and sample | `logs/` |
+| Logs, one per rule and sample; how each run ended (`run_outcome.tsv`); the time and memory of the main heavy steps (`benchmarks/`) | `logs/` |
 
 QUAST, BUSCO and the ITS files use the contig names of `contigs_final.fasta`, while the annotation
 uses the `scaffold_N` names. The `annotated_as` column of
@@ -378,15 +387,15 @@ uses the `scaffold_N` names. The `annotated_as` column of
 
 ## Run time and disk
 
-As the table below shows, plan for several hours per genome and for about 16 GB of memory for
-Tiberius.
+As the table below shows, plan for several hours per genome and for at least 32 GB of memory.
 
 | What | Time, memory or space |
 |---|---|
 | One fungal genome in `contigs` mode | several hours |
+| Memory, one sample at a time | at least 32 GB with the default settings, 64 GB to be comfortable ([Memory](installation.md#memory)) |
 | InterProScan | usually a few hours for a fungal proteome |
 | Tiberius | about half an hour for a 40 Mb genome, with about 16 GB of memory |
-| Output folder of one sample | in the order of 10 GB |
+| Output folder of one sample | in the order of 10 GB, and about 3.5 GB more while its genes are predicted ([Temporary files and TMPDIR](installation.md#tmpdir)) |
 | A downloaded antiSMASH database | about 9.4 GB more in `00.resources/` |
 | funannotate database, outside the output folder | 8.1 GB |
 | conda environments, outside the output folder | about 20 GB for the 15 of the example, 22 GB with SignalP 6 |

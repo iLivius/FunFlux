@@ -122,6 +122,10 @@ repeats and take far longer.
 | `tantan` (default) | `tantan contigs_sort.fasta > contigs_mask.fasta` | tandem repeats and low-complexity sequence | seconds | 1 |
 | `repeatmodeler_repeatmasker` | `BuildDatabase -name {sample}_rm`, `RepeatModeler -database {sample}_rm -threads {threads}`, then `RepeatMasker -pa {threads} -xsmall -lib {sample}_rm-families.fa` | the repeat families RepeatModeler finds in this genome (interspersed repeats such as transposons), plus simple repeats and low-complexity sequence | tens of minutes or more | at most 12 ([below](#repeatmodeler-settings)) |
 
+With tantan, `repeat_masking` reserves one thread, all that tantan uses: it takes 7 seconds on the
+42.6 Mb genome of *Botrytis cinerea* B05.10. With RepeatModeler and RepeatMasker it reserves 12, or
+`resources.threads` when that is smaller.
+
 RepeatMasker masks with the library RepeatModeler built from the genome itself, so no Dfam or
 RepBase library is needed. The library is `{sample}_rm-families.fa`, or RepeatModeler's
 `consensi.fa.classified` when that file is missing or empty. When neither holds a sequence, the
@@ -169,4 +173,5 @@ renamed and masked.
 | `repeatmasking/` | deleted and created anew at every start of the rule; empty with tantan. With RepeatModeler: the BLAST database `{sample}_rm.*`, the library `{sample}_rm-families.fa` with its alignments `.stk`, RepeatModeler's working folder `RM_*`, and RepeatMasker's `contigs_sort.fasta.out` (every masked repeat), `.tbl` (masked bases by repeat class) and `.masked` | you |
 
 The logs of the two steps are `logs/funannotate_preprocess_{sample}.log` and
-`logs/repeat_masking_{sample}.log`.
+`logs/repeat_masking_{sample}.log`. With tantan the second one stays empty when the step works,
+because tantan prints nothing unless it fails.

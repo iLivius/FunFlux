@@ -162,7 +162,7 @@ if MEDAKA_SAMPLES:
                 -t {threads} \
                 -m "$model" \
                 -o {output.consensus_dir} > {log} 2>&1 || {{
-                echo "[FunFlux] long_read_consensus: Medaka failed for sample {wildcards.sample} with model '$model' (the line in {input.model}); the Medaka messages are in {log}. The model itself passed rule check_medaka_model, so look there for another cause (memory, a damaged read file). To run without polishing, set parameters.longread.medaka_model to false." | tee -a {log} >&2
+                echo "[FunFlux] ERROR long_read_consensus {wildcards.sample}: Medaka failed with model '$model' (the line in {input.model}); the Medaka messages are in {log}. The model itself passed rule check_medaka_model, so look there for another cause (memory, a damaged read file). To run without polishing, set parameters.longread.medaka_model to false." | tee -a {log} >&2
                 exit 1
             }}
             """

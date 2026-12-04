@@ -157,9 +157,10 @@ rule filter_long_reads:
 # NanoPlot is only a report. No later step needs its result, so a NanoPlot crash must not
 # stop a batch that may spend days on assembly and annotation. The output folder is
 # created first (so the rule's declared output exists whatever happens), NanoPlot is
-# allowed to fail (the part after || runs only then), and a [FunFlux] line in the log says
-# what happened. The job still counts as successful, and MultiQC simply has no NanoPlot
-# row for that sample. The same guard protects QUAST and Qualimap (shared/20_qc.smk).
+# allowed to fail (the part after || runs only then), and a [FunFlux] WARNING line in
+# the log says what happened. The job still counts as successful, and MultiQC simply has
+# no NanoPlot row for that sample. The same guard protects QUAST and Qualimap
+# (shared/20_qc.smk).
 #
 # v1 -> v2: the NanoPlot command is FunFluxL's plus --no_static (see above; FunFluxL also
 # wrote the plots as PNG); the CPU count is now Snakemake's own threads: (capped at 8),
@@ -189,7 +190,7 @@ rule raw_long_read_qc:
             --prefix "{wildcards.sample}_" \
             --outdir {output.qc_dir} > {log} 2>&1 || {{
             echo "" >> {log}
-            echo "[FunFlux] raw_long_read_qc: NanoPlot exited with an error for sample {wildcards.sample}. NanoPlot is only a report that no other step reads, so the run continues; the raw read QC will be missing from the MultiQC page for this sample. See the NanoPlot messages above." >> {log}
+            echo "[FunFlux] WARNING raw_long_read_qc {wildcards.sample}: NanoPlot exited with an error. NanoPlot is only a report that no other step reads, so the run continues; the raw read QC will be missing from the MultiQC page for this sample. See the NanoPlot messages above." >> {log}
         }}
         """
 
@@ -210,7 +211,7 @@ rule raw_long_read_qc:
 # Log:         NanoPlot's own messages.
 #
 # Non-fatal, like raw_long_read_qc: a NanoPlot failure leaves an empty folder and a
-# [FunFlux] line in the log, and the run goes on.
+# [FunFlux] WARNING line in the log, and the run goes on.
 #
 # v1 -> v2: as for raw_long_read_qc. The folder moved from
 # 01.pre-processing/read_qc/{sample}/filt_read_qc to the sample's long-read folder.
@@ -236,6 +237,6 @@ rule filtered_long_read_qc:
             --prefix "{wildcards.sample}_" \
             --outdir {output.qc_dir} > {log} 2>&1 || {{
             echo "" >> {log}
-            echo "[FunFlux] filtered_long_read_qc: NanoPlot exited with an error for sample {wildcards.sample}. NanoPlot is only a report that no other step reads, so the run continues; the filtered read QC will be missing from the MultiQC page for this sample. See the NanoPlot messages above." >> {log}
+            echo "[FunFlux] WARNING filtered_long_read_qc {wildcards.sample}: NanoPlot exited with an error. NanoPlot is only a report that no other step reads, so the run continues; the filtered read QC will be missing from the MultiQC page for this sample. See the NanoPlot messages above." >> {log}
         }}
         """

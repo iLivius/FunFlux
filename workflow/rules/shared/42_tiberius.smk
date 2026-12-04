@@ -35,8 +35,8 @@
 #
 # Names used here, all defined in 00_common.smk: TIBERIUS_ENABLED, TIBERIUS_MODEL_URL,
 # TIBERIUS_MODEL_SHA256, TIBERIUS_MODEL_ARCHIVE, TIBERIUS_MODEL_DIR, TIBERIUS_MODEL_CONFIG,
-# TIBERIUS_MODEL_WEIGHTS, TIBERIUS_SEQ_LEN, CONTIGS_MASK, TIBERIUS_GTF, TIBERIUS_GFF3, CPUS and
-# LOGS.
+# TIBERIUS_MODEL_WEIGHTS, TIBERIUS_SEQ_LEN, CONTIGS_MASK, TIBERIUS_GTF, TIBERIUS_GFF3, CPUS,
+# LOGS and BENCHMARKS.
 #
 # conda: the paths are written relative to THIS file (workflow/rules/shared/), so
 # "../../envs/tiberius.yaml" lands on workflow/envs/tiberius.yaml. The model download runs in
@@ -105,7 +105,7 @@ if TIBERIUS_ENABLED:
 
             echo "[tiberius_model] checking the archive against parameters.tiberius.model_sha256 ({params.sha256})" >> {log}
             if ! echo "{params.sha256}  {params.archive}" | sha256sum -c - >> {log} 2>&1; then
-                echo "[FunFlux] tiberius_model: the file downloaded from {params.url} does not match parameters.tiberius.model_sha256, so it was NOT unpacked (details in {log}; the file is kept as {params.archive}). The Tiberius authors may have replaced the model at that address. Either set parameters.tiberius.mode: off, or check the new model and put its checksum (sha256sum {params.archive}) into parameters.tiberius.model_sha256." | tee -a {log} >&2
+                echo "[FunFlux] ERROR tiberius_model: the file downloaded from {params.url} does not match parameters.tiberius.model_sha256, so it was NOT unpacked (details in {log}; the file is kept as {params.archive}). The Tiberius authors may have replaced the model at that address. Either set parameters.tiberius.mode: off, or check the new model and put its checksum (sha256sum {params.archive}) into parameters.tiberius.model_sha256." | tee -a {log} >&2
                 exit 1
             fi
 
@@ -183,6 +183,9 @@ if TIBERIUS_ENABLED:
             "../../envs/tiberius.yaml"
         log:
             LOGS + "/tiberius_prediction_{sample}.log"
+        # Snakemake records the job's time and peak memory here (00_common.smk, section 5).
+        benchmark:
+            BENCHMARKS + "/tiberius_prediction_{sample}.tsv"
         shell:
             """
             export TF_NUM_INTRAOP_THREADS={threads}

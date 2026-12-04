@@ -207,14 +207,14 @@ if AMR_ENABLED:
             echo "[chroquetas_db] checking ChroQueTas.sh against parameters.amr.chroquetas_script_sha256 ({params.script_sha256})" >> {log}
             if ! echo "{params.script_sha256}  {output.script}" | sha256sum -c - >> {log} 2>&1; then
                 mv "{output.script}" "{output.script}.failed"
-                echo "[FunFlux] chroquetas_db: the file downloaded from {params.script_url} does not match parameters.amr.chroquetas_script_sha256, so it was NOT used (details in {log}; the file is kept as {output.script}.failed). The address is pinned to one commit of the ChroQueTas repository, so a mismatch means a changed or cut-off download. Look at the kept file; to accept it, put its checksum (sha256sum {output.script}.failed) into parameters.amr.chroquetas_script_sha256." | tee -a {log} >&2
+                echo "[FunFlux] ERROR chroquetas_db: the file downloaded from {params.script_url} does not match parameters.amr.chroquetas_script_sha256, so it was NOT used (details in {log}; the file is kept as {output.script}.failed). The address is pinned to one commit of the ChroQueTas repository, so a mismatch means a changed or cut-off download. Look at the kept file; to accept it, put its checksum (sha256sum {output.script}.failed) into parameters.amr.chroquetas_script_sha256." | tee -a {log} >&2
                 exit 1
             fi
 
             echo "[chroquetas_db] checking the database archive against parameters.amr.chroquetas_db_sha256 ({params.database_sha256})" >> {log}
             if ! echo "{params.database_sha256}  {params.archive}" | sha256sum -c - >> {log} 2>&1; then
                 mv "{params.archive}" "{params.archive}.failed"
-                echo "[FunFlux] chroquetas_db: the file downloaded from {params.database_url} does not match parameters.amr.chroquetas_db_sha256, so it was NOT unpacked (details in {log}; the file is kept as {params.archive}.failed). The address is pinned to one commit of the ChroQueTas repository, so a mismatch means a changed or cut-off download. Look at the kept file; to accept it, put its checksum (sha256sum {params.archive}.failed) into parameters.amr.chroquetas_db_sha256." | tee -a {log} >&2
+                echo "[FunFlux] ERROR chroquetas_db: the file downloaded from {params.database_url} does not match parameters.amr.chroquetas_db_sha256, so it was NOT unpacked (details in {log}; the file is kept as {params.archive}.failed). The address is pinned to one commit of the ChroQueTas repository, so a mismatch means a changed or cut-off download. Look at the kept file; to accept it, put its checksum (sha256sum {params.archive}.failed) into parameters.amr.chroquetas_db_sha256." | tee -a {log} >&2
                 exit 1
             fi
 
@@ -227,7 +227,7 @@ if AMR_ENABLED:
 
             find "{params.database_dir}" -mindepth 1 -maxdepth 1 -type d -printf '%f\\n' | LC_ALL=C sort > "{output.species_list}"
             if [ ! -s "{output.species_list}" ]; then
-                echo "[FunFlux] chroquetas_db: the database archive from {params.database_url} holds no species folder (details in {log}). Check links.chroquetas_link: it must name a commit of the ChroQueTas repository whose FungAMR_db/db-v20250811.tgz holds one folder per species." | tee -a {log} >&2
+                echo "[FunFlux] ERROR chroquetas_db: the database archive from {params.database_url} holds no species folder (details in {log}). Check links.chroquetas_link: it must name a commit of the ChroQueTas repository whose FungAMR_db/db-v20250811.tgz holds one folder per species." | tee -a {log} >&2
                 exit 1
             fi
             species_count=$(wc -l < "{output.species_list}")
@@ -271,10 +271,12 @@ if AMR_ENABLED:
     #              last lines of ChroQueTas's log. A species not in the database is not an
     #              error: the sample gets one "not screened" row.
     #              Everything the script prints goes to the log; the shell then copies the
-    #              lines that start with [FunFlux] (the summary line and, if any, the NOTE)
-    #              to the console (grep -F looks for the fixed text; the "|| true" is needed
-    #              because grep ends with status 1 when it finds nothing, which under the
-    #              strict shell would fail the job).
+    #              lines that start with [FunFlux] (the summary line and, if any, the NOTE;
+    #              or the ERROR line when the script stops) to the console (grep -F looks
+    #              for the fixed text; the "|| true" is needed because grep ends with status
+    #              1 when it finds nothing, which under the strict shell would fail the job).
+    #              The script's exit status is kept in a variable and handed on at the end,
+    #              so that the copy also happens when the script fails (see the command).
     # Produces:    AMR_CHROQUETAS_DIR  05.amr/{sample}/chroquetas/, with nuclear/ and
     #                                  mitochondrial/: ChroQueTas's own files, untouched
     #                                  (a directory() output: Snakemake deletes it before
@@ -330,6 +332,11 @@ if AMR_ENABLED:
             """
             set -euo pipefail
 
+            # Keep the script's exit status instead of letting a failure end the shell at
+            # once: in strict mode (set -e) the shell would stop at the failing script,
+            # before the grep below, and the ERROR line would stay in the log. The part
+            # after || runs only when the script fails and stores its status.
+            status=0
             python {params.script:q} \
                 --chroquetas-script {input.chroquetas_script:q} \
                 --database {params.database:q} \
@@ -342,8 +349,10 @@ if AMR_ENABLED:
                 --work-dir {output.chroquetas_dir:q} \
                 --out-summary {output.summary:q} \
                 --out-positions {output.positions:q} \
-                --out-mqc {output.mqc:q} > {log} 2>&1
+                --out-mqc {output.mqc:q} > {log} 2>&1 || status=$?
 
-            # Copy the script's summary line and its NOTE, if there is one, to the console.
+            # Copy the script's summary line and its NOTE, if there is one, or its ERROR line
+            # to the console, then end the job with the script's own status.
             grep -F '[FunFlux]' {log} >&2 || true
+            exit "$status"
             """

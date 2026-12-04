@@ -35,7 +35,7 @@
 #
 # Everything referenced here is defined once in 00_common.smk: TRIM_R1, TRIM_R2,
 # SPADES_DIR, SPADES_KMERS, DRAFT_CONTIGS, DECONTAM_CONTIGS, CONTIGS_ALL, FASTA_LIN_CMD,
-# FASTA_SEL_CMD, LOGS, CPUS and RAM.
+# FASTA_SEL_CMD, LOGS, BENCHMARKS, CPUS and RAM.
 #
 # conda: Snakemake resolves a rule's environment path relative to the rule file, not to
 # the working directory, so the files in workflow/envs/ are written "../../envs/<tool>.yaml".
@@ -128,6 +128,9 @@ rule illumina_assembly:
         "../../envs/spades.yaml"
     log:
         LOGS + "/illumina_assembly_{sample}.log"
+    # Snakemake records the job's time and peak memory here (00_common.smk, section 5).
+    benchmark:
+        BENCHMARKS + "/illumina_assembly_{sample}.tsv"
     shell:
         """
         OMP_NUM_THREADS={threads} \
@@ -196,7 +199,7 @@ rule filter_contigs:
         echo "Kept $kept of $total records." >> {log}
 
         if [ "$kept" -eq 0 ]; then
-            echo "[FunFlux] filter_contigs: no contig of {wildcards.sample} is left (kept $kept of $total records). Check the SPAdes log (spades/spades.log next to this file) and the reads, and see {log}." | tee -a {log} >&2
+            echo "[FunFlux] ERROR filter_contigs {wildcards.sample}: no contig is left (kept $kept of $total records). Check the SPAdes log (spades/spades.log next to this file) and the reads, and see {log}." | tee -a {log} >&2
             exit 1
         fi
         """
