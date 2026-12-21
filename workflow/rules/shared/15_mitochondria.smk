@@ -3,6 +3,7 @@
 # each mitochondrial contig down to one copy where the assembler put the genome into it
 # more than once. In the long-read modes, also assemble the mitochondrion again from its
 # own reads, and keep that new assembly when it is one clean circle of the same genome.
+# In every mode with the screen, also work out the genetic code of the mitochondrion.
 #
 # Why. A fungal cell carries two genomes: the nuclear genome (the chromosomes, tens of
 # megabases) and a small mitochondrial genome (usually some tens of kb) that exists in many
@@ -14,7 +15,8 @@
 # finds the mitochondrial contig and writes it to a file of its own, so that QUAST, BUSCO,
 # the ITS search and funannotate only ever see the nuclear genome.
 #
-# Three rules in every mode with the screen, at three different places in the workflow:
+# Four rules in every mode with the screen, the first three at three different places in
+# the workflow:
 #   screen_mitochondria    runs EARLY, on the draft assembly, right after the BLAST (rule
 #                          blast_contigs in shared/10_decontam.smk). It reads that BLAST
 #                          table, decides which contigs are mitochondrial, and writes a
@@ -32,6 +34,13 @@
 #                          (MITO_CUT_FASTA) and a table (MITO_COPIES_TSV). In illumina
 #                          and contigs mode that file is the mitochondrial genome file
 #                          (MITO_CONTIGS).
+#   mitochondrial_genetic_code
+#                          runs any time after the screen, as it needs only the screen's
+#                          report. It looks the mitochondrial genetic code of the sample up
+#                          in the NCBI taxonomy (code 4 in most fungi, 3 in Saccharomyces
+#                          and its relatives), unless parameters.mitochondria.genetic_code
+#                          gives a number, and writes it to a table (MITO_GENETIC_CODE_TSV)
+#                          that the AMR screen reads.
 # Six more in the long-read modes (longread and hybrid), which assemble the mitochondrion
 # again from its own reads, as a second opinion on the cut (the section "The mitochondrion
 # assembled again from its own reads", below, says why):
@@ -75,6 +84,11 @@
 #                                  contigs mode, MITO_CONTIGS_CUT in the long-read modes
 #                                + MITO_COPIES_TSV (one row per contig: what was found, what
 #                                  was done, and the flags)
+#   A side branch, after step 1:
+#      mitochondrial_genetic_code
+#                             MITO_SCREEN_TSV + nodes.dmp and names.dmp (the NCBI taxonomy)
+#                             + the species of the annotation table
+#                             -> MITO_GENETIC_CODE_TSV (the code and where it came from)
 # In the long-read modes the chain goes on:
 #   6. collect_mitochondrial_reads
 #                             DECONTAM_BAM (the long reads aligned to the draft) +
@@ -142,23 +156,26 @@
 # again: SCREEN, HAS_LONG_READS, IS_HYBRID, BLASTOUT, DRAFT_CONTIGS, ASSEMBLY_EVIDENCE,
 # MITO_SCREEN_TSV, CONFIRMED_MITO_IDS, CONTIGS_ALL, FINAL_CONTIGS, MITO_CONTIGS_UNCUT,
 # MITO_CONTIGS, MITO_CONTIGS_CUT, MITO_CUT_FASTA, MITO_SELF_HITS, MITO_NUCLEAR_HITS,
-# MITO_COPIES_TSV, the paths of the new assembly (MITO_REASSEMBLY_DIR, MITO_READS_ALL,
-# MITO_READS, MITO_FLYE_DIR, MITO_FLYE_FASTA, MITO_FLYE_INFO, MITO_MEDAKA_DIR,
-# MITO_MEDAKA_FASTA, MITO_POLYPOLISH_DIR, MITO_POLYPOLISH_FASTA, MITO_REASSEMBLY_SELF_HITS,
-# MITO_REASSEMBLY_CUT_HITS, MITO_REASSEMBLY_CUT_SELF_HITS, MITO_CHOICE_TSV),
-# MITOCHONDRIA_SCRIPT, MITO_COPIES_SCRIPT,
-# MITO_CHOICE_SCRIPT, MITO_MODE, MITO_MIN_QCOV, MITO_MIN_RATIO, MITO_VERY_STRONG_QCOV,
-# MITO_CUTS, MITO_REASSEMBLY_DEPTH, BLASTDB (the folder that holds nodes.dmp), the read
-# files and settings the new assembly shares with the main one (DECONTAM_BAM, SEL_R1, SEL_R2,
-# FILTLONG_MIN_LENGTH, FILTLONG_LENGTH_WEIGHT, MEDAKA_SAMPLES, MEDAKA_MODEL_RESOLVED,
-# flye_read_flag(), capped_cpus(), FASTA_HEAD_CMD) and LOGS.
+# MITO_COPIES_TSV, MITO_GENETIC_CODE_TSV, the paths of the new assembly
+# (MITO_REASSEMBLY_DIR, MITO_READS_ALL, MITO_READS, MITO_FLYE_DIR, MITO_FLYE_FASTA,
+# MITO_FLYE_INFO, MITO_MEDAKA_DIR, MITO_MEDAKA_FASTA, MITO_POLYPOLISH_DIR,
+# MITO_POLYPOLISH_FASTA, MITO_REASSEMBLY_SELF_HITS, MITO_REASSEMBLY_CUT_HITS,
+# MITO_REASSEMBLY_CUT_SELF_HITS, MITO_CHOICE_TSV), MITOCHONDRIA_SCRIPT, MITO_COPIES_SCRIPT,
+# MITO_CHOICE_SCRIPT, MITO_GENETIC_CODE_SCRIPT, MITO_MODE, MITO_MIN_QCOV, MITO_MIN_RATIO,
+# MITO_VERY_STRONG_QCOV, MITO_CUTS, MITO_GENETIC_CODE, MITO_REASSEMBLY_DEPTH, BLASTDB (the
+# folder that holds nodes.dmp and names.dmp), species_name() (the species of the annotation
+# table), the read files and settings the new assembly shares with the main one
+# (DECONTAM_BAM, SEL_R1, SEL_R2, FILTLONG_MIN_LENGTH, FILTLONG_LENGTH_WEIGHT,
+# MEDAKA_SAMPLES, MEDAKA_MODEL_RESOLVED, flye_read_flag(), capped_cpus(), FASTA_HEAD_CMD)
+# and LOGS.
 #
 # conda: the path is written relative to THIS file (workflow/rules/shared/), so
 # "../../envs/python.yaml" climbs shared/ -> rules/ -> workflow/ and then goes into envs/.
-# mitochondria.py uses only the Python standard library and calls no other program, so the
-# screen and the split run in envs/python.yaml, which holds a pinned Python 3.12 and nothing
-# else. Activating that environment makes `python` that Python, instead of whatever `python`
-# the computer has (a computer with only `python3`, or an old Python, would stop the job).
+# mitochondria.py and mito_genetic_code.py use only the Python standard library and call no
+# other program, so the screen, the split and the genetic code run in envs/python.yaml,
+# which holds a pinned Python 3.12 and nothing else. Activating that environment makes
+# `python` that Python, instead of whatever `python` the computer has (a computer with only
+# `python3`, or an old Python, would stop the job).
 # The cut needs BLAST as well, so it runs in envs/mitochondrion.yaml, the environment of the
 # steps that work on the mitochondrial contigs after the split (BLAST+ and Python 3.12,
 # among others; the file lists them); so does choose_mitochondrion. The other rules of the
@@ -207,8 +224,11 @@ if SCREEN:
     #              also a delivered file: rule all asks for it.
     #              CONFIRMED_MITO_IDS: the confirmed contigs, one name per line (empty unless
     #              the mode is separate_confirmed).
-    # Consumed by: select_contigs in shared/10_decontam.smk (protects the listed contigs from
-    #              the genus filter) and separate_mitochondria below.
+    # Consumed by: CONFIRMED_MITO_IDS by select_contigs in shared/10_decontam.smk (protects
+    #              the listed contigs from the genus filter) and separate_mitochondria below.
+    #              MITO_SCREEN_TSV by cut_mitochondria_to_one_copy (the assembler's mark of a
+    #              closed circle) and mitochondrial_genetic_code (the taxonomy IDs of the
+    #              best matches), below.
     #
     # The species check. The script confirms a contig from the wording of its best BLAST
     # match ("... mitochondrion, complete genome"), which says that the match IS a
@@ -245,9 +265,11 @@ if SCREEN:
     # --assembly-evidence "" is passed in the modes without assembler evidence. The script is
     # version 0.2 of the mitochondrial screen with three small changes made for FunFlux v2
     # and the species check added in FunFlux 2.1.0. Its report has the columns assembler_*,
-    # best_mito_slen (the length of the reference genome of the best organelle hit) and,
-    # last, best_mito_kingdom, the answer of the species check (Fungi, Metazoa,
-    # Viridiplantae, or empty). Whether a contig holds its genome more than once is not
+    # best_mito_slen (the length of the reference genome of the best organelle hit),
+    # best_mito_kingdom, the answer of the species check (Fungi, Metazoa, Viridiplantae, or
+    # empty), and, last, best_mito_taxids, the NCBI taxonomy ID(s) of the organism of the
+    # best organelle hit, from which rule mitochondrial_genetic_code takes the genetic code
+    # (added in FunFlux 2.2.0). Whether a contig holds its genome more than once is not
     # in this report: rule cut_mitochondria_to_one_copy below compares each mitochondrial
     # contig with itself. The files go to the sample's mitochondria folder,
     # 02.assembly/<sample>/mitochondria/ (MITO_DIR). The script runs with the pinned Python of
@@ -502,6 +524,91 @@ if SCREEN:
 
             # Copy the script's NOTE and WARNING lines, or its ERROR line, to the console,
             # then end the job with the script's own status.
+            grep -F '[FunFlux]' {log} >&2 || true
+            exit "$status"
+            """
+
+
+    # ───────────── mitochondrial_genetic_code: the genetic code of the mitochondrion ─────────────
+    # Why. A fungal mitochondrion reads some codons differently from the nucleus. In code 4,
+    # the code of most fungi, TGA means tryptophan instead of a stop; Saccharomyces and most
+    # of its relatives in the Saccharomycetaceae use code 3, which also reads ATA as
+    # methionine and CTN as threonine. Every step that translates mitochondrial genes needs
+    # the right code; in FunFlux 2.2.0 that is the AMR screen, for cytochrome b
+    # (shared/50_amr.smk). This rule works the code out once per sample, so that every such
+    # step uses the same one.
+    #
+    # Takes in:    MITO_SCREEN_TSV, the report of screen_mitochondria above: which contigs are
+    #              confirmed as mitochondrial, and the taxonomy ID of each one's best BLAST
+    #              match (its last column, best_mito_taxids); nodes.dmp and names.dmp, the
+    #              NCBI taxonomy in the BLAST database folder (BLASTDB), which record the
+    #              mitochondrial code of every taxon, its scientific name and its synonyms
+    #              (older names); and, through
+    #              params, the species of the sample (column 2 of the annotation table,
+    #              species_name) and parameters.mitochondria.genetic_code
+    #              (MITO_GENETIC_CODE), so that a changed setting or species re-runs this
+    #              rule and the steps that read its table.
+    # Does:        python mito_genetic_code.py (MITO_GENETIC_CODE_SCRIPT). A number in the
+    #              setting is used as it is. With auto (the default) the code is looked up:
+    #              that of the organism of the best mitochondrial BLAST match of the confirmed
+    #              contigs, the longest contig first; without one, that of the species of the
+    #              annotation table (by its name, then its first two words, each among the
+    #              scientific names and then the synonyms, then its genus);
+    #              without either, code 4, the code of most fungi, with a WARNING. A WARNING
+    #              also flags a best match and a species with different codes (a misnamed
+    #              sample, or another organism's mitochondrion), and confirmed contigs that
+    #              match organisms with different codes. The script's opening text gives the
+    #              details. It reads the two taxonomy files from start to end, which takes
+    #              about 5 s and 0.4 GB of memory (7 s when the species is found as a
+    #              synonym, because the current name is then read in a second pass).
+    # Produces:    MITO_GENETIC_CODE_TSV: one row (sample, genetic_code, code_name, source,
+    #              organism, taxid, note). source says where the code came from: setting,
+    #              best_hit, species, genus or default.
+    # Consumed by: rule amr_chroquetas (shared/50_amr.smk), for its run on the mitochondrial
+    #              genome, when the AMR screen is on. It is a delivered file, which rule all
+    #              asks for.
+    #
+    # The rule runs whatever parameters.mitochondria.mode says. With off no contig is
+    # examined, so the code comes from the species; with report the confirmed contigs stay in
+    # the assembly, but their best matches still give the code. The script prints one
+    # "[FunFlux] NOTE" line with the code and where it came from (a WARNING instead, when the
+    # code is only the default) and the WARNING lines of the checks; the shell copies them to
+    # the console, as the cut above does. The script uses only Python's standard library, so
+    # it runs in envs/python.yaml.
+    rule mitochondrial_genetic_code:
+        input:
+            screen_report = MITO_SCREEN_TSV,
+            nodes = os.path.join(BLASTDB, "nodes.dmp"),
+            names = os.path.join(BLASTDB, "names.dmp"),
+        output:
+            table = MITO_GENETIC_CODE_TSV,
+        params:
+            script = MITO_GENETIC_CODE_SCRIPT,
+            setting = MITO_GENETIC_CODE,
+            species = species_name,
+        conda:
+            "../../envs/python.yaml"
+        log:
+            LOGS + "/mitochondrial_genetic_code_{sample}.log"
+        shell:
+            """
+            set -euo pipefail
+
+            # Keep the script's exit status instead of letting a failure end the shell at
+            # once, so that the grep below still copies its ERROR line to the console (the
+            # cut above does the same).
+            status=0
+            python {params.script:q} \
+                --screen-report {input.screen_report:q} \
+                --taxonomy-nodes {input.nodes:q} \
+                --taxonomy-names {input.names:q} \
+                --species {params.species:q} \
+                --setting {params.setting:q} \
+                --sample {wildcards.sample:q} \
+                --table {output.table:q} > {log} 2>&1 || status=$?
+
+            # Copy the NOTE and WARNING lines, or the ERROR line, to the console, then end
+            # the job with the script's own status.
             grep -F '[FunFlux]' {log} >&2 || true
             exit "$status"
             """

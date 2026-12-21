@@ -35,6 +35,7 @@ modes that write it.
 | `02.assembly/{sample}/mitochondria/mitochondrial_screen.tsv` | Why each contig was or was not called mitochondrial. | screen |
 | `02.assembly/{sample}/mitochondria/mitochondrial_copies.tsv` | Whether each mitochondrial contig held more than one copy of the genome, what was cut, and what to check by eye. | screen |
 | `02.assembly/{sample}/mitochondria/mitochondrial_choice.tsv` | Whether the mitochondrial genome file holds the second assembly or the cut contigs, and why. | longread, hybrid |
+| `02.assembly/{sample}/mitochondria/mitochondrial_genetic_code.tsv` | Which genetic code the mitochondrion uses, and where that came from. | screen |
 | `02.assembly/{sample}/contaminants/contig_taxonomy_decisions.tsv` | Genus, keep or remove, and the reason, for every contig. | screen |
 | `02.assembly/{sample}/eval/busco/short_summary.specific.<lineage>.{sample}.txt` | Completeness of the genome. | all |
 | `02.assembly/{sample}/eval/quast/report.tsv` | Contig count, total length, N50, GC content. | all |
@@ -295,17 +296,18 @@ explained on [Decontamination](../analysis/decontamination.md).
 
 ### mitochondria/
 
-`mitochondria/` holds the results of the mitochondrion screen and of the cut of each mitochondrial
-contig to one copy of its genome, and, in `longread` and `hybrid`, the second assembly of the
-mitochondrial reads and the choice between it and the cut.
+`mitochondria/` holds the results of the mitochondrion screen, of the cut of each mitochondrial
+contig to one copy of its genome and of the look-up of its genetic code, and, in `longread` and
+`hybrid`, the second assembly of the mitochondrial reads and the choice between it and the cut.
 
 | Path | Content | Written by | Status |
 |---|---|---|---|
-| `mitochondrial_screen.tsv` | one row per contig: class, reason, best organelle hit and its query cover, the assembler columns, the length of the best hit's reference genome, and `best_mito_kingdom` (the kingdom of the organism of the best hit: `Fungi`, `Metazoa` or `Viridiplantae`; empty when that cannot be told) | `screen_mitochondria` | deliverable |
+| `mitochondrial_screen.tsv` | one row per contig: class, reason, best organelle hit and its query cover, the assembler columns, the length of the best hit's reference genome, `best_mito_kingdom` (the kingdom of the organism of the best hit: `Fungi`, `Metazoa` or `Viridiplantae`; empty when that cannot be told) and `best_mito_taxids` (the NCBI taxonomy ID of that organism) | `screen_mitochondria` | deliverable |
 | `confirmed_mitochondrial.ids` | the confirmed contig IDs, one per line; empty unless `mitochondria.mode: separate_confirmed` | `screen_mitochondria` | intermediate |
 | `contigs_mitochondrial_uncut.fasta` | the confirmed mitochondrial contigs as they are in `contigs_all.fasta` (polished, where polishing runs), before the cut; an empty file when none was confirmed | `separate_mitochondria` | deliverable |
 | `mitochondrial_copies.tsv` | one row per mitochondrial contig, 19 columns: how many copies of the genome it held, where the copies differ, the action (`unchanged`, `cut_to_one_copy` or `not_cut`), the bases kept, the flags and a note in sentences; a header line alone when there is no mitochondrial contig | `cut_mitochondria_to_one_copy` | deliverable |
 | `mitochondrial_self_hits.tsv`, `mitochondrial_nuclear_hits.tsv` | BLAST of each mitochondrial contig against itself and against `contigs_final.fasta`, the evidence behind each decision; no header line | `cut_mitochondria_to_one_copy` | intermediate |
+| `mitochondrial_genetic_code.tsv` | one row, 7 columns: the NCBI genetic code of the mitochondrion, its name, where it came from (`best_hit`, `species`, `genus`, `default` or `setting`), the organism and taxonomy ID that gave it, and a note in sentences | `mitochondrial_genetic_code` | deliverable |
 | `contigs_mitochondrial_cut.fasta` | `longread` and `hybrid`: the confirmed mitochondrial contigs, each cut to one copy or as it came (in the other modes the cut writes `contigs_mitochondrial.fasta` directly) | `cut_mitochondria_to_one_copy` | intermediate |
 | `reassembly/reads_for_assembly.fastq` | `longread` and `hybrid`: the reads of the mitochondrion that Flye assembled, the best of them up to 100 times the genome length | `subsample_mitochondrial_reads` | intermediate |
 | `reassembly/flye/` | `longread` and `hybrid`: Flye's assembly of those reads, `assembly.fasta`, and its table of contigs, `assembly_info.txt` | `assemble_mitochondrion` | intermediate |

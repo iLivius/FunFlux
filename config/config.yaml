@@ -353,6 +353,19 @@ parameters:
                                         #   min_flye_coverage_ratio). Allowed: above 0.
     very_strong_qcov: 70       # long-read modes: percent coverage at which a direct hit confirms the contig on its own.
                                #   Allowed: above 0, at most 100.
+    genetic_code: auto         # The genetic code of the mitochondrial genome, read by the AMR screen for its run
+                               #   on cytochrome b. Fungal mitochondria read some codons differently from the
+                               #   nucleus: code 4 (mold mitochondrial) in most fungi, code 3 (yeast mitochondrial)
+                               #   in Saccharomyces and most of its relatives.
+                               #   auto: looked up in the NCBI taxonomy of the BLAST database folder, from the
+                               #   organism of the best BLAST match of the mitochondrial contigs, else from the
+                               #   species of files.annotation_params (an older name works too) or its genus,
+                               #   else code 4 with a WARNING. The result and its source:
+                               #   02.assembly/{sample}/mitochondria/mitochondrial_genetic_code.tsv.
+                               #   Without the screen (contigs mode with screen: false) there is no lookup, and
+                               #   auto gives code 3 to the Saccharomycetaceae of the AMR database, 4 otherwise.
+                               #   Or the number of an NCBI genetic code, used for every sample. Allowed: auto, or
+                               #   1-6, 9-16 or 21-33 (7, 8 and 17-20 are not NCBI codes).
 
   # Genome completeness [all modes].
   busco:
@@ -523,19 +536,12 @@ parameters:
   # time from links.chroquetas_link. Switching the step on means you accept that licence.
   # docs/analysis/amr.md describes the step, the statuses and the columns.
   amr:
-    chroquetas: off            # Options: off | on.
-    mito_genetic_code: auto    # The genetic code of the mitochondrial genome. Cytochrome b, the target of the
-                               #   QoI fungicides, is encoded there, and fungal mitochondria read some codons
-                               #   differently from the nucleus. ChroQueTas runs on the nuclear genome with the
-                               #   code it picks for the species (12 for the CTG-clade yeasts, 1 for the others);
-                               #   for a species whose database entry includes cytochrome b (15 of the 57) it
-                               #   runs a second time, on the mitochondrial genome, with this code. For the
-                               #   other species this setting is not used.
-                               #   auto: code 3 (yeast mitochondrial) for the database's Saccharomycetaceae
-                               #   (Saccharomyces cerevisiae and paradoxus, Nakaseomyces glabratus, Kluyveromyces
-                               #   marxianus), code 4 (mold mitochondrial) for every other species.
-                               #   Or the number of an NCBI genetic code, used for every sample. Allowed: auto, or
-                               #   1-6, 9-16 or 21-33 (7, 8 and 17-20 are not NCBI codes).
+    chroquetas: off            # Options: off | on. ChroQueTas runs on the nuclear genome with the code it picks
+                               #   for the species (12 for the CTG-clade yeasts, 1 for the others); for a species
+                               #   whose database entry includes cytochrome b (15 of the 57), the target of the QoI
+                               #   fungicides, it runs a second time, on the mitochondrial genome, with the code of
+                               #   parameters.mitochondria.genetic_code (above). Its old name,
+                               #   parameters.amr.mito_genetic_code, is still read.
     chroquetas_script_sha256: d8961a0d311be57d4a9939bd9e4d90dbc796589b3298dd1835359ed776abfce3
                                # The SHA-256 checksum the file bin/ChroQueTas.sh at links.chroquetas_link must
                                #   have; rule chroquetas_db checks the download against it before anything runs it.

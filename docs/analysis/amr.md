@@ -337,8 +337,8 @@ the codes that matter here
 |---|---|---|
 | 1, the standard code | the nuclear genes of most fungi | |
 | 12 | the nuclear genes of the yeasts of the CTG clade; ChroQueTas chooses 12 for its 8 species of that clade and 1 for the others | CTG read as serine |
-| 4, the mold mitochondrial code | fungal mitochondria | TGA codes for tryptophan instead of a stop |
-| 3, the yeast mitochondrial code | the mitochondria of *Saccharomyces cerevisiae* and *Candida glabrata* | TGA read as tryptophan too, ATA as methionine and CTN as threonine |
+| 4, the mold mitochondrial code | most fungal mitochondria | TGA codes for tryptophan instead of a stop |
+| 3, the yeast mitochondrial code | the mitochondria of *Saccharomyces cerevisiae*, *Nakaseomyces glabratus* (*Candida glabrata*) and related yeasts | TGA read as tryptophan too, ATA as methionine and CTN as threonine |
 
 Cytochrome b is the one target of the database encoded in the mitochondrial genome, and it is
 held for 15 species. Translated with the nuclear code, its gene gives a poorer protein, and
@@ -348,7 +348,7 @@ ChroQueTas twice, each run in its own folder:
 | Run | Input | Genetic code | Results read from it |
 |---|---|---|---|
 | nuclear, `chroquetas/nuclear/` | `02.assembly/{sample}/contigs_final.fasta` | chosen by ChroQueTas for the species | every target except `Cytochrome_b` |
-| mitochondrial, `chroquetas/mitochondrial/` | `contigs_mitochondrial.fasta` when the contamination and mitochondrion screen splits the mitochondrion off (`parameters.mitochondria.mode: separate_confirmed`, the default); otherwise `contigs_final.fasta` | `parameters.amr.mito_genetic_code`; `auto`: 3 for the four Saccharomycetaceae of the database (*Saccharomyces cerevisiae*, *S. paradoxus*, *Nakaseomyces glabratus*, *Kluyveromyces marxianus*), 4 for every other species, as NCBI Taxonomy records them | `Cytochrome_b` |
+| mitochondrial, `chroquetas/mitochondrial/` | `contigs_mitochondrial.fasta` when the contamination and mitochondrion screen splits the mitochondrion off (`parameters.mitochondria.mode: separate_confirmed`, the default); otherwise `contigs_final.fasta` | from `parameters.mitochondria.genetic_code`: a number there is used for every sample. With `auto`, in a run with the contamination and mitochondrion screen, the code that rule `mitochondrial_genetic_code` looked up for the sample ([The genetic code](mitochondria.md#genetic-code)); without that screen, 3 for the four Saccharomycetaceae of the database (*Saccharomyces cerevisiae*, *S. paradoxus*, *Nakaseomyces glabratus*, *Kluyveromyces marxianus*) and 4 for every other species, as NCBI Taxonomy records them | `Cytochrome_b` |
 
 A target is read only from the run of its own compartment, and a target the other run also
 extracts, translated with the wrong code, is ignored. The mitochondrial run reads the confirmed
@@ -490,7 +490,7 @@ Two rules make the tables. Both run only with `parameters.amr.chroquetas: on`.
 | Rule | Runs | Does | Writes |
 |---|---|---|---|
 | `chroquetas_db` | once per output folder | downloads `bin/ChroQueTas.sh`, `FungAMR_db/db-v20250811.tgz` and `LICENSE` from `links.chroquetas_link`, checks the script and the archive against their SHA-256, unpacks the archive ([Reference databases](../getting-started/databases.md#chroquetas)); conda environment `download` for `curl` and `tar`, and `sha256sum` of the machine | `00.resources/chroquetas/` |
-| `amr_chroquetas` | once per sample, as soon as `contigs_final.fasta` exists (and `contigs_mitochondrial.fasta` where it is read) | a FunFlux script matches the species to a database folder, runs ChroQueTas once or twice ([Two runs](#two-runs)) and writes the three tables; conda environment `chroquetas`; up to 4 threads; seconds | `05.amr/{sample}/` |
+| `amr_chroquetas` | once per sample, as soon as `contigs_final.fasta` exists (and `contigs_mitochondrial.fasta` where it is read, and, with the contamination and mitochondrion screen, the genetic code table, `mitochondria/mitochondrial_genetic_code.tsv`) | a FunFlux script matches the species to a database folder, runs ChroQueTas once or twice ([Two runs](#two-runs)) and writes the three tables; conda environment `chroquetas`; up to 4 threads; seconds | `05.amr/{sample}/` |
 
 The FunFlux script runs with the Python 3.12 of the `chroquetas` environment. That environment holds the tools ChroQueTas calls, at the versions its
 authors pin in their own conda package: BLAST+ 2.16.0, EMBOSS 6.6.0, MAFFT 7.525, miniprot 0.14
@@ -541,7 +541,6 @@ These are the settings of the AMR screen, with their defaults:
 parameters:
   amr:
     chroquetas: off
-    mito_genetic_code: auto
     chroquetas_script_sha256: d8961a0d311be57d4a9939bd9e4d90dbc796589b3298dd1835359ed776abfce3
     chroquetas_db_sha256: 6f89ecb3117110aad85b8b6ca7b8a3d3715cb5984b6cb75450a6cda5633d16e7
 links:
@@ -551,10 +550,17 @@ links:
 | Key | Default | Allowed values | What it does |
 |---|---|---|---|
 | `chroquetas` | `off` | `off` (also empty, `false`, `no`, `0`, `none`, `null`), `on` (also `true`, `yes`, `1`) | `on`: every sample is screened, the report gets the AMR table, and `links.chroquetas_link` is required. `off`: none of this, and the link is not read. |
-| `mito_genetic_code` | `auto` | `auto` (any case; an empty value too), or the number of an NCBI genetic code: 1-6, 9-16 or 21-33 | The genetic code of the mitochondrial run ([Two runs](#two-runs)). A number is used for every sample of the run. |
 | `chroquetas_script_sha256` | the checksum of `bin/ChroQueTas.sh` at the template address | 64 hexadecimal characters | The SHA-256 the downloaded script must have. |
 | `chroquetas_db_sha256` | the checksum of `FungAMR_db/db-v20250811.tgz` at the template address | 64 hexadecimal characters | The SHA-256 the downloaded database archive must have, checked before it is unpacked. |
 | `links.chroquetas_link` | template URL | the raw-file address of one commit of the ChroQueTas repository, without a trailing file name | Where `chroquetas_db` downloads the three files. Required when `chroquetas` is `on`. |
+
+The genetic code of the mitochondrial run is not set in this block but by
+`parameters.mitochondria.genetic_code` ([Settings](mitochondria.md#settings)). With `auto`, in a
+run with the contamination and mitochondrion screen, it is the code that rule
+`mitochondrial_genetic_code` looked up for the sample
+([The genetic code](mitochondria.md#genetic-code)). Up to FunFlux 2.1.0 the setting was called
+`mito_genetic_code` and sat in this block. That old name is still read: a number there is used,
+with a NOTE that the setting has moved; `auto` there changes nothing.
 
 The address names one commit, so the files behind it do not change. To move to a newer version of
 ChroQueTas, change the link and both checksums together
@@ -569,10 +575,10 @@ The table lists what each change runs again.
 
 | Change | Runs again |
 |---|---|
-| `mito_genetic_code` | `amr_chroquetas` of every sample, and the report |
-| column 2 of the annotation table, the species | `amr_chroquetas` of that sample; the species is also funannotate's, so `augustus_model_check`, `funannotate_prediction` and everything after them for that sample too |
+| `parameters.mitochondria.genetic_code` | with the contamination and mitochondrion screen, `mitochondrial_genetic_code` of every sample; then `amr_chroquetas` of every sample, and the report |
+| column 2 of the annotation table, the species | `amr_chroquetas` of that sample and, with the contamination and mitochondrion screen, its `mitochondrial_genetic_code`; the species is also funannotate's, so `augustus_model_check`, `funannotate_prediction` and everything after them for that sample too |
 | `links.chroquetas_link` or a checksum | `chroquetas_db`, then `amr_chroquetas` of every sample |
-| a new `contigs_final.fasta` or `contigs_mitochondrial.fasta` | `amr_chroquetas` of that sample |
+| a new `contigs_final.fasta`, `contigs_mitochondrial.fasta` or `mitochondria/mitochondrial_genetic_code.tsv` | `amr_chroquetas` of that sample |
 | `chroquetas: on` | adds the two rules |
 | `chroquetas: off` | the report, without the AMR table; `05.amr/` stays on disk |
 
@@ -689,8 +695,9 @@ therefore the expected outcome, and G143A is not expected.
   mitochondrion sits unconfirmed among the contigs of `contigs_final.fasta`.
   `mitochondria/mitochondrial_screen.tsv` says why no contig was confirmed
   ([Mitochondria](mitochondria.md)).
-- **The genetic code** is one per run. `mito_genetic_code` sets one code for the mitochondrial run
-  of every sample, so a batch of species with different mitochondrial codes needs `auto`.
+- **The genetic code** is one per ChroQueTas run. A number in
+  `parameters.mitochondria.genetic_code` sets one code for the mitochondrial run of every sample,
+  so a batch of species with different mitochondrial codes needs `auto`.
 - **The assembly.** A target split across two contigs, or with a sequencing error at a FungAMR
   position, gives a second copy, a lower identity or a false call. Read the `.paf` and
   `.blastp.txt` files of a surprising call. A copy cut at a contig end can still pass the

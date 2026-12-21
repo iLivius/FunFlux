@@ -10,9 +10,10 @@ the script:
   2. the evidence readers  Flye assembly_info.txt and hifiasm GFA, including the
                          hifiasm contig-name suffix (c = circular, l = linear)
   3. read_blast()        picks the best direct organelle hit and keeps both lengths
-  4. the report columns  the older columns keep their places, the length of the
-                         best reference comes last but one, and that length
-                         changes no decision
+  4. the report columns  the older columns keep their places, the new ones (the
+                         length of the best reference, its kingdom and its
+                         taxonomy IDs) come after them, and that length changes
+                         no decision
   5. split               writes the right two FASTA files, fails clearly when a
                          confirmed ID is missing
   6. the command line    what the Snakemake rules actually run, including the
@@ -56,7 +57,7 @@ OLD_REPORT_COLUMNS = [
     "assembler_circular", "assembler_coverage", "assembler_coverage_ratio",
     "assembler_repeat", "assembler_alt_group",
 ]
-NEW_REPORT_COLUMNS = ["best_mito_slen", "best_mito_kingdom"]
+NEW_REPORT_COLUMNS = ["best_mito_slen", "best_mito_kingdom", "best_mito_taxids"]
 
 # Reference titles as they appear in the last BLAST column (stitle).
 MITO_TITLE = "Example fungus mitochondrion, complete sequence"
@@ -719,7 +720,7 @@ def test_screen_report_ends_with_the_new_columns(tmp_path):
     assert result.returncode == 0, result.stderr
 
     column_names, rows = read_table(report_path)
-    # The 13 older columns keep their places; the two new ones come last.
+    # The 13 older columns keep their places; the three new ones come last.
     assert column_names == OLD_REPORT_COLUMNS + NEW_REPORT_COLUMNS
     assert "length_ratio" not in column_names
     assert "concatemer_flag" not in column_names
@@ -730,6 +731,10 @@ def test_screen_report_ends_with_the_new_columns(tmp_path):
     # Both mitochondrial contigs match the same 30,000 bp reference.
     assert by_contig["mito_single"]["best_mito_slen"] == "30000"
     assert by_contig["mito_double"]["best_mito_slen"] == "30000"
+    # best_mito_taxids (FunFlux 2.2.0) carries the best hit's staxids cell as BLAST
+    # wrote it (blast_line() gives 5062), and stays empty without a hit.
+    assert by_contig["mito_single"]["best_mito_taxids"] == "5062"
+    assert by_contig["nuclear_1"]["best_mito_taxids"] == ""
 
 
 def test_reference_length_changes_no_decision(tmp_path):

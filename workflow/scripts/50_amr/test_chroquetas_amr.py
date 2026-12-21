@@ -614,6 +614,49 @@ def test_mitochondrial_code_is_3_for_the_saccharomycetaceae_and_4_otherwise(fold
     assert chroquetas_amr.mitochondrial_code(folder, setting) == code
 
 
+@pytest.mark.parametrize("setting", ["auto", "1"])
+def test_the_code_of_the_genetic_code_table_wins_over_the_setting(setting):
+    """The table of rule mitochondrial_genetic_code has already applied the setting, so its code is used."""
+    assert chroquetas_amr.mitochondrial_code("Botrytis_cinerea", setting, 3) == 3
+
+
+def write_code_table(path, rows, columns=None):
+    """Write a genetic code table like the one rule mitochondrial_genetic_code writes."""
+    if columns is None:
+        columns = ["sample", "genetic_code", "code_name", "source", "organism", "taxid", "note"]
+    lines = ["\t".join(columns)]
+    for row in rows:
+        lines.append("\t".join(row))
+    with open(path, "w") as handle:
+        handle.write("\n".join(lines) + "\n")
+    return str(path)
+
+
+def test_read_code_table_reads_the_code(tmp_path):
+    """The genetic_code column of the one row, as a whole number."""
+    path = write_code_table(tmp_path / "code.tsv", [[SAMPLE, "4", "Mold Mitochondrial; Protozoan Mitochondrial",
+                                                     "best_hit", "Botrytis cinerea B05.10", "332648",
+                                                     "From the best mitochondrial BLAST match."]])
+    assert chroquetas_amr.read_code_table(path) == 4
+
+
+@pytest.mark.parametrize(
+    "rows, columns, expected_text",
+    [
+        ([[SAMPLE, "4"]], ["sample", "code"], "has no genetic_code column"),
+        ([], None, "holds 0 rows; expected one"),
+        ([[SAMPLE, "4", "", "", "", "", ""], [SAMPLE, "3", "", "", "", "", ""]], None, "holds 2 rows; expected one"),
+        ([[SAMPLE, "7", "", "", "", "", ""]], None, "gives the code '7', which is not an NCBI genetic code"),
+        ([[SAMPLE, "", "", "", "", "", ""]], None, "gives the code '', which is not an NCBI genetic code"),
+    ],
+)
+def test_read_code_table_refuses_a_table_it_cannot_use(tmp_path, rows, columns, expected_text):
+    """No genetic_code column, not one row, or a code that is not an NCBI code: a clear error."""
+    path = write_code_table(tmp_path / "code.tsv", rows, columns)
+    with pytest.raises(ValueError, match=expected_text):
+        chroquetas_amr.read_code_table(path)
+
+
 def test_command_puts_the_database_before_the_species_and_adds_the_code_when_given():
     """-f must come before -s; -c only for the mitochondrial run."""
     command = chroquetas_amr.chroquetas_command("/x/ChroQueTas.sh", "/t/genome.fasta", "/db", "Botrytis_cinerea", "/o/nuclear", 4, None)
@@ -1436,6 +1479,33 @@ def test_a_mitochondrial_code_given_by_hand_is_passed_on(tmp_path):
     assert stand_in_options(tmp_path, "mito").split("\n")[0].endswith("-c 1")
 
 
+def test_the_code_of_the_genetic_code_table_reaches_chroquetas(tmp_path):
+    """A table that says code 3 gives -c 3, whatever --mito-genetic-code says."""
+    script, database = make_case(tmp_path)
+    table = write_code_table(tmp_path / "mitochondrial_genetic_code.tsv",
+                             [[SAMPLE, "3", "Yeast Mitochondrial", "setting", "", "", "Set by hand."]])
+    chroquetas_amr.main(full_argv(tmp_path, script, database,
+                                  **{"--mito-genetic-code": "1", "--mito-genetic-code-table": table}))
+    assert stand_in_options(tmp_path, "mito").split("\n")[0].endswith("-c 3")
+
+
+def test_a_genetic_code_table_option_without_a_value_means_no_table(tmp_path):
+    """Snakemake writes an empty path as nothing: the option alone means "no table", and auto applies."""
+    script, database = make_case(tmp_path)
+    argv = full_argv(tmp_path, script, database) + ["--mito-genetic-code-table"]
+    chroquetas_amr.main(argv)
+    assert stand_in_options(tmp_path, "mito").split("\n")[0].endswith("-c 4")
+
+
+def test_a_genetic_code_table_is_not_read_for_a_species_without_cytochrome_b(tmp_path):
+    """Fusarium graminearum has no mitochondrial target in the made-up database: no run needs the table."""
+    script, database = make_case(tmp_path)
+    table = write_code_table(tmp_path / "mitochondrial_genetic_code.tsv", [], ["sample", "code"])
+    chroquetas_amr.main(full_argv(tmp_path, script, database,
+                                  **{"--species": "Fusarium graminearum", "--mito-genetic-code-table": table}))
+    assert stand_in_options(tmp_path, "mito") is None
+
+
 def test_a_species_with_only_cytochrome_b_has_no_nuclear_run(tmp_path):
     """Colletotrichum graminicola has only Cytochrome_b in the database: the nuclear run is not needed."""
     script, database = make_case(tmp_path, species_targets={"Colletotrichum_graminicola": ["Cytochrome_b"]})
@@ -1523,6 +1593,7 @@ def test_an_existing_run_folder_is_refused(tmp_path, capsys):
     [
         ("--genome", "nowhere.fasta", "does not exist"),
         ("--mito-contigs", "nowhere_mito.fasta", "the mitochondrial contigs file"),
+        ("--mito-genetic-code-table", "nowhere_code.tsv", "the genetic code table"),
         ("--chroquetas-script", "nowhere.sh", "the ChroQueTas script"),
         ("--mito-genetic-code", "34", "NCBI genetic code: 1-6, 9-16 or 21-33 (got: '34')"),
         ("--mito-genetic-code", "7", "NCBI genetic code: 1-6, 9-16 or 21-33 (got: '7')"),
@@ -1533,7 +1604,7 @@ def test_an_existing_run_folder_is_refused(tmp_path, capsys):
 def test_bad_options_are_refused(tmp_path, capsys, option, value, expected_text):
     """Missing files and settings out of range give one readable error."""
     script, database = make_case(tmp_path)
-    if value.endswith((".fasta", ".sh")):
+    if value.endswith((".fasta", ".sh", ".tsv")):
         value = str(tmp_path / value)
     assert_stopped_with_message(tmp_path, full_argv(tmp_path, script, database, **{option: value}), capsys, expected_text)
 

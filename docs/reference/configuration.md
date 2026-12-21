@@ -60,7 +60,7 @@ FunFlux sees them. What a key then does depends on the key:
 | Keys | Unquoted `off`, `no` or `false` | Empty (`key:` or `key: ""`) |
 |---|---|---|
 | `mode` of `decontamination`, `mitochondria`, `genemark`, `tiberius` and `signalp6`, and `amr.chroquetas` | read as `off`, so `decontamination.mode: off` works without quotes | the default of the key (`off` for `amr.chroquetas`) |
-| `amr.mito_genetic_code` | refused, and so is true | `auto` |
+| `mitochondria.genetic_code`, and its old name `amr.mito_genetic_code` | refused, and so is true | `auto` |
 | the switches that take `true` or `false`: `contigs.screen`, `decontamination.discard_no_hit`, `repeatmodeler_quick`, `repeatmodeler_ltrstruct`, `its.unite_identified_only`, `prediction.augustus_optimize`, `medaka_model_fallback_auto` of the long-read blocks, and `hybrid.short_read_guidance` | read as `false`, as are `0` and the same words in quotes; `true`, `yes`, `on` and `1`, quoted or not, read as `true` | `key:` gives the default, but `key: ""` stops the run |
 | `nt_version`, `masking_method`, `busco.lineage`, `prediction.busco_db`, `assembler`, `flye_input_mode` | read as empty, so the default applies: `masking_method: off` still masks with tantan | the default |
 
@@ -404,6 +404,7 @@ parameters:
     min_direct_blast_qcov: 35
     min_assembler_coverage_ratio: 3.0
     very_strong_qcov: 70
+    genetic_code: auto         # auto, or the number of an NCBI genetic code
 ```
 
 A direct hit is a BLAST hit whose title names a mitochondrial genome, and `qcovs` is the
@@ -415,6 +416,7 @@ percentage of the contig that its best direct hit covers.
 | `min_direct_blast_qcov` | 35 | a number above 0 and at most 100 | screen | Without assembler evidence (`illumina` and `contigs` mode, and the `hybrid` guide), a direct hit with `qcovs` at or above this value confirms the contig, and a weaker one makes it a `mitochondrial_candidate`. With assembler evidence, it is the minimum that depth or circularity must back up. |
 | `min_assembler_coverage_ratio` | 3.0 | a number above 0 | `longread`, `hybrid` | Contig depth divided by the median contig depth, as reported by the assembler (Flye depth, hifiasm `rd:i`). A direct hit at or above `min_direct_blast_qcov`, plus a ratio at or above this value or a clean circle (circular, not a repeat, not an alternative copy), confirms the contig. Another name, `min_flye_coverage_ratio`, is also accepted, with a NOTE. When both are set, `min_assembler_coverage_ratio` wins and the other is ignored without a message. |
 | `very_strong_qcov` | 70 | a number above 0 and at most 100 | `longread`, `hybrid` | A direct hit at or above this value confirms the contig without depth or circularity. |
+| `genetic_code` | `auto` | `auto` (any case, or an empty value), or the number of an NCBI genetic code, 1-6, 9-16 or 21-33 (7, 8 and 17-20 are not NCBI codes, and the programs that translate refuse them) | all | The genetic code of the mitochondrion. In FunFlux 2.2.0 one step reads it: the mitochondrial run of the AMR screen. With `auto` and the screen, rule `mitochondrial_genetic_code` looks the code up in the NCBI taxonomy for each sample: from the organism of the best direct hit, else from the species of the annotation table or its genus, else code 4, the code of most fungi, with a WARNING. Without the screen, `auto` gives code 3 to the four Saccharomycetaceae of the AMR database and code 4 to every other species. A number sets that code for every sample. See [The genetic code](../analysis/mitochondria.md#genetic-code). |
 
 The assembler evidence comes from the hifiasm or Flye assembly of `longread` and `hybrid` mode.
 `illumina` and `contigs` mode, and the guide screen of `hybrid`, give the screen none, so the last
@@ -428,11 +430,22 @@ make a `mitochondrial_candidate`, is classed `foreign_mitochondrial` instead (re
 `best_direct_hit_animal_or_plant`). It is not protected from the contig selector and not written to
 `contigs_mitochondrial.fasta`. It stays in the assembly, where the `decontamination` keys treat it
 like any other contig, so with the default `decontamination.mode: off` it is kept. FunFlux 2.0.0
-confirmed such contigs. The last column of `mitochondrial_screen.tsv`, `best_mito_kingdom`, names
+confirmed such contigs. The column `best_mito_kingdom` of `mitochondrial_screen.tsv` names
 the kingdom (`Fungi`, `Metazoa` or `Viridiplantae`), and is empty when the contig has no direct hit,
 when that hit has no usable taxonomy ID, or when the taxonomy places it in none of the three; the
 class is then left as the keys above give it.
 No key changes this check. See [Mitochondria](../analysis/mitochondria.md#foreign-mitochondrial).
+
+`parameters.amr.mito_genetic_code`, the old name of `genetic_code` up to FunFlux 2.1.0, is still
+read: a number there is used, and every dry run prints
+`[FunFlux] NOTE: parameters.amr.mito_genetic_code is read as parameters.mitochondria.genetic_code (code <N>): the setting has moved to the mitochondria block. ...`.
+When both keys give a number and the numbers differ, the run stops with
+`[FunFlux] ERROR parameters.mitochondria.genetic_code: it sets code <N>, but parameters.amr.mito_genetic_code, the old name of the same setting, sets code <M>. Remove the amr key, or give both the same code.`
+
+A value of `genetic_code` that is not allowed stops the run with
+`[FunFlux] ERROR parameters.mitochondria.genetic_code: must be auto or the number of an NCBI genetic code: 1-6, 9-16 or 21-33 (got: <value>)`.
+A changed `genetic_code` re-runs `mitochondrial_genetic_code` and, when the AMR screen is on,
+`amr_chroquetas` and MultiQC; nothing else.
 
 ### `busco`
 
@@ -654,13 +667,13 @@ See [Functional annotation](../analysis/functional-annotation.md).
 ### `amr`
 
 The `amr` block switches the AMR screen (the resistance-mutation screen) on or off, and sets the
-genetic code of its mitochondrial run and the checksums of its downloads.
+checksums of its downloads. The genetic code of its mitochondrial run is
+[`mitochondria.genetic_code`](#mitochondria).
 
 ```yaml
 parameters:
   amr:
     chroquetas: off            # off | on
-    mito_genetic_code: auto
     chroquetas_script_sha256: d8961a0d311be57d4a9939bd9e4d90dbc796589b3298dd1835359ed776abfce3
     chroquetas_db_sha256: 6f89ecb3117110aad85b8b6ca7b8a3d3715cb5984b6cb75450a6cda5633d16e7
 ```
@@ -680,14 +693,14 @@ every position compared. The species is column 2 of the
 | Key | Default | Allowed values | Modes | What it does |
 |---|---|---|---|---|
 | `chroquetas` | `off` | `off` (also empty, `false`, `no`, `0`, `none`, `null`), `on` (also `true`, `yes`, `1`) | all | With `on`, ChroQueTas and its database are downloaded once per output folder (step `chroquetas_db`), every sample is screened (step `amr_chroquetas`) and gets `05.amr/{sample}/amr_summary.tsv`, and MultiQC shows the AMR table. `links.chroquetas_link` is then required. With `off`, neither step runs, and the link is not read. |
-| `mito_genetic_code` | `auto` | `auto` (any case, or an empty value), or the number of an NCBI genetic code, 1-6, 9-16 or 21-33 (7, 8 and 17-20 are not NCBI codes, and miniprot refuses them) | AMR on | The genetic code of the second ChroQueTas run, on the mitochondrial genome, where cytochrome b is encoded. That run is made only for the 15 species whose database entry includes cytochrome b. With `auto`, the code is chosen per sample: code 3 (yeast mitochondrial) for the four Saccharomycetaceae of the database (*Saccharomyces cerevisiae*, *S. paradoxus*, *Nakaseomyces glabratus*, *Kluyveromyces marxianus*), and code 4 (mold mitochondrial) for every other species. A number sets that code for every sample. The nuclear run always uses the code ChroQueTas chooses for the species ([Two runs](../analysis/amr.md#two-runs)). |
+| `mito_genetic_code` | not set | as `mitochondria.genetic_code` | all | The old name of [`mitochondria.genetic_code`](#mitochondria), still read; leave it out of new configurations. The code goes to the second ChroQueTas run, on the mitochondrial genome, where cytochrome b is encoded. That run is made only for the 15 species whose database entry includes cytochrome b. The nuclear run always uses the code ChroQueTas chooses for the species ([Two runs](../analysis/amr.md#two-runs)). |
 | `chroquetas_script_sha256` | the checksum of `bin/ChroQueTas.sh` at the template address | 64 hexadecimal characters (capitals are accepted) | AMR on | The SHA-256 that the downloaded script must have, checked before anything runs it. |
 | `chroquetas_db_sha256` | the checksum of `FungAMR_db/db-v20250811.tgz` at the template address | 64 hexadecimal characters (capitals are accepted) | AMR on | The SHA-256 that the downloaded database archive must have, checked before it is unpacked. |
 
 The template address names one commit, so the files behind it do not change. To use another
 version, change the link and both checksums together (`sha256sum <file>` prints them). A wrong value
 stops the run with `[FunFlux] ERROR parameters.amr.<key>: ...`, for example
-`[FunFlux] ERROR parameters.amr.mito_genetic_code: must be auto or the number of an NCBI genetic code: 1-6, 9-16 or 21-33 (got: <value>)`.
+`[FunFlux] ERROR parameters.amr.chroquetas: must be on | off (got: <value>)`.
 Every dry run prints one line, `AMR screen: ChroQueTas on (licence CC BY-NC-ND 4.0: non-commercial use).`
 or `AMR screen: off.`
 
@@ -695,9 +708,9 @@ A change re-runs the following steps:
 
 | Change | Re-runs |
 |---|---|
-| `mito_genetic_code` | `amr_chroquetas` and MultiQC |
+| `mitochondria.genetic_code` (or the older `mito_genetic_code`) | with the contamination and mitochondrion screen, `mitochondrial_genetic_code`; then `amr_chroquetas` and MultiQC |
 | `links.chroquetas_link`, `chroquetas_script_sha256` or `chroquetas_db_sha256` | `chroquetas_db`, then `amr_chroquetas` of every sample |
-| the species, column 2 of the annotation table | also the gene prediction and everything after it, because funannotate reads the species too |
+| the species, column 2 of the annotation table | `amr_chroquetas` of that sample and, with the contamination and mitochondrion screen, its `mitochondrial_genetic_code`; also the gene prediction and everything after it, because funannotate reads the species too |
 
 The `amr` keys and the link re-run only the AMR steps and the report, while a new species
 re-runs the whole annotation.
@@ -792,7 +805,7 @@ three or four columns (the fourth is optional) and one row per sample.
 | Column | Content | Used as |
 |---|---|---|
 | 1 `sample` | the sample name, as found in the input folder | the link between the row and the sample |
-| 2 `species` | the species name, such as `Fusarium graminearum` | `funannotate predict -s`, the organism of the GenBank files and of the `.sqn` submission file. With spaces turned into `_` and `_{sample}` appended, it is the stem of funannotate's file names (`Fusarium_graminearum_SAMPLE1.gbk`). With the AMR screen on, it is also the species looked up in the FungAMR database ([The species](../analysis/amr.md#species)). |
+| 2 `species` | the species name, such as `Fusarium graminearum` | `funannotate predict -s`, the organism of the GenBank files and of the `.sqn` submission file. With spaces turned into `_` and `_{sample}` appended, it is the stem of funannotate's file names (`Fusarium_graminearum_SAMPLE1.gbk`). With the AMR screen on, it is also the species looked up in the FungAMR database ([The species](../analysis/amr.md#species)). Where the contamination and mitochondrion screen runs, the genetic code of the mitochondrion is looked up from it when no confirmed mitochondrial contig gives one ([Where the code comes from](../analysis/mitochondria.md#genetic-code-source)). |
 | 3 `proteins` | path of a protein FASTA of related fungi, such as the RefSeq proteome of a species of the same genus ([how to download one](../getting-started/quick-start.md#6-write-the-annotation-parameter-table)) | gene evidence, as `funannotate predict --protein_evidence <file> <funannotate_db>/uniprot_sprot.fasta` |
 | 4 `augustus_species` | optional: the name of a stored AUGUSTUS model, or empty, or `-` | a name gives `funannotate predict --augustus_species <name>`, and AUGUSTUS uses that model as it is, without training on this genome. Empty or `-`, or no fourth column at all, means that AUGUSTUS is trained on the genome's BUSCO genes, the long way with [`prediction.augustus_optimize`](#prediction) |
 

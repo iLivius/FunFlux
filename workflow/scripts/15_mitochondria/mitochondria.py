@@ -334,7 +334,8 @@ def read_blast(path):
     sequence; the columns are counted from one.) Only columns 1, 2, 7, 8, 9 and
     15 are read. Column 2 (staxids, the taxonomy ID of the reference's organism)
     is kept for the best hit only, for the species check in screen() (CHANGED in
-    FunFlux 2.1.0).
+    FunFlux 2.1.0), and written to the report as best_mito_taxids (CHANGED in
+    FunFlux 2.2.0), from where rule mitochondrial_genetic_code reads it.
 
     Only direct organelle hits count (see is_direct_mito_title()). For each contig
     the best one is kept: the hit with the highest qcovs; on a tie the earlier
@@ -865,7 +866,13 @@ def screen(args):
                        in rule cut_mitochondria_to_one_copy); and, CHANGED in
                        FunFlux 2.1.0, best_mito_kingdom: Fungi, Metazoa or
                        Viridiplantae for the organism of the best direct hit,
-                       empty when that cannot be told or the check did not run.
+                       empty when that cannot be told or the check did not run;
+                       and last, CHANGED in FunFlux 2.2.0, best_mito_taxids: the
+                       NCBI taxonomy ID(s) of the organism of the best direct
+                       hit, as BLAST wrote them (several are joined by ";"; "0"
+                       when the BLAST database has none), empty without a hit.
+                       Rule mitochondrial_genetic_code looks the mitochondrial
+                       genetic code up from it (mito_genetic_code.py).
       --confirmed-ids  confirmed_mitochondrial.ids, one confirmed contig per line
                        (empty unless --mode is separate_confirmed). Read by rule
                        select_contigs, which keeps these contigs whatever the
@@ -912,6 +919,9 @@ def screen(args):
             "best_mito_slen",
             # CHANGED in FunFlux 2.1.0: one more column at the end.
             "best_mito_kingdom",
+            # CHANGED in FunFlux 2.2.0: the taxonomy ID(s) of the best hit's organism,
+            # last, for rule mitochondrial_genetic_code.
+            "best_mito_taxids",
         ])
         # One report line per contig, in the order of the FASTA file.
         for contig, (_, sequence) in contigs.items():
@@ -951,19 +961,23 @@ def screen(args):
                     reason = "best_direct_hit_animal_or_plant"
             if classification == "confirmed_mitochondrial":
                 confirmed.append(contig)
-            # The four BLAST columns: empty (and 0 hits) without a direct organelle hit.
+            # The five BLAST columns: empty (and 0 hits) without a direct organelle hit.
             # best_mito_slen is the length of the reference genome that hit matches;
             # it is information for the reader, and nothing in this script uses it.
+            # best_mito_taxids (CHANGED in FunFlux 2.2.0) is the hit's staxids cell as
+            # BLAST wrote it; rule mitochondrial_genetic_code reads it.
             if evidence:
                 best_mito_qcovs = f"{evidence['best_qcov']:.2f}"
                 direct_mito_hits = evidence["direct_hits"]
                 best_mito_title = evidence["best_title"]
                 best_mito_slen = str(evidence["best_slen"])
+                best_mito_taxids = evidence["best_taxids"]
             else:
                 best_mito_qcovs = ""
                 direct_mito_hits = 0
                 best_mito_title = ""
                 best_mito_slen = ""
+                best_mito_taxids = ""
 
             # The assembler columns: Y/N and depths when the contig has an
             # assembler record, all empty when it has none.
@@ -1005,6 +1019,7 @@ def screen(args):
                 assembler_alt_group,
                 best_mito_slen,
                 best_mito_kingdom,
+                best_mito_taxids,
             ])
 
     # 3. Write the list of confirmed contig names that the later rules use.

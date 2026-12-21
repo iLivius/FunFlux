@@ -264,7 +264,7 @@ other settings change the plan as follows:
 | SignalP 6 on | `install_signalp6` once, `signalp6_annotation` per sample |
 | `parameters.tiberius.mode: off` | no `tiberius_model`, and no `tiberius_prediction` and `tiberius_gff3` per sample |
 | `parameters.its.unite_identified_only: false` | no `unite_identified`: SINTAX classifies against the whole UNITE release |
-| `parameters.contigs.screen: true` | 9 per sample: `map_contigs`, `blast_contigs`, `blob_json`, `blob_table`, `select_contigs`, `screen_mitochondria`, `finalize_assembly`, `separate_mitochondria`, `cut_mitochondria_to_one_copy` |
+| `parameters.contigs.screen: true` | 10 per sample: `map_contigs`, `blast_contigs`, `blob_json`, `blob_table`, `select_contigs`, `screen_mitochondria`, `finalize_assembly`, `separate_mitochondria`, `cut_mitochondria_to_one_copy`, `mitochondrial_genetic_code` |
 | `parameters.amr.chroquetas: on` | `chroquetas_db` once, `amr_chroquetas` per sample: the AMR screen for antifungal resistance mutations ([Antifungal resistance mutations](../analysis/amr.md)) |
 
 With the funannotate database present, a local antiSMASH database, and GeneMark-ES and SignalP 6

@@ -36,11 +36,14 @@
 # amr_chroquetas runs ChroQueTas
 #   * once on the nuclear genome (FINAL_CONTIGS), with the code ChroQueTas chooses for the
 #     species; every target but cytochrome b is read from this run;
-#   * once on the mitochondrial genome, with the code of parameters.amr.mito_genetic_code
-#     (auto: 3 or 4 by species), only for a species whose database folder holds
-#     cytochrome b; cytochrome b is read from this run. Which file holds the mitochondrion
-#     depends on the run (00_common.smk, section 9i): MITO_CONTIGS when the screen split it
-#     off, otherwise FINAL_CONTIGS, among whose contigs it then lies.
+#   * once on the mitochondrial genome, with the mitochondrial genetic code, only for a
+#     species whose database folder holds cytochrome b; cytochrome b is read from this run.
+#     In a run with the screen the code is the one rule mitochondrial_genetic_code
+#     (15_mitochondria.smk) wrote for the sample, looked up in the NCBI taxonomy unless
+#     parameters.mitochondria.genetic_code gives a number. Without the screen it is that
+#     setting (auto: 3 or 4 by species). Which file holds the mitochondrion depends on the
+#     run (00_common.smk, section 9i): MITO_CONTIGS when the screen split it off,
+#     otherwise FINAL_CONTIGS, among whose contigs it then lies.
 # The wrapper script does the choosing and the reading (chroquetas_amr.py, in
 # scripts/50_amr/; its opening text has the details). Each target ends with one of four
 # statuses: evaluated (its positions were compared), not evaluated (no position was
@@ -78,7 +81,8 @@
 #   links.chroquetas_link -> chroquetas_db (once per run) -> 00.resources/chroquetas/
 #                              ChroQueTas.sh, FungAMR_db/<species>/, species.txt,
 #                              PROVENANCE.txt, LICENSE
-#   FINAL_CONTIGS (+ MITO_CONTIGS where the screen split it off) + the files above
+#   FINAL_CONTIGS (+ MITO_CONTIGS where the screen split it off, + MITO_GENETIC_CODE_TSV
+#   in every run with the screen) + the files above
 #       -> amr_chroquetas -> 05.amr/{sample}/chroquetas/{nuclear,mitochondrial}/
 #                                            (ChroQueTas's own output, untouched)
 #                            05.amr/{sample}/amr_positions.tsv
@@ -88,10 +92,10 @@
 # Names used here, all defined once in 00_common.smk: AMR_ENABLED, CHROQUETAS_URL,
 # CHROQUETAS_SCRIPT_SHA256, CHROQUETAS_DB_SHA256, CHROQUETAS_SCRIPT,
 # CHROQUETAS_DB_ARCHIVE, CHROQUETAS_DB_DIR, CHROQUETAS_SPECIES_LIST, CHROQUETAS_PROVENANCE,
-# CHROQUETAS_LICENSE, FINAL_CONTIGS, AMR_MITO_CONTIGS, AMR_OPTIONAL_INPUTS,
-# AMR_MITO_GENETIC_CODE, AMR_CHROQUETAS_DIR, AMR_POSITIONS, AMR_SUMMARY, AMR_SUMMARY_MQC,
-# CHROQUETAS_AMR_SCRIPT, LOGS, and the functions species_name() and capped_cpus(). This
-# file defines no name of its own.
+# CHROQUETAS_LICENSE, FINAL_CONTIGS, AMR_MITO_CONTIGS, AMR_MITO_CODE_TABLE,
+# AMR_OPTIONAL_INPUTS, MITO_GENETIC_CODE, AMR_CHROQUETAS_DIR, AMR_POSITIONS, AMR_SUMMARY,
+# AMR_SUMMARY_MQC, CHROQUETAS_AMR_SCRIPT, LOGS, and the functions species_name() and
+# capped_cpus(). This file defines no name of its own.
 #
 # conda: the path is written relative to THIS file (workflow/rules/shared/), so
 # "../../envs/chroquetas.yaml" climbs shared/ -> rules/ -> workflow/ and then goes into
@@ -248,8 +252,10 @@ if AMR_ENABLED:
     # ── amr_chroquetas — the resistance mutations of one sample ──
     # Takes in:    FINAL_CONTIGS, the nuclear genome (rule separate_mitochondria, or rule
     #              filter_contigs in contigs mode without the screen); AMR_OPTIONAL_INPUTS,
-    #              which holds MITO_CONTIGS where the screen split the mitochondrion off and
-    #              nothing otherwise (00_common.smk, section 9i), so the job waits for it;
+    #              which holds MITO_CONTIGS where the screen split the mitochondrion off, and
+    #              MITO_GENETIC_CODE_TSV (rule mitochondrial_genetic_code) in every run with
+    #              the screen, and nothing otherwise (00_common.smk, section 9i), so the job
+    #              waits for them;
     #              CHROQUETAS_SCRIPT and CHROQUETAS_SPECIES_LIST from rule chroquetas_db (the
     #              species list stands for the unpacked database, whose folder,
     #              CHROQUETAS_DB_DIR, comes in through params).
@@ -259,17 +265,18 @@ if AMR_ENABLED:
     #              mitochondrial genome with the mitochondrial code, takes each target's
     #              result from the run of its compartment and writes the three tables
     #              (method at the top of this file). Through params come the species
-    #              (column 2 of the annotation table), the mitochondrial genetic code (auto,
-    #              or a number), the database folder, and the mitochondrial contigs as a
-    #              path: in the runs where AMR_MITO_CONTIGS is empty, the :q leaves
-    #              --mito-contigs without a value, which the script reads as "not given" and
-    #              then takes the mitochondrion from FINAL_CONTIGS. The script judges each
-    #              ChroQueTas run by the files it wrote, not by its exit status, which is no
-    #              guide (ChroQueTas carries on after a failed tool, and ends with status 1
-    #              when it finds no target at all); a run that left neither its summary file
-    #              nor the log line that every target was missing stops the job, with the
-    #              last lines of ChroQueTas's log. A species not in the database is not an
-    #              error: the sample gets one "not screened" row.
+    #              (column 2 of the annotation table), the setting of the mitochondrial
+    #              genetic code (auto, or a number), the database folder, and two paths:
+    #              the mitochondrial contigs and the genetic code's table. Where one of them
+    #              is empty (AMR_MITO_CONTIGS, AMR_MITO_CODE_TABLE), the :q leaves its option
+    #              without a value, which the script reads as "not given": it then takes the
+    #              mitochondrion from FINAL_CONTIGS, and the code from the setting. The
+    #              script judges each ChroQueTas run by the files it wrote, not by its exit
+    #              status, which is no guide (ChroQueTas carries on after a failed tool, and
+    #              ends with status 1 when it finds no target at all); a run that left
+    #              neither its summary file nor the log line that every target was missing
+    #              stops the job, with the last lines of ChroQueTas's log. A species not in
+    #              the database is not an error: the sample gets one "not screened" row.
     #              Everything the script prints goes to the log; the shell then copies the
     #              lines that start with [FunFlux] (the summary line and, if any, the NOTE;
     #              or the ERROR line when the script stops) to the console (grep -F looks
@@ -321,8 +328,9 @@ if AMR_ENABLED:
             script = CHROQUETAS_AMR_SCRIPT,
             database = CHROQUETAS_DB_DIR,
             mito_contigs = AMR_MITO_CONTIGS,
+            mito_code_table = AMR_MITO_CODE_TABLE,
             species = species_name,
-            mito_genetic_code = AMR_MITO_GENETIC_CODE,
+            mito_genetic_code = MITO_GENETIC_CODE,
         threads: capped_cpus(4)
         conda:
             "../../envs/chroquetas.yaml"
@@ -344,6 +352,7 @@ if AMR_ENABLED:
                 --mito-contigs {params.mito_contigs:q} \
                 --species {params.species:q} \
                 --mito-genetic-code {params.mito_genetic_code:q} \
+                --mito-genetic-code-table {params.mito_code_table:q} \
                 --threads {threads} \
                 --sample {wildcards.sample:q} \
                 --work-dir {output.chroquetas_dir:q} \

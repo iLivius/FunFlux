@@ -923,26 +923,51 @@ def main():
     # antiSMASH database.
     check("optional antiSMASH database that is not there", variant("mode = illumina", [("directories.antismash_db", base + "/ref")]), False,
           ["directories.antismash_db", "has no 'clusterblast'"])
-    # The AMR screen (parameters.amr). Its switch takes only on or off; the mitochondrial
-    # genetic code is auto or the number of an NCBI genetic code (1-6, 9-16, 21-33: 7, 8
-    # and 17 to 20 are not NCBI codes, and miniprot refuses them); the two checksums must look like a SHA-256 (64 characters 0-9 and a-f); a
-    # misspelt key stops the run as in every other block; and while the step is on, the
-    # address ChroQueTas and its database are downloaded from is required. The example
-    # blocks name no such address, so switching the step on is enough for the last case.
+    # The genetic code of the mitochondrion (parameters.mitochondria.genetic_code) is auto or
+    # the number of an NCBI genetic code (1-6, 9-16, 21-33: 7, 8 and 17 to 20 are not NCBI
+    # codes, and the programs that translate refuse them). Its old name,
+    # parameters.amr.mito_genetic_code, is checked the same way (the AMR cases just below),
+    # and the two names may not give two different numbers: one genome has one code.
+    check("mitochondrial genetic code 0", variant("mode = illumina",
+          [("parameters.mitochondria.genetic_code", 0)]), False,
+          ["parameters.mitochondria.genetic_code: must be auto or the number of an NCBI genetic code: "
+           "1-6, 9-16 or 21-33 (got: 0)"])
+    check("mitochondrial genetic code 34", variant("mode = illumina",
+          [("parameters.mitochondria.genetic_code", 34)]), False,
+          ["parameters.mitochondria.genetic_code: must be auto or the number of an NCBI genetic code", "(got: 34)"])
+    check("mitochondrial genetic code 7, not an NCBI code", variant("mode = illumina",
+          [("parameters.mitochondria.genetic_code", 7)]), False,
+          ["parameters.mitochondria.genetic_code: must be auto or the number of an NCBI genetic code", "(got: 7)"])
+    check("mitochondrial genetic code written as a word", variant("mode = illumina",
+          [("parameters.mitochondria.genetic_code", "mold")]), False,
+          ["parameters.mitochondria.genetic_code: must be auto or the number of an NCBI genetic code", "'mold'"])
+    check("mitochondrial genetic code with decimals", variant("mode = illumina",
+          [("parameters.mitochondria.genetic_code", 4.5)]), False,
+          ["parameters.mitochondria.genetic_code: must be auto or the number of an NCBI genetic code", "(got: 4.5)"])
+    check("mitochondrial genetic code given as two different numbers under its two names", variant("mode = illumina",
+          [("parameters.mitochondria.genetic_code", 4), ("parameters.amr", {"mito_genetic_code": 3})]), False,
+          ["parameters.mitochondria.genetic_code: it sets code 4, but parameters.amr.mito_genetic_code, "
+           "the old name of the same setting, sets code 3. Remove the amr key, or give both the same code."])
+    # The AMR screen (parameters.amr). Its switch takes only on or off; the old name of the
+    # mitochondrial genetic code takes what the new one takes; the two checksums must look
+    # like a SHA-256 (64 characters 0-9 and a-f); a misspelt key stops the run as in every
+    # other block; and while the step is on, the address ChroQueTas and its database are
+    # downloaded from is required. The example blocks name no such address, so switching
+    # the step on is enough for the last case.
     check("invalid AMR switch", variant("mode = illumina", [("parameters.amr", {"chroquetas": "maybe"})]), False,
           ["parameters.amr.chroquetas: must be on | off", "'maybe'"])
-    check("mitochondrial genetic code 0", variant("mode = illumina", [("parameters.amr", {"mito_genetic_code": 0})]), False,
+    check("genetic code under its old name: 0", variant("mode = illumina", [("parameters.amr", {"mito_genetic_code": 0})]), False,
           ["parameters.amr.mito_genetic_code: must be auto or the number of an NCBI genetic code: "
            "1-6, 9-16 or 21-33 (got: 0)"])
-    check("mitochondrial genetic code 34", variant("mode = illumina", [("parameters.amr", {"mito_genetic_code": 34})]), False,
+    check("genetic code under its old name: 34", variant("mode = illumina", [("parameters.amr", {"mito_genetic_code": 34})]), False,
           ["parameters.amr.mito_genetic_code: must be auto or the number of an NCBI genetic code", "(got: 34)"])
-    check("mitochondrial genetic code 7, not an NCBI code", variant("mode = illumina",
+    check("genetic code under its old name: 7, not an NCBI code", variant("mode = illumina",
           [("parameters.amr", {"mito_genetic_code": 7})]), False,
           ["parameters.amr.mito_genetic_code: must be auto or the number of an NCBI genetic code", "(got: 7)"])
-    check("mitochondrial genetic code written as a word", variant("mode = illumina",
+    check("genetic code under its old name: written as a word", variant("mode = illumina",
           [("parameters.amr", {"mito_genetic_code": "mold"})]), False,
           ["parameters.amr.mito_genetic_code: must be auto or the number of an NCBI genetic code", "'mold'"])
-    check("mitochondrial genetic code with decimals", variant("mode = illumina",
+    check("genetic code under its old name: with decimals", variant("mode = illumina",
           [("parameters.amr", {"mito_genetic_code": 4.5})]), False,
           ["parameters.amr.mito_genetic_code: must be auto or the number of an NCBI genetic code", "(got: 4.5)"])
     check("ChroQueTas script checksum that is not a SHA-256", variant("mode = illumina",
@@ -973,13 +998,14 @@ def main():
     # UniVec download of the adapter screen, MultiQC) and 21 for the sample, among them the
     # telomere repeat search (rule telomere_units), the adapter screen (rules blast_adapters
     # and screen_adapters) and, last, the contig summary (rule contig_summary; all of them in
-    # every mode). The screen adds 8
-    # jobs for the sample (its minimap2 self-mapping, BLAST, the two BlobTools steps, the
-    # mitochondrion screen, the contig selection, finalize_assembly and the mitochondrion
-    # split); Tiberius off takes 3 away (the model download and the two per-sample Tiberius
-    # jobs); the UNITE reference filter off takes 1 away; the AMR screen, off by default, adds
-    # 2 when it is on (the download of ChroQueTas and its database, and the sample's
-    # ChroQueTas job); a named BUSCO lineage adds 1 (its download, rule busco_data).
+    # every mode). The screen adds 10 jobs for the sample (its minimap2 self-mapping, BLAST,
+    # the two BlobTools steps, the mitochondrion screen, the contig selection,
+    # finalize_assembly, the mitochondrion split, the cut of the mitochondrion to one copy
+    # and the look-up of its genetic code); Tiberius off takes 3 away (the model download
+    # and the two per-sample Tiberius jobs); the UNITE reference filter off takes 1 away;
+    # the AMR screen, off by default, adds 2 when it is on (the download of ChroQueTas and
+    # its database, and the sample's ChroQueTas job); a named BUSCO lineage adds 1 (its
+    # download, rule busco_data).
     contigs_plain = blocks["mode = contigs"]
     # The output folder of the plain contigs example block is <scratch>/out/contigs, so a file
     # a command names can be written out in full. The variants below start from that block
@@ -1016,8 +1042,8 @@ def main():
            f"--annotated-fasta {out_contigs}/04.annotation/SAM1/contigs_sort.fasta",
            f"--telomere-unit-file {out_contigs}/02.assembly/SAM1/eval/telomere_unit.txt",
            f"--telomere-ends {out_contigs}/02.assembly/SAM1/eval/telomere_ends.tsv", done],
-          ["blast_contigs", "separate_mitochondria", "cut_mitochondria_to_one_copy", "install_signalp6",
-           "genemark_check",
+          ["blast_contigs", "separate_mitochondria", "cut_mitochondria_to_one_copy", "mitochondrial_genetic_code",
+           "install_signalp6", "genemark_check",
            "unite_db_local", "antismash_db_local", "rule busco_data:", "--offline", "signalp_args"],
           expect_jobs={"total": 31, "filter_contigs": 1, "telomere_db": 1, "telomere_units": 1, "contig_summary": 1,
                        "multiqc": 1, "unite_db": 1, "unite_identified": 1, "antismash_db": 1, "funannotate_db": 1,
@@ -1029,11 +1055,18 @@ def main():
     # depth means nothing (the rule's comment in 00_common.smk, section 9h). The cut to one
     # copy BLASTs the split-off mitochondrial contigs against themselves and against the
     # nuclear genome, and writes the mitochondrial genome file and its table; contigs mode
-    # gets every cut ("--cuts all").
-    check("the screen adds the screen rules (40 jobs)", variant("mode = contigs",
+    # gets every cut ("--cuts all"). The genetic code look-up reads the screen table and the
+    # two taxonomy files of the BLAST database folder, and gets the species of the
+    # annotation table (quoted, because it holds a space) and the setting, auto by default.
+    check("the screen adds the screen rules (41 jobs)", variant("mode = contigs",
           [("parameters.contigs", {"screen": True}), ("directories.blast_db", base + "/ref/blastdb")]), True,
           ["map_contigs", "blast_contigs", "blob_json", "blob_table", "screen_mitochondria", "select_contigs",
            "finalize_assembly", "separate_mitochondria", "cut_mitochondria_to_one_copy",
+           "mitochondrial_genetic_code",
+           f"--screen-report {out_contigs}/02.assembly/SAM1/mitochondria/mitochondrial_screen.tsv "
+           f"--taxonomy-nodes {base}/ref/blastdb/nodes.dmp --taxonomy-names {base}/ref/blastdb/names.dmp "
+           "--species 'Fusarium graminearum' --setting auto --sample SAM1 "
+           f"--table {out_contigs}/02.assembly/SAM1/mitochondria/mitochondrial_genetic_code.tsv",
            f"-query {out_contigs}/02.assembly/SAM1/mitochondria/contigs_mitochondrial_uncut.fasta",
            f"-subject {out_contigs}/02.assembly/SAM1/contigs_final.fasta",
            f"--table {out_contigs}/02.assembly/SAM1/mitochondria/mitochondrial_copies.tsv",
@@ -1045,10 +1078,17 @@ def main():
            f"--mito-screen {out_contigs}/02.assembly/SAM1/mitochondria/mitochondrial_screen.tsv "
            "--depth-table --assembly-evidence --its-windows",
            f'--assembly-evidence "" --taxonomy-nodes {base}/ref/blastdb/nodes.dmp', done],
-          expect_jobs={"total": 40, "map_contigs": 1, "blast_contigs": 1, "blob_json": 1, "blob_table": 1,
+          expect_jobs={"total": 41, "map_contigs": 1, "blast_contigs": 1, "blob_json": 1, "blob_table": 1,
                        "screen_mitochondria": 1, "select_contigs": 1, "finalize_assembly": 1,
-                       "separate_mitochondria": 1, "cut_mitochondria_to_one_copy": 1, "telomere_units": 1,
-                       "contig_summary": 1})
+                       "separate_mitochondria": 1, "cut_mitochondria_to_one_copy": 1,
+                       "mitochondrial_genetic_code": 1, "telomere_units": 1, "contig_summary": 1})
+    # A number in parameters.mitochondria.genetic_code goes to the look-up as it is, which
+    # then uses it instead of looking the code up.
+    check("a numbered genetic code reaches the genetic code look-up", variant("mode = contigs",
+          [("parameters.contigs", {"screen": True}), ("directories.blast_db", base + "/ref/blastdb"),
+           ("parameters.mitochondria.genetic_code", 3)]), True,
+          ["--species 'Fusarium graminearum' --setting 3 --sample SAM1", done],
+          ["--setting auto"])
     # SignalP 6 on: funannotate annotate gets --signalp and the sample's SignalP 6 table,
     # built in Snakemake (an empty bash list would stop bash older than 4.4).
     check("SignalP 6 adds its two rules", variant("mode = contigs",
@@ -1135,8 +1175,10 @@ def main():
     # database folder, the nuclear genome, the species of the annotation table (quoted,
     # because it holds a space), the mitochondrial code auto and its four output paths in
     # 05.amr/SAM1/. Without the screen nothing is split off, so --mito-contigs stands empty:
-    # the mitochondrion, if any, is among the contigs of contigs_final.fasta. MultiQC reads
-    # the AMR table after the contig summary.
+    # the mitochondrion, if any, is among the contigs of contigs_final.fasta. Without the
+    # screen there is no genetic code look-up either, so --mito-genetic-code-table stands
+    # empty too, and the script works the code out from the setting and the species. MultiQC
+    # reads the AMR table after the contig summary.
     check("AMR screen on: the download and one ChroQueTas job per sample (33 jobs)", variant("mode = contigs", amr_on), True,
           ["AMR screen: ChroQueTas on (licence CC BY-NC-ND 4.0: non-commercial use).",
            "rule chroquetas_db:", "rule amr_chroquetas:",
@@ -1149,7 +1191,7 @@ def main():
            f"--chroquetas-script {out_contigs}/00.resources/chroquetas/ChroQueTas.sh",
            f"--database {out_contigs}/00.resources/chroquetas/FungAMR_db",
            f"--genome {out_contigs}/02.assembly/SAM1/contigs_final.fasta --mito-contigs --species 'Fusarium graminearum' "
-           "--mito-genetic-code auto",
+           "--mito-genetic-code auto --mito-genetic-code-table --threads",
            f"--sample SAM1 --work-dir {out_contigs}/05.amr/SAM1/chroquetas",
            f"--out-summary {out_contigs}/05.amr/SAM1/amr_summary.tsv",
            f"--out-positions {out_contigs}/05.amr/SAM1/amr_positions.tsv",
@@ -1158,21 +1200,28 @@ def main():
           expect_jobs={"total": 33, "chroquetas_db": 1, "amr_chroquetas": 1, "multiqc": 1})
     # With the screen (mitochondria mode separate_confirmed, the default) the mitochondrion is
     # split off into contigs_mitochondrial.fasta, which the job then waits for and hands to
-    # the mitochondrial run: 40 + 2 = 42 jobs. In report mode the screen splits nothing off,
-    # so --mito-contigs stands empty again and the mitochondrial run reads contigs_final.fasta.
-    # (Rule contig_summary has an option of the same name, which still names the file in
-    # report mode, so the text that must not appear includes the AMR script's next option.)
+    # the mitochondrial run: 41 + 2 = 43 jobs. The job also waits for the table of the
+    # genetic code look-up and hands it on, so that the mitochondrial run uses the code the
+    # look-up found. In report mode the screen splits nothing off, so --mito-contigs stands
+    # empty again and the mitochondrial run reads contigs_final.fasta; the look-up still runs
+    # and its table is still handed on. (Rule contig_summary has an option of the same name,
+    # which still names the file in report mode, so the text that must not appear includes
+    # the AMR script's next option.)
     contigs_screen_amr = [("parameters.contigs", {"screen": True}), ("directories.blast_db", base + "/ref/blastdb")] + amr_on
-    check("AMR screen with the screen: the mitochondrial run reads the split-off mitochondrion (42 jobs)",
+    code_table_option = (f"--mito-genetic-code auto --mito-genetic-code-table "
+                         f"{out_contigs}/02.assembly/SAM1/mitochondria/mitochondrial_genetic_code.tsv")
+    check("AMR screen with the screen: the mitochondrial run reads the split-off mitochondrion (43 jobs)",
           variant("mode = contigs", contigs_screen_amr), True,
           [f"--genome {out_contigs}/02.assembly/SAM1/contigs_final.fasta "
-           f"--mito-contigs {out_contigs}/02.assembly/SAM1/contigs_mitochondrial.fasta --species", done],
-          expect_jobs={"total": 42, "chroquetas_db": 1, "amr_chroquetas": 1, "separate_mitochondria": 1})
-    check("AMR screen with the mitochondrion screen in report mode: --mito-contigs stands empty (42 jobs)",
+           f"--mito-contigs {out_contigs}/02.assembly/SAM1/contigs_mitochondrial.fasta --species",
+           code_table_option, done],
+          expect_jobs={"total": 43, "chroquetas_db": 1, "amr_chroquetas": 1, "separate_mitochondria": 1,
+                       "mitochondrial_genetic_code": 1})
+    check("AMR screen with the mitochondrion screen in report mode: --mito-contigs stands empty (43 jobs)",
           variant("mode = contigs", contigs_screen_amr + [("parameters.mitochondria", {"mode": "report"})]), True,
-          ["Mitochondrion screen: report", "--mito-contigs --species 'Fusarium graminearum'", done],
+          ["Mitochondrion screen: report", "--mito-contigs --species 'Fusarium graminearum'", code_table_option, done],
           [f"--mito-contigs {out_contigs}/02.assembly/SAM1/contigs_mitochondrial.fasta --species"],
-          expect_jobs={"total": 42, "amr_chroquetas": 1})
+          expect_jobs={"total": 43, "amr_chroquetas": 1, "mitochondrial_genetic_code": 1})
 
     print("=== the job graph of the read-based modes ===")
     # The same kind of check for illumina, longread and hybrid mode, with the number of
@@ -1199,7 +1248,7 @@ def main():
     out_longread = base + "/out/longread"
     out_hybrid = base + "/out/hybrid"
 
-    # illumina: 12 once-per-run jobs + 36 for the one sample = 48. The chain is the PhiX
+    # illumina: 12 once-per-run jobs + 37 for the one sample = 49. The chain is the PhiX
     # removal (download, index, bowtie2 with the alignments sent to /dev/null), fastp,
     # SPAdes with the memory limit of resources.ram_gb (32 in the example), the contig
     # filter, bowtie2 of the trimmed pairs on the draft (the coverage track of the
@@ -1207,17 +1256,17 @@ def main():
     # that BAM (rule contig_depth, the read depth for the contig summary), the screen with
     # its species check (nodes.dmp of the BLAST database stand-in), the cut of the
     # mitochondrial contigs to one copy (in this mode only an exact end overlap is removed:
-    # "--cuts exact_end_overlaps"), the telomere repeat search on the draft, and no
-    # long-read rule at all. The contig summary
+    # "--cuts exact_end_overlaps"), the look-up of the mitochondrial genetic code, the
+    # telomere repeat search on the draft, and no long-read rule at all. The contig summary
     # of this mode gets the three screen files and the depth table (real reads were
     # mapped), but no assembler table (SPAdes writes none): its --assembly-evidence stands
     # empty before --its-windows.
-    check("illumina example plans the whole chain (one sample: 48 jobs)", blocks["mode = illumina"], True,
+    check("illumina example plans the whole chain (one sample: 49 jobs)", blocks["mode = illumina"], True,
           ["rule download_phix:", "rule build_phix:", "rule map_phix:", "rule trim_adapters:",
            "rule illumina_assembly:", "rule filter_contigs:", "rule index_contigs:", "rule map_contigs:",
            "rule map_evaluation:", "rule screen_mitochondria:", "rule select_contigs:",
            "rule finalize_assembly:", "rule separate_mitochondria:", "rule cut_mitochondria_to_one_copy:",
-           "--cuts exact_end_overlaps",
+           "--cuts exact_end_overlaps", "rule mitochondrial_genetic_code:",
            "rule telomere_db:", "rule telomere_units:", "rule contig_summary:", "rule contig_depth:",
            "-S /dev/null --local", "spades.py -k 21,33,55,77,99,127 --isolate", " -m 32 ",
            "--java-mem-size=32G",
@@ -1226,27 +1275,27 @@ def main():
            "--assembly-evidence --its-windows",
            f'--assembly-evidence "" --taxonomy-nodes {base}/ref/blastdb/nodes.dmp', done],
           ["check_medaka_model", "long_read_consensus", "filter_long_reads", "minimap2"],
-          expect_jobs={"total": 48, "download_phix": 1, "build_phix": 1, "map_phix": 1, "trim_adapters": 1,
+          expect_jobs={"total": 49, "download_phix": 1, "build_phix": 1, "map_phix": 1, "trim_adapters": 1,
                        "illumina_assembly": 1, "filter_contigs": 1, "index_contigs": 1, "map_contigs": 1,
                        "map_evaluation": 1, "blast_contigs": 1, "blob_json": 1, "blob_table": 1,
                        "screen_mitochondria": 1, "select_contigs": 1, "finalize_assembly": 1,
                        "separate_mitochondria": 1, "cut_mitochondria_to_one_copy": 1,
-                       "genome_assembly_evaluation": 1, "completeness": 1,
+                       "mitochondrial_genetic_code": 1, "genome_assembly_evaluation": 1, "completeness": 1,
                        "telomere_db": 1, "telomere_units": 1, "contig_summary": 1, "contig_depth": 1,
                        "multiqc": 1, "chroquetas_db": 0, "amr_chroquetas": 0})
-    # A second sample doubles the per-sample jobs and nothing else: 12 + 2 x 36 = 84.
-    check("illumina with two samples (84 jobs)", variant("mode = illumina", [],
+    # A second sample doubles the per-sample jobs and nothing else: 12 + 2 x 37 = 86.
+    check("illumina with two samples (86 jobs)", variant("mode = illumina", [],
           {"illumina_dir": ["SAM1_R1.fastq.gz", "SAM1_R2.fastq.gz", "SAM2_R1.fastq.gz", "SAM2_R2.fastq.gz"]}), True,
           ["Sample SAM1 will be processed.", "Sample SAM2 will be processed.", done],
-          expect_jobs={"total": 84, "download_phix": 1, "build_phix": 1, "map_phix": 2, "illumina_assembly": 2,
+          expect_jobs={"total": 86, "download_phix": 1, "build_phix": 1, "map_phix": 2, "illumina_assembly": 2,
                        "telomere_db": 1, "telomere_units": 2, "contig_summary": 2, "contig_depth": 2,
-                       "cut_mitochondria_to_one_copy": 2, "multiqc": 1})
-    check("illumina with Tiberius off (45 jobs)", variant("mode = illumina", [("parameters.tiberius", {"mode": "off"})]), True,
+                       "cut_mitochondria_to_one_copy": 2, "mitochondrial_genetic_code": 2, "multiqc": 1})
+    check("illumina with Tiberius off (46 jobs)", variant("mode = illumina", [("parameters.tiberius", {"mode": "off"})]), True,
           ["Tiberius: off.", done],
-          expect_jobs={"total": 45, "tiberius_model": 0, "tiberius_prediction": 0, "tiberius_gff3": 0})
+          expect_jobs={"total": 46, "tiberius_model": 0, "tiberius_prediction": 0, "tiberius_gff3": 0})
 
-    # longread: 10 once-per-run jobs + 2 x 40 per-sample jobs + the three Medaka jobs and the
-    # three adapter-trimming jobs of SAM1 = 96. The example names the Medaka model, so the check script gets it as it is
+    # longread: 10 once-per-run jobs + 2 x 41 per-sample jobs + the three Medaka jobs and the
+    # three adapter-trimming jobs of SAM1 = 98. The example names the Medaka model, so the check script gets it as it is
     # (--model "...") and may not fall back to working the model out from the reads
     # (--fallback-to-auto false, the default). Each sample's minimap2 preset and hifiasm
     # flag follow its reads: map-ont and --ont for SAM1, map-hifi and no flag for SAM2.
@@ -1265,8 +1314,9 @@ def main():
     # with Flye, whatever the assembler of the genome, and with the sample's Flye read mode
     # (--nano-hq for SAM1, --pacbio-hifi for SAM2). SAM1's new assembly is polished by
     # Medaka (polish_mitochondrion_medaka, the third Medaka job), SAM2's is not, and the
-    # choice is told so (--polishing medaka and --polishing none).
-    check("longread example: mixed batch with a named Medaka model (96 jobs)", blocks["mode = longread"], True,
+    # choice is told so (--polishing medaka and --polishing none). Each sample's
+    # mitochondrial genetic code is looked up once (rule mitochondrial_genetic_code).
+    check("longread example: mixed batch with a named Medaka model (98 jobs)", blocks["mode = longread"], True,
           ["rule filter_long_reads:", "rule raw_long_read_qc:", "rule filtered_long_read_qc:",
            "rule check_medaka_model:", "rule long_read_assembly:", "rule assembly_evidence:",
            "rule long_read_consensus:",
@@ -1292,17 +1342,17 @@ def main():
            "rule assemble_mitochondrion:", "rule polish_mitochondrion_medaka:", "rule choose_mitochondrion:",
            f"flye --nano-hq {out_longread}/02.assembly/SAM1/mitochondria/reassembly/reads_for_assembly.fastq",
            f"flye --pacbio-hifi {out_longread}/02.assembly/SAM2/mitochondria/reassembly/reads_for_assembly.fastq",
-           "--polishing medaka", "--polishing none", done],
+           "--polishing medaka", "--polishing none", "rule mitochondrial_genetic_code:", done],
           ["SAM2_medaka_model.txt", "rule index_contigs:", "rule illumina_assembly:", "rule short_read_correction:",
            "download_phix", "--detect_adapter_for_pe", "spades.py", "assembly.fasta python",
            f"{out_longread}/02.assembly/SAM2/mitochondria/reassembly/medaka", "rule polish_mitochondrion_polypolish:"],
-          expect_jobs={"total": 96, "filter_long_reads": 2, "raw_long_read_qc": 2, "filtered_long_read_qc": 2,
+          expect_jobs={"total": 98, "filter_long_reads": 2, "raw_long_read_qc": 2, "filtered_long_read_qc": 2,
                        "long_read_assembly": 2, "assembly_evidence": 2, "check_medaka_model": 1,
                        "long_read_consensus": 1,
                        "map_contigs": 2, "map_evaluation": 2, "blast_contigs": 2, "blob_json": 2,
                        "screen_mitochondria": 2, "select_contigs": 2, "finalize_assembly": 2,
                        "separate_mitochondria": 2, "cut_mitochondria_to_one_copy": 2,
-                       "collect_mitochondrial_reads": 2, "subsample_mitochondrial_reads": 2,
+                       "mitochondrial_genetic_code": 2, "collect_mitochondrial_reads": 2, "subsample_mitochondrial_reads": 2,
                        "assemble_mitochondrion": 2, "polish_mitochondrion_medaka": 1,
                        "polish_mitochondrion_polypolish": 0, "choose_mitochondrion": 2,
                        "genome_assembly_evaluation": 2, "completeness": 2,
@@ -1312,11 +1362,11 @@ def main():
                        "chroquetas_db": 0, "amr_chroquetas": 0})
     # Without a model name Medaka is still on: the check script works the model out from
     # the FASTQ headers (--model ""). The job count does not change.
-    check("longread with the Medaka model worked out from the reads (96 jobs)", variant("mode = longread",
+    check("longread with the Medaka model worked out from the reads (98 jobs)", variant("mode = longread",
           [("parameters.longread.medaka_model", DELETE)]), True,
           ["Medaka model will be worked out from the FASTQ headers (checked before assembly).", '--model ""', done],
           ['--model "r1041'],
-          expect_jobs={"total": 96, "check_medaka_model": 1, "long_read_consensus": 1,
+          expect_jobs={"total": 98, "check_medaka_model": 1, "long_read_consensus": 1,
                        "polish_mitochondrion_medaka": 1})
     # medaka_model_fallback_auto reaches the check script as --fallback-to-auto true.
     check("longread with the fallback to auto switched on", variant("mode = longread",
@@ -1324,36 +1374,36 @@ def main():
           ['--model "r1041_e82_400bps_sup_v4.3.0"', "--fallback-to-auto true", done])
     # Medaka off: no model check, no consensus, no Medaka polishing of the new assembly of
     # the mitochondrion, and SAM1's contigs_all.fasta is a copy of the decontaminated
-    # assembly like SAM2's: 96 - 3 = 93.
-    check("longread with Medaka off (93 jobs)", variant("mode = longread", [("parameters.longread.medaka_model", False)]), True,
+    # assembly like SAM2's: 98 - 3 = 95.
+    check("longread with Medaka off (95 jobs)", variant("mode = longread", [("parameters.longread.medaka_model", False)]), True,
           ["Medaka disabled in the config. Skipping consensus polishing.",
            f"cp {out_longread}/02.assembly/SAM1/contaminants/contigs_decontam.fasta", done],
           ["check_medaka_model", "long_read_consensus", "medaka_consensus", "medaka_model_check.py",
            "polish_mitochondrion_medaka", "--polishing medaka"],
-          expect_jobs={"total": 93, "check_medaka_model": 0, "long_read_consensus": 0,
+          expect_jobs={"total": 95, "check_medaka_model": 0, "long_read_consensus": 0,
                        "polish_mitochondrion_medaka": 0, "choose_mitochondrion": 2})
     # A PacBio-only batch (SAM2 alone): the named model is ignored with a line that says
-    # so, no Medaka rule and no adapter-trimming rule exists, and the one sample gives 10 + 40 = 50 jobs. The annotation
+    # so, no Medaka rule and no adapter-trimming rule exists, and the one sample gives 10 + 41 = 51 jobs. The annotation
     # table still has its SAM1 row; a row for a sample that is not in the batch is fine.
-    check("longread with a PacBio-only batch: no Medaka rules (50 jobs)", variant("mode = longread", [],
+    check("longread with a PacBio-only batch: no Medaka rules (51 jobs)", variant("mode = longread", [],
           {"longread_dir": ["SAM2_pacbio.fastq.gz"]}), True,
           ["Sample SAM2 will be processed.", "No ONT samples in this batch: any medaka_model setting is ignored.",
            "-ax map-hifi", done],
           ["Sample SAM1 will be processed.", "check_medaka_model", "long_read_consensus", "medaka_consensus",
            "-ax map-ont", "hifiasm -i --primary -f 0 --ont"],
-          expect_jobs={"total": 50, "check_medaka_model": 0, "long_read_consensus": 0, "long_read_assembly": 1,
+          expect_jobs={"total": 51, "check_medaka_model": 0, "long_read_consensus": 0, "long_read_assembly": 1,
                        "assembly_evidence": 1, "polish_mitochondrion_medaka": 0, "choose_mitochondrion": 1})
     # Flye instead of hifiasm: the same jobs (one assembly rule either way), with Flye's
     # read mode per sample in the command: --nano-hq for ONT reads (the default model
     # means recent, high-accuracy reads), --pacbio-hifi for PacBio HiFi reads. The
     # evidence job runs evidence-flye on Flye's assembly_info.txt instead.
-    check("longread with Flye (96 jobs)", variant("mode = longread",
+    check("longread with Flye (98 jobs)", variant("mode = longread",
           [("parameters.longread.assembler", "flye"), ("parameters.longread.medaka_model", DELETE)]), True,
           ["flye --nano-hq", "flye --pacbio-hifi", "--iterations 5",
            f"mitochondria.py evidence-flye --flye-info {out_longread}/02.assembly/SAM1/flye/assembly_info.txt "
            f"--output {out_longread}/02.assembly/SAM1/assembly_evidence.tsv > ", done],
           ["hifiasm -i", "evidence-hifiasm", "assembly.fasta python"],
-          expect_jobs={"total": 96, "long_read_assembly": 2, "assembly_evidence": 2, "check_medaka_model": 1,
+          expect_jobs={"total": 98, "long_read_assembly": 2, "assembly_evidence": 2, "check_medaka_model": 1,
                        "long_read_consensus": 1, "assemble_mitochondrion": 2})
 
     # ONT adapter trimming (parameters.<mode>.ont_adapter; rules/shared/05_ont_adapters.smk).
@@ -1376,12 +1426,12 @@ def main():
           ["SAM2_trimmed.fastq.gz", "SAM2_adapter_scan.tsv", "SAM2_adapter_sequence.fasta"],
           expect_jobs={"find_ont_adapter": 1, "trim_ont_adapters": 1, "check_ont_trimming": 1,
                        "univec_illumina": 1, "blast_adapters": 2, "screen_adapters": 2})
-    # off: no trimming job, and Filtlong reads the raw reads, as in v2.0.0: 96 - 3 = 93.
-    check("ONT adapter trimming off: no trimming jobs (93 jobs)", variant("mode = longread",
+    # off: no trimming job, and Filtlong reads the raw reads, as in v2.0.0: 98 - 3 = 95.
+    check("ONT adapter trimming off: no trimming jobs (95 jobs)", variant("mode = longread",
           [("parameters.longread.ont_adapter", "off")]), True,
           ["[FunFlux] SAM1: ont reads -> hifiasm --ont, minimap2 map-ont, Medaka.", done],
           ["rule find_ont_adapter:", "rule trim_ont_adapters:", "SAM1_trimmed.fastq.gz"],
-          expect_jobs={"total": 93, "find_ont_adapter": 0, "trim_ont_adapters": 0, "check_ont_trimming": 0,
+          expect_jobs={"total": 95, "find_ont_adapter": 0, "trim_ont_adapters": 0, "check_ont_trimming": 0,
                        "blast_adapters": 2, "screen_adapters": 2})
     # A sequence is trimmed as given, in capitals; 68 bp is long enough for fastplong's read
     # splitting, so there is no NOTE.
@@ -1411,8 +1461,8 @@ def main():
           ["rule trim_ont_adapters:"],
           expect_jobs={"find_ont_adapter": 0, "trim_ont_adapters": 0, "check_ont_trimming": 0})
 
-    # hybrid: 12 once-per-run jobs + 2 x 56 per-sample jobs + the three Medaka jobs and the
-    # three adapter-trimming jobs of SAM1 = 130. Each sample's Illumina reads are cleaned and assembled into a guide (SPAdes).
+    # hybrid: 12 once-per-run jobs + 2 x 57 per-sample jobs + the three Medaka jobs and the
+    # three adapter-trimming jobs of SAM1 = 132. Each sample's Illumina reads are cleaned and assembled into a guide (SPAdes).
     # The guide is screened by its own rules (named *_guide_*), and the Illumina pairs
     # that map to the screened guide are selected (rule map_sel_contigs). The example switches
     # the Illumina guidance on (it is off by default), so Filtlong scores SAM1's ONT reads
@@ -1430,8 +1480,10 @@ def main():
     # is assembled again from its own reads; here Polypolish corrects every sample's new
     # assembly with the selected pairs (polish_mitochondrion_polypolish), after Medaka for
     # SAM1, and the choice is told so (--polishing medaka,polypolish and --polishing
-    # polypolish).
-    check("hybrid example plans the whole chain (130 jobs)", blocks["mode = hybrid"], True,
+    # polypolish). Each sample's mitochondrial genetic code is looked up once, from the
+    # screen of the long-read assembly (rule mitochondrial_genetic_code; the guide has no
+    # look-up of its own).
+    check("hybrid example plans the whole chain (132 jobs)", blocks["mode = hybrid"], True,
           ["rule download_phix:", "rule trim_adapters:", "rule illumina_assembly:", "rule filter_contigs:",
            "rule index_guide_contigs:", "rule map_guide_contigs:", "rule map_guide_evaluation:",
            "rule blast_guide_contigs:", "rule blob_guide_json:", "rule blob_guide_table:",
@@ -1456,11 +1508,12 @@ def main():
            f"mitochondria.py evidence-hifiasm --gfa {out_hybrid}/02.assembly/SAM1/hifiasm/hifiasm.p_ctg.gfa "
            f"--output {out_hybrid}/02.assembly/SAM1/assembly_evidence.tsv > ",
            "rule polish_mitochondrion_polypolish:", "rule choose_mitochondrion:",
-           "--polishing medaka,polypolish", "--polishing polypolish", done],
+           "--polishing medaka,polypolish", "--polishing polypolish",
+           f"--screen-report {out_hybrid}/02.assembly/SAM1/mitochondria/mitochondrial_screen.tsv", done],
           ["SAM2_selected_R2.fastq --trim", "SAM2_medaka_model.txt", "rule index_contigs:",
            f"--mito-screen {out_hybrid}/02.assembly/SAM1/guide/", f"--depth-table {out_hybrid}/02.assembly/SAM1/guide/",
            "assembly.fasta python"],
-          expect_jobs={"total": 130, "download_phix": 1, "build_phix": 1, "map_phix": 2, "trim_adapters": 2,
+          expect_jobs={"total": 132, "download_phix": 1, "build_phix": 1, "map_phix": 2, "trim_adapters": 2,
                        "illumina_assembly": 2, "filter_contigs": 2, "index_guide_contigs": 2,
                        "map_guide_contigs": 2, "map_guide_evaluation": 2, "blast_guide_contigs": 2,
                        "blob_guide_json": 2, "blob_guide_table": 2, "screen_guide_mitochondria": 2,
@@ -1469,7 +1522,8 @@ def main():
                        "check_medaka_model": 1, "long_read_assembly": 2, "assembly_evidence": 2,
                        "map_contigs": 2, "map_evaluation": 2,
                        "blast_contigs": 2, "screen_mitochondria": 2, "select_contigs": 2,
-                       "cut_mitochondria_to_one_copy": 2, "collect_mitochondrial_reads": 2,
+                       "cut_mitochondria_to_one_copy": 2, "mitochondrial_genetic_code": 2,
+                       "collect_mitochondrial_reads": 2,
                        "subsample_mitochondrial_reads": 2, "assemble_mitochondrion": 2,
                        "polish_mitochondrion_medaka": 1, "polish_mitochondrion_polypolish": 2,
                        "choose_mitochondrion": 2,
@@ -1478,71 +1532,73 @@ def main():
                        "contig_summary": 2, "contig_depth": 2, "multiqc": 1, "index_contigs": 0,
                        "chroquetas_db": 0, "amr_chroquetas": 0})
     # Guidance off: Filtlong gets no Illumina pairs for any sample, but the pairs are still
-    # selected, because Polypolish needs them. The same 130 jobs.
-    check("hybrid with guidance off still selects the Illumina pairs (130 jobs)", variant("mode = hybrid",
+    # selected, because Polypolish needs them. The same 132 jobs.
+    check("hybrid with guidance off still selects the Illumina pairs (132 jobs)", variant("mode = hybrid",
           [("parameters.hybrid.short_read_guidance", False)]), True,
           ["[FunFlux] SAM1: ont reads -> adapter check + fastplong, Filtlong not guided, hifiasm --ont", done],
           ["--trim ", "--split"],
-          expect_jobs={"total": 130, "map_sel_contigs": 2, "short_read_correction": 2,
+          expect_jobs={"total": 132, "map_sel_contigs": 2, "short_read_correction": 2,
                        "polish_mitochondrion_polypolish": 2})
     # filtlong_split left empty (null): SAM1's Filtlong is guided by the pairs (-1, -2)
     # but neither trims nor splits the reads, so the next option after the pairs is
     # --min_length.
-    check("hybrid with filtlong_split null: guided without --trim and --split (130 jobs)", variant("mode = hybrid",
+    check("hybrid with filtlong_split null: guided without --trim and --split (132 jobs)", variant("mode = hybrid",
           [("parameters.hybrid.filtlong_split", None)]), True,
           ["[FunFlux] SAM1: ont reads -> adapter check + fastplong, Filtlong guided by the Illumina reads, hifiasm --ont",
            "SAM1_selected_R2.fastq --min_length 1000", done],
           ["--trim ", "--split"],
-          expect_jobs={"total": 130, "filter_long_reads": 2})
-    # Medaka off in hybrid mode: 130 - 3 = 127, and Polypolish starts from the
+          expect_jobs={"total": 132, "filter_long_reads": 2})
+    # Medaka off in hybrid mode: 132 - 3 = 129, and Polypolish starts from the
     # decontaminated assembly for both samples, and from Flye's new assembly of the
     # mitochondrion.
-    check("hybrid with Medaka off (127 jobs)", variant("mode = hybrid", [("parameters.hybrid.medaka_model", False)]), True,
+    check("hybrid with Medaka off (129 jobs)", variant("mode = hybrid", [("parameters.hybrid.medaka_model", False)]), True,
           ["Medaka disabled in the config. Skipping consensus polishing.",
            f"cp {out_hybrid}/02.assembly/SAM1/contaminants/contigs_decontam.fasta", done],
           ["check_medaka_model", "long_read_consensus", "medaka_consensus", "polish_mitochondrion_medaka",
            "--polishing medaka"],
-          expect_jobs={"total": 127, "check_medaka_model": 0, "long_read_consensus": 0, "short_read_correction": 2,
+          expect_jobs={"total": 129, "check_medaka_model": 0, "long_read_consensus": 0, "short_read_correction": 2,
                        "polish_mitochondrion_medaka": 0, "polish_mitochondrion_polypolish": 2})
-    check("hybrid with a named Medaka model (130 jobs)", variant("mode = hybrid",
+    check("hybrid with a named Medaka model (132 jobs)", variant("mode = hybrid",
           [("parameters.hybrid.medaka_model", "r1041_e82_400bps_sup_v4.3.0")]), True,
           ["Medaka model: r1041_e82_400bps_sup_v4.3.0.", '--model "r1041_e82_400bps_sup_v4.3.0"', done],
           ['--model ""'],
-          expect_jobs={"total": 130, "check_medaka_model": 1, "long_read_consensus": 1})
-    check("hybrid with Flye (130 jobs)", variant("mode = hybrid", [("parameters.hybrid.assembler", "flye")]), True,
+          expect_jobs={"total": 132, "check_medaka_model": 1, "long_read_consensus": 1})
+    check("hybrid with Flye (132 jobs)", variant("mode = hybrid", [("parameters.hybrid.assembler", "flye")]), True,
           ["flye --nano-hq", "flye --pacbio-hifi",
            f"mitochondria.py evidence-flye --flye-info {out_hybrid}/02.assembly/SAM2/flye/assembly_info.txt "
            f"--output {out_hybrid}/02.assembly/SAM2/assembly_evidence.tsv > ", done],
           ["hifiasm -i", "evidence-hifiasm", "assembly.fasta python"],
-          expect_jobs={"total": 130, "long_read_assembly": 2, "assembly_evidence": 2})
+          expect_jobs={"total": 132, "long_read_assembly": 2, "assembly_evidence": 2})
 
     # The AMR screen switched on in each read-based mode: the download once per run and one
-    # ChroQueTas job per sample, so 48 + 2 = 50 (illumina, one sample), 96 + 3 = 99 (longread)
-    # and 130 + 3 = 133 (hybrid, two samples each). The screen always runs in these modes and
-    # splits the mitochondrion off (mitochondria mode separate_confirmed, the default), so
-    # every job hands the mitochondrial run the sample's contigs_mitochondrial.fasta, and
-    # MultiQC reads every sample's AMR table. The report folder is 06.report.
-    check("illumina with the AMR screen on (50 jobs)", variant("mode = illumina", amr_on), True,
+    # ChroQueTas job per sample, so 49 + 2 = 51 (illumina, one sample), 98 + 3 = 101
+    # (longread) and 132 + 3 = 135 (hybrid, two samples each). The screen always runs in
+    # these modes and splits the mitochondrion off (mitochondria mode separate_confirmed,
+    # the default), so every job hands the mitochondrial run the sample's
+    # contigs_mitochondrial.fasta and the table of its genetic code, and MultiQC reads every
+    # sample's AMR table. The report folder is 06.report.
+    check("illumina with the AMR screen on (51 jobs)", variant("mode = illumina", amr_on), True,
           ["rule chroquetas_db:", "rule amr_chroquetas:",
            f"--genome {out_illumina}/02.assembly/SAM1/contigs_final.fasta "
            f"--mito-contigs {out_illumina}/02.assembly/SAM1/contigs_mitochondrial.fasta",
+           f"--mito-genetic-code-table {out_illumina}/02.assembly/SAM1/mitochondria/mitochondrial_genetic_code.tsv",
            "05.amr/SAM1/amr_summary_mqc.tsv", f'--outdir "{out_illumina}/06.report"', done],
           ["05.report"],
-          expect_jobs={"total": 50, "chroquetas_db": 1, "amr_chroquetas": 1, "multiqc": 1})
-    check("longread with the AMR screen on (99 jobs)", variant("mode = longread", amr_on), True,
+          expect_jobs={"total": 51, "chroquetas_db": 1, "amr_chroquetas": 1, "multiqc": 1})
+    check("longread with the AMR screen on (101 jobs)", variant("mode = longread", amr_on), True,
           [f"--mito-contigs {out_longread}/02.assembly/SAM1/contigs_mitochondrial.fasta",
            f"--mito-contigs {out_longread}/02.assembly/SAM2/contigs_mitochondrial.fasta",
            "05.amr/SAM1/amr_summary_mqc.tsv 05.amr/SAM2/amr_summary_mqc.tsv",
            f'--outdir "{out_longread}/06.report"', done],
           ["05.report"],
-          expect_jobs={"total": 99, "chroquetas_db": 1, "amr_chroquetas": 2, "multiqc": 1})
-    check("hybrid with the AMR screen on (133 jobs)", variant("mode = hybrid", amr_on), True,
+          expect_jobs={"total": 101, "chroquetas_db": 1, "amr_chroquetas": 2, "multiqc": 1})
+    check("hybrid with the AMR screen on (135 jobs)", variant("mode = hybrid", amr_on), True,
           [f"--mito-contigs {out_hybrid}/02.assembly/SAM1/contigs_mitochondrial.fasta",
            f"--mito-contigs {out_hybrid}/02.assembly/SAM2/contigs_mitochondrial.fasta",
            "05.amr/SAM1/amr_summary_mqc.tsv 05.amr/SAM2/amr_summary_mqc.tsv",
            f'--outdir "{out_hybrid}/06.report"', done],
           ["05.report"],
-          expect_jobs={"total": 133, "chroquetas_db": 1, "amr_chroquetas": 2, "multiqc": 1})
+          expect_jobs={"total": 135, "chroquetas_db": 1, "amr_chroquetas": 2, "multiqc": 1})
 
     print("=== download_all plans the download steps, and nothing else ===")
     # Rule download_all (workflow/Snakefile) asks for the files of every download step
@@ -1793,6 +1849,17 @@ def main():
           [("parameters.mitochondria", {"min_flye_coverage_ratio": 4})]), True,
           ["NOTE: parameters.mitochondria.min_flye_coverage_ratio is read as min_assembler_coverage_ratio",
            "assembler coverage ratio >= 4"])
+    # The genetic code under its old name, parameters.amr.mito_genetic_code, still works:
+    # its number goes to the genetic code look-up, with a NOTE that the setting has moved.
+    # The same number under both names is accepted too, with the same NOTE.
+    check("old name of the genetic code key still works", variant("mode = illumina",
+          [("parameters.amr", {"mito_genetic_code": 3})]), True,
+          ["NOTE: parameters.amr.mito_genetic_code is read as parameters.mitochondria.genetic_code (code 3): "
+           "the setting has moved to the mitochondria block.", "--setting 3 --sample SAM1", done])
+    check("the same genetic code under both names is accepted", variant("mode = illumina",
+          [("parameters.mitochondria.genetic_code", 3), ("parameters.amr", {"mito_genetic_code": 3})]), True,
+          ["NOTE: parameters.amr.mito_genetic_code is read as parameters.mitochondria.genetic_code (code 3)",
+           "--setting 3 --sample SAM1", done])
     # A split length other than the default, written while the guidance is off. The split
     # cuts long reads where the Illumina reads stop supporting them, so without guidance it
     # is not used; a NOTE says so, because someone chose that number. The ONT sample's
@@ -1980,8 +2047,9 @@ def main():
           ["1D4F5C8C"])
     # The AMR screen's settings (parameters.amr). An unquoted on (YAML True) switches it on, and
     # an unquoted off (YAML False) off, which needs no download address. The mitochondrial
-    # code reaches the wrapper as auto or as the number: auto in any case and an empty value
-    # both mean auto, a number is passed on as it is. The two checksums in capitals are
+    # code (parameters.mitochondria.genetic_code) reaches the wrapper as auto or as the
+    # number: auto in any case and an empty value both mean auto, a number is passed on as
+    # it is. These cases have no screen, so the wrapper gets the setting itself. The two checksums in capitals are
     # accepted and lower-cased (rule chroquetas_db checks the files against the lower-cased
     # form). A slash at the end of the download address is removed, so that the rule's three
     # addresses have no double slash.
@@ -1992,13 +2060,13 @@ def main():
           [("parameters.amr", {"chroquetas": False})]), True,
           ["AMR screen: off.", done], ["rule chroquetas_db:", "rule amr_chroquetas:"])
     check("mitochondrial genetic code 4 is passed on", variant("mode = contigs",
-          [("parameters.amr", {"chroquetas": "on", "mito_genetic_code": 4}), ("links.chroquetas_link", chroquetas_link)]), True,
+          amr_on + [("parameters.mitochondria.genetic_code", 4)]), True,
           ["--mito-genetic-code 4 ", done])
     check("mitochondrial genetic code Auto with a capital is read as auto", variant("mode = contigs",
-          [("parameters.amr", {"chroquetas": "on", "mito_genetic_code": "Auto"}), ("links.chroquetas_link", chroquetas_link)]), True,
+          amr_on + [("parameters.mitochondria.genetic_code", "Auto")]), True,
           ["--mito-genetic-code auto ", done], ["--mito-genetic-code Auto"])
     check("mitochondrial genetic code left empty means auto", variant("mode = contigs",
-          [("parameters.amr", {"chroquetas": "on", "mito_genetic_code": None}), ("links.chroquetas_link", chroquetas_link)]), True,
+          amr_on + [("parameters.mitochondria.genetic_code", None)]), True,
           ["--mito-genetic-code auto ", done])
     check("AMR checksums in capitals are accepted", variant("mode = contigs",
           [("parameters.amr", {"chroquetas": "on",

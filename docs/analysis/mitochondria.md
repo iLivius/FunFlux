@@ -4,9 +4,10 @@ A fungal mitochondrial genome, usually some tens of kb and present in many copie
 assembles as one more contig, or sometimes as two or more. This page describes how FunFlux
 recognises these contigs, sets them apart from the nuclear genome, cuts a contig that holds the
 genome more than once down to one copy, assembles the mitochondrion a second time from its own
-reads in the long-read modes, and reports each call. Read it to interpret
-`mitochondria/mitochondrial_screen.tsv`, `mitochondria/mitochondrial_copies.tsv` and
-`mitochondria/mitochondrial_choice.tsv`, or to find out why no mitochondrion was split off.
+reads in the long-read modes, works out its genetic code, and reports each call. Read it to
+interpret `mitochondria/mitochondrial_screen.tsv`, `mitochondria/mitochondrial_copies.tsv`,
+`mitochondria/mitochondrial_choice.tsv` and `mitochondria/mitochondrial_genetic_code.tsv`, or to
+find out why no mitochondrion was split off.
 
 With the default `parameters.mitochondria.mode: separate_confirmed`, FunFlux finds the
 mitochondrial contig with BLAST, protects it from removal by the contig selector, cuts it down to
@@ -19,7 +20,10 @@ nuclear genome, `contigs_final.fasta`.
 The mitochondrion is kept apart because of the genetic code. The mitochondria of most fungi use
 genetic code 4, in which UGA codes for tryptophan. The mitochondria of *Saccharomyces cerevisiae*
 and related yeasts use code 3, which changes AUA and CUN too. The nuclear gene predictor reads UGA
-as a stop codon and calls false genes on a mitochondrial contig.
+as a stop codon and calls false genes on a mitochondrial contig. Wherever the screen runs, FunFlux
+also looks up in the NCBI taxonomy which code the sample's mitochondrion uses, and the optional AMR
+screen translates the mitochondrial gene for cytochrome *b* with that code
+([The genetic code](#genetic-code)).
 
 !!! abstract "Terms used on this page"
 
@@ -40,6 +44,8 @@ as a stop codon and calls false genes on a mitochondrial contig.
     | **the second assembly** | `longread` and `hybrid` only: the reads of the mitochondrion assembled again, on their own, with Flye, and polished with the same tools as the whole genome ([A second assembly from the reads](#reassembly)) |
     | **the choice** | rule `choose_mitochondrion`, after the second assembly: it keeps the second assembly when it passes five checks, and the cut otherwise |
     | **flag** | a word in the `flags` column of `mitochondrial_copies.tsv` or `mitochondrial_choice.tsv` that marks a finding to check by eye; each flag also prints a `[FunFlux] WARNING` line |
+    | **genetic code** | the table that says which amino acid each codon stands for; NCBI numbers the codes in use, code 1 being the standard code, which the nuclear genes of most fungi use |
+    | **AMR screen** | the optional screen for mutations that make a fungus resistant to antifungal drugs, off by default: ChroQueTas translates the target genes, among them the mitochondrial gene for cytochrome *b*, and looks for known resistance mutations ([Antifungal resistance mutations](amr.md)) |
 
 ## Where it runs
 
@@ -57,7 +63,8 @@ screen on this page. It runs wherever the screen runs, as listed under
 The mitochondrion screen decides on the draft, before the contig selector runs, so that a genus
 filter cannot remove the mitochondrion before it is set apart. The split and the cut come last,
 after polishing, and in the long-read modes the second assembly and the choice follow them. The
-steps, in order:
+genetic code needs only the screen table, so it is worked out any time after
+`screen_mitochondria`. The steps, in order:
 
 | Step | Rule | Reads | Writes, in `02.assembly/{sample}/` |
 |---|---|---|---|
@@ -68,6 +75,7 @@ steps, in order:
 | 5 | `separate_mitochondria` | `contigs_all.fasta`, the confirmed IDs | `contigs_final.fasta`, `mitochondria/contigs_mitochondrial_uncut.fasta` |
 | 6 | `cut_mitochondria_to_one_copy` | `mitochondria/contigs_mitochondrial_uncut.fasta`; `contigs_final.fasta`, to look for nuclear DNA in the mitochondrial contigs; `mitochondria/mitochondrial_screen.tsv`, for the assembler's mark of a circle | `contigs_mitochondrial.fasta` (in `longread` and `hybrid`: `mitochondria/contigs_mitochondrial_cut.fasta`), `mitochondria/mitochondrial_copies.tsv`, `mitochondria/mitochondrial_self_hits.tsv`, `mitochondria/mitochondrial_nuclear_hits.tsv` |
 | 7 | `longread` and `hybrid` only: `collect_mitochondrial_reads`, `subsample_mitochondrial_reads`, `assemble_mitochondrion`, the polishing of the second assembly where it runs, `choose_mitochondrion` | the long reads aligned to the draft, `contaminants/{sample}_map.bam` (the screen's [coverage track](decontamination.md#coverage-track)); the confirmed IDs; the cut's FASTA and table | `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_choice.tsv`, `mitochondria/reassembly/` ([A second assembly from the reads](#reassembly)) |
+| any time after 2 | `mitochondrial_genetic_code` | `mitochondria/mitochondrial_screen.tsv`; the NCBI taxonomy files `nodes.dmp` and `names.dmp` of the BLAST database folder; the species in the annotation table | `mitochondria/mitochondrial_genetic_code.tsv` ([The genetic code](#genetic-code)) |
 
 In the long-read modes, `longread` and `hybrid`, Medaka (ONT samples, unless
 `medaka_model: false`) and Polypolish (`hybrid`) polish the kept contigs before
@@ -194,7 +202,8 @@ confirmed as before.
 ## Settings
 
 The mitochondrion screen has four settings, under `parameters.mitochondria`. Two act wherever the
-screen runs, and two only where the assembler reports depth and circularity.
+screen runs, and two only where the assembler reports depth and circularity. A fifth,
+`genetic_code`, sets the genetic code of the mitochondrion ([The genetic code](#genetic-code)).
 
 ```yaml
 parameters:
@@ -203,6 +212,7 @@ parameters:
     min_direct_blast_qcov: 35
     min_assembler_coverage_ratio: 3.0
     very_strong_qcov: 70
+    genetic_code: auto                # auto, or the number of an NCBI genetic code
 ```
 
 | Key | Default | Allowed | Used in |
@@ -211,6 +221,7 @@ parameters:
 | `min_direct_blast_qcov` | 35 | number > 0 and ≤ 100 | every mode with the screen |
 | `min_assembler_coverage_ratio` | 3.0 | number > 0 | `longread`, `hybrid` |
 | `very_strong_qcov` | 70 | number > 0 and ≤ 100 | `longread`, `hybrid` |
+| `genetic_code` | `auto` | `auto` (any case; an empty value too), or the number of an NCBI genetic code: 1-6, 9-16 or 21-33 | every mode: with the screen, rule `mitochondrial_genetic_code` reads it; without the screen, only the AMR screen does |
 
 With the screen on, the dry run prints the settings in use:
 
@@ -220,6 +231,12 @@ Mitochondrion screen: separate_confirmed (direct BLAST coverage >= 35%, assemble
 
 The cut to one copy and the second assembly have no setting of their own
 ([One copy per contig](#one-copy), [A second assembly from the reads](#reassembly)).
+
+Up to FunFlux 2.1.0 this setting was called `parameters.amr.mito_genetic_code`, and only the AMR
+screen read it. The old name is still read: a number there is used, and the dry run prints a NOTE
+that the setting has moved; `auto` there changes nothing. When both keys give a number and the
+numbers differ, the run stops
+([Troubleshooting](../troubleshooting.md#screen-masking-and-busco-settings)).
 
 ## Modes
 
@@ -239,9 +256,10 @@ screen.
     prediction. `report` also leaves the mitochondrion exposed to `include`, `exclude` and
     `discard_no_hit`.
 
-`screen_mitochondria`, `separate_mitochondria` and `cut_mitochondria_to_one_copy` run with every
-setting of `mitochondria.mode`, and so do the steps of the second assembly in the long-read
-modes, so a finished sample has the same set of files. With `off` and `report`,
+`screen_mitochondria`, `separate_mitochondria`, `cut_mitochondria_to_one_copy` and
+`mitochondrial_genetic_code` run with every setting of `mitochondria.mode`, and so do the steps
+of the second assembly in the long-read modes, so a finished sample has the same set of files.
+With `off` and `report`,
 `confirmed_mitochondrial.ids`, the mitochondrial FASTA files and the BLAST tables of the cut and
 the choice are empty, no read is assembled, and the copy table and the choice table hold their
 header lines only.
@@ -274,6 +292,7 @@ finds mitochondrial DNA of another organism, a second line names those contigs:
 | `assembler_alt_group` | alternative-haplotype group (Flye); `*` for none |
 | `best_mito_slen` | length of the best hit's subject, the reference mitochondrial genome (bp) |
 | `best_mito_kingdom` | `Fungi`, `Metazoa` or `Viridiplantae`: the kingdom of the organism of the best direct hit ([Mitochondrial DNA of another organism](#foreign-mitochondrial)); empty without a direct hit, when the hit has no usable taxonomy ID (`0`, or an ID missing from `nodes.dmp`), or when the taxonomy places it in none of the three |
+| `best_mito_taxids` | the NCBI taxonomy ID of the organism of the best direct hit, as BLAST gives it: several IDs joined by `;` when the sequence is filed under more than one, `0` when the BLAST database has none; empty without a direct hit. The genetic code is looked up from it ([The genetic code](#genetic-code)) |
 
 The six `assembler_*` columns are empty in `contigs` and `illumina` mode.
 
@@ -805,6 +824,166 @@ which corrects with Illumina reads, leaves the fewest.
 In three of the four runs the second assembly is closer to KC832409 than the cut, and in the
 fourth it has two gap openings more. The second assembly is not yet tested on PacBio HiFi reads.
 
+## The genetic code { #genetic-code }
+
+Rule `mitochondrial_genetic_code` works out which genetic code the sample's mitochondrion uses,
+and writes it to `mitochondria/mitochondrial_genetic_code.tsv`. In FunFlux 2.2.0 one step reads
+that table: the AMR screen, which translates the mitochondrial gene for cytochrome *b* with the
+code ([Two runs](amr.md#two-runs)). FunFlux does not annotate the mitochondrial genome, so with
+the AMR screen off, the default, the code is only recorded.
+
+The rule runs only where the screen runs, because it reads the screen table
+([Where it runs](#where-it-runs)). Without the screen, as in `contigs` mode by default, there is
+no `mitochondrial_genetic_code.tsv`, and with `genetic_code: auto` the AMR screen uses code 3 for
+the four species of the family Saccharomycetaceae in its database and code 4 for every other
+species.
+
+Two codes cover the mitochondria of nearly all fungi. NCBI records which one each taxon uses:
+
+| Code | NCBI name | Differs from the standard code, code 1 | Used by, as NCBI records it |
+|---|---|---|---|
+| 4 | Mold Mitochondrial | UGA is tryptophan instead of a stop | most fungi: nearly all filamentous fungi, and many yeasts, among them *Candida albicans*, *Yarrowia lipolytica*, *Komagataella pastoris* and *Schizosaccharomyces pombe* |
+| 3 | Yeast Mitochondrial | UGA is tryptophan, AUA methionine and CUN threonine | *Saccharomyces* and every other species of the family Saccharomycetaceae except *Kluyveromyces lactis*, among them *Nakaseomyces glabratus* and *Kluyveromyces marxianus*; also some other budding yeasts, such as *Hanseniaspora*, *Wickerhamomyces* and *Saccharomycopsis* |
+
+NCBI records other codes for a few fungi: code 1, the standard code, for *Rhizopus* (and for the
+Microsporidia, which have no mitochondrial genome), and code 16 for a few chytrids, such as
+*Synchytrium endobioticum* and *Spizellomyces punctatus*. The look-up follows NCBI, so it gives
+these codes too, where the default, code 4, would be wrong. In the NCBI taxonomy of July 2026,
+195,888 of the 200,316 fungal species (97.8 %) have code 4, and 2,566 (1.3 %) code 3.
+
+### Where the code comes from { #genetic-code-source }
+
+With the default, `genetic_code: auto`, the look-up tries four sources in turn and takes the
+first one that gives a code:
+
+| Order | Source | `source` in the table | Gives a code when |
+|---|---|---|---|
+| 1 | the organism of the best direct hit of a confirmed mitochondrial contig (the screen table's `best_mito_taxids`), the longest contig first | `best_hit` | the taxonomy gives a code for that organism. When BLAST lists several taxonomy IDs for the hit, they must all give the same code; if not, the next contig is tried |
+| 2 | the species in column 2 of the [annotation parameter table](../reference/configuration.md#annotation-parameter-table): the name as written, then its first two words, for a name with a strain after it. Each is looked for among the scientific names of the taxonomy first, then among its synonyms | `species` | the taxonomy holds the name, with a code |
+| 3 | the genus of that species, its first word | `genus` | the species itself is not in the taxonomy, for example because it was described after the taxonomy was made |
+| 4 | code 4, the code of most fungi | `default` | none of the above gives a code; the console line is then a WARNING |
+
+The best hit comes first because it is a published mitochondrial genome, usually of the same
+species or a close relative, and NCBI records its code. The species name comes second, because it
+gives the wrong code when the sample is misnamed, and none when the taxonomy does not know the
+name. When the two give different codes, the best hit's is used and a WARNING says so.
+
+Only contigs of the class `confirmed_mitochondrial` count. With `mitochondria.mode: report`, the
+screen table still classes contigs `confirmed_mitochondrial`, though `confirmed_mitochondrial.ids`
+stays empty, so their best hits are used. With `off`, every contig is `not_screened`, and the
+code comes from the species.
+
+The species name is looked up without regard to capitals, and an underscore is read as a space,
+so `Botrytis_cinerea` works too. Synonyms count, so an older name finds the species under its
+current name: `Candida glabrata` finds *Nakaseomyces glabratus*, code 3, whereas its old genus,
+*Candida*, has code 4. The `note` column then gives the current name. A name that NCBI uses in two
+kingdoms, as some genus names are, is read as the fungus; a name that belongs to several fungi
+gives a code only when they all have the same one.
+
+A number in `genetic_code` is used as it is, for every sample of the run, and `source` reads
+`setting`. The look-up still runs, and the console line and the `note` column say what it found,
+so that a slip in the number shows ([Messages](#genetic-code-messages)). With `auto`, each sample
+gets its own code, but a number cannot be set per sample: to give one sample of a mixed batch a
+number of its own, run it on its own, with its own configuration and output folder. A changed `genetic_code` runs the look-up again and, when the
+AMR screen is on, `amr_chroquetas` and the MultiQC report; nothing else.
+
+The look-up reads `nodes.dmp` and `names.dmp`, the NCBI taxonomy files beside `core_nt`
+([NCBI core_nt and taxonomy files](../getting-started/databases.md#core-nt)), so it needs nothing
+that the screen does not already need. It takes about 5 s and 0.4 GB of memory per sample; 7 s
+when the species name is found as a synonym, because the current name is then read in a second
+pass.
+
+### The genetic code table { #the-genetic-code-table }
+
+`mitochondria/mitochondrial_genetic_code.tsv` has a header line and one row:
+
+| Column | Content |
+|---|---|
+| `sample` | the sample name |
+| `genetic_code` | the number of the NCBI genetic code |
+| `code_name` | its NCBI name, in full: for code 4, `Mold Mitochondrial; Protozoan Mitochondrial; Coelenterate Mitochondrial; Mycoplasma; Spiroplasma` |
+| `source` | `best_hit`, `species`, `genus`, `default` or `setting` ([Where the code comes from](#genetic-code-source)) |
+| `organism` | what gave the code: the scientific name of the best hit's organism, or the name from the annotation table that matched, as written there; empty for `default` and `setting` |
+| `taxid` | the NCBI taxonomy ID of that organism or name; empty for `default` and `setting` |
+| `note` | in a sentence or two: where the code came from (for a synonym, also the current name), and what the checks below found |
+
+### Messages { #genetic-code-messages }
+
+The log has one line with the code and where it came from, and the rule copies it to the console.
+It is a NOTE when the code was worked out or set. For the B05.10 `hybrid` run of the validation
+page ([On the public test data](#genetic-code-test-data)):
+
+```text
+[FunFlux] NOTE mitochondrial_genetic_code B0510: code 4 (Mold Mitochondrial). From the best mitochondrial BLAST match of contig ptg000029l: Botrytis cinerea B05.10 (taxid 332648).
+```
+
+With a number in `genetic_code`, the NOTE says that the code was set, and which code the taxonomy
+gives. When the two differ, check the number: the line stays a NOTE, because the code is then
+yours. With `genetic_code: 3` for the same run:
+
+```text
+[FunFlux] NOTE mitochondrial_genetic_code B0510: code 3 (Yeast Mitochondrial). Set in parameters.mitochondria.genetic_code; the NCBI taxonomy gives code 4 for this sample. From the best mitochondrial BLAST match of contig ptg000029l: Botrytis cinerea B05.10 (taxid 332648).
+```
+
+When nothing gives a code, the line is a WARNING, because code 4 is then only a guess. A
+misspelt or unknown species name is the usual cause. Here the name is misspelt, and no contig was
+confirmed:
+
+```text
+[FunFlux] WARNING mitochondrial_genetic_code B0510: code 4 (Mold Mitochondrial) is used, the code of most fungi, because the mitochondrial genetic code could not be worked out: no contig was confirmed as mitochondrial, and the NCBI taxonomy has no code for 'Botritis cinerea' or its genus. Check the species name in the annotation table; if it is right and your fungus uses another code, set parameters.mitochondria.genetic_code.
+```
+
+Correct the name in the annotation table first: the same name goes into the GenBank files and,
+with the AMR screen on, chooses the species of the resistance database. If the name is right and
+your fungus uses another code, set `genetic_code` to its number.
+
+With `genetic_code: auto`, more lines can follow the first one. They flag a finding to check, but
+do not change the code. A number in `genetic_code` gives that code to every sample of the run
+([Where the code comes from](#genetic-code-source)).
+
+| Line | Meaning | What to do |
+|---|---|---|
+| `[FunFlux] WARNING mitochondrial_genetic_code <sample>: the best mitochondrial BLAST match, <organism>, uses code <N>, but the species in the annotation table, <name>, uses code <M>. ...` | the best hit and the species name disagree: the sample may be misnamed, or the contig may be another organism's mitochondrion. The best hit's code, `<N>`, is used | read `best_mito_title` in the screen table, and check the species name. If the hit is the sample's own mitochondrion, correct the name; if it is not, set `genetic_code` |
+| `[FunFlux] WARNING mitochondrial_genetic_code <sample>: the confirmed mitochondrial contigs match organisms with different codes (...). ...` | the sample may hold the mitochondria of two organisms. The code of the best hit of the longest confirmed contig is used | read `best_mito_title` of each confirmed contig in the screen table; if the longest one is another organism's, set `genetic_code` |
+| `[FunFlux] NOTE mitochondrial_genetic_code <sample>: the screen table has no best_mito_taxids column ...` | the screen table was made by FunFlux 2.1.0 or older, and the run did not make it again, so the code comes from the species name, not from the best hit | nothing, if the species name is right. Making the screen table again would give the best hit's code, but it runs every step after the screen again, the annotation among them; setting `genetic_code` is quicker |
+
+When an input cannot be used, the rule stops with one
+`[FunFlux] ERROR mitochondrial_genetic_code <sample>: ...` line that names the file and the reason,
+for example a screen table without its columns
+([Troubleshooting](../troubleshooting.md#other-stops-in-the-shared-stages)).
+
+### On the public test data { #genetic-code-test-data }
+
+The look-up was tried on the screen tables of six runs of *Botrytis cinerea* B05.10 and one of
+*Cordyceps cateniannulata* GXU-8616, all from the public data of the
+[validation page](../about/validation.md). All seven were made before this step existed, so their
+screen tables had no `best_mito_taxids` column. Each table was made again by the screen of FunFlux
+2.2.0, from the run's own BLAST table and draft assembly, and its calls matched the stored ones.
+The look-up then gave code 4 every time, the code NCBI records for both species:
+
+| Run | Made with | Confirmed mitochondrial contigs | Code | From |
+|---|---|---|---|---|
+| B05.10, the four runs with ONT reads of the validation page: `longread` 136x, `longread` 136x with Flye, `longread` 42x with Medaka, and `hybrid` | FunFlux 2.1.0 | one per run; two in the run with Flye, of 79,494 and 2,842 bp | 4 | the best hit, *Botrytis cinerea* B05.10 (taxid 332648); with Flye, that of the longer contig |
+| B05.10, `illumina`, with the Illumina reads of the validation page | FunFlux 2.1.0, in a run of its own, not on the validation page | one | 4 | the best hit, *B. cinerea* B05.10 |
+| B05.10, `contigs` with the screen on, on the published assembly GCF_000143535.2, which holds the 18 chromosomes but no mitochondrion | FunFlux 2.1.0, in a run of its own, not on the validation page | none | 4 | the species, *Botrytis cinerea* (taxid 40559) |
+| GXU-8616, `longread` with the PacBio HiFi reads | a development version of FunFlux 2.2.0, from before this step | one | 4 | the best hit, *C. cateniannulata* (taxid 983339): the published mitochondrial genome of the same isolate |
+
+None of these fungi uses code 3. With no confirmed contig, on the species name alone and the
+NCBI taxonomy of July 2026, the look-up gives:
+
+| Species in the annotation table | Code | `source` | Comment |
+|---|---|---|---|
+| `Saccharomyces cerevisiae` | 3 | `species` | |
+| `Candida glabrata` | 3 | `species` | a synonym of *Nakaseomyces glabratus* (taxid 5478); its old genus, *Candida*, has code 4 |
+| `Kluyveromyces lactis` | 4 | `species` | the one species of the Saccharomycetaceae with code 4 |
+| `Hanseniaspora uvarum` | 3 | `species` | a budding yeast outside the Saccharomycetaceae |
+| `Candida albicans` | 4 | `species` | |
+| `Rhizopus oryzae` | 1 | `species` | a synonym of *Rhizopus arrhizus* (taxid 64495) |
+| `Synchytrium endobioticum` | 16 | `species` | a chytrid |
+| `Botritis cinerea`, misspelt | 4 | `default` | with the WARNING above |
+
+Each look-up took 5 s, or 7 s for a synonym.
+
 ## When no mitochondrion is confirmed
 
 `contigs_mitochondrial.fasta` is then empty, and a mitochondrion that was assembled stays in
@@ -835,6 +1014,7 @@ Each sample keeps these files after the run:
 | `02.assembly/{sample}/mitochondria/contigs_mitochondrial_uncut.fasta` | yes | the mitochondrial contigs before the cut, as in `contigs_all.fasta` |
 | `02.assembly/{sample}/mitochondria/mitochondrial_copies.tsv` | yes | one row per mitochondrial contig: what the cut found and did |
 | `02.assembly/{sample}/mitochondria/mitochondrial_self_hits.tsv`, `mitochondrial_nuclear_hits.tsv` | yes | the cut's two BLAST tables |
+| `02.assembly/{sample}/mitochondria/mitochondrial_genetic_code.tsv` | yes | one row: the genetic code of the mitochondrion, and where it came from ([The genetic code table](#the-genetic-code-table)) |
 | `02.assembly/{sample}/mitochondria/contigs_mitochondrial_cut.fasta` | yes, in `longread` and `hybrid` | the cut's mitochondrial contigs, each cut to one copy or as it came |
 | `02.assembly/{sample}/mitochondria/mitochondrial_choice.tsv` | yes, in `longread` and `hybrid` | one row: what the choice kept, and why |
 | `02.assembly/{sample}/mitochondria/reassembly/reads_for_assembly.fastq` | yes, in `longread` and `hybrid` | the reads Flye assembled (16 MB for the 82 kb genome of B05.10), so that the second assembly can be repeated by hand ([Using the second assembly yourself](#reassembly-by-hand)) |
@@ -845,6 +1025,7 @@ Each sample keeps these files after the run:
 | `02.assembly/{sample}/contigs_mitochondrial.fasta` | yes | the mitochondrial genome: the contigs, each cut to one copy or as it came, or, in `longread` and `hybrid`, the second assembly when it passed its checks |
 | `logs/screen_mitochondria_{sample}.log`, `logs/separate_mitochondria_{sample}.log` | yes | counts and errors |
 | `logs/cut_mitochondria_to_one_copy_{sample}.log` | yes | one NOTE line per mitochondrial contig and one WARNING line per flag |
+| `logs/mitochondrial_genetic_code_{sample}.log` | yes | the line with the code, and the WARNING lines of the checks ([Messages](#genetic-code-messages)) |
 | `logs/collect_mitochondrial_reads_{sample}.log`, `logs/subsample_mitochondrial_reads_{sample}.log`, `logs/assemble_mitochondrion_{sample}.log`, `logs/polish_mitochondrion_medaka_{sample}.log`, `logs/polish_mitochondrion_polypolish_{sample}.log` | yes, in `longread` and `hybrid`, where the step runs | read counts, and the tools' own messages |
 | `logs/choose_mitochondrion_{sample}.log` | yes, in `longread` and `hybrid` | the NOTE line, and the WARNING line of the flag |
 

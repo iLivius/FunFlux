@@ -457,9 +457,10 @@ OUT = str(Path(_required_text("directories", "output_dir")).resolve())
 #   blast_db       : NCBI nucleotide BLAST database (core_nt), used by the
 #                    contamination and mitochondrion screen (rule blast_contigs; the
 #                    taxonomy files nodes.dmp and names.dmp in the same folder are read by
-#                    blob_json, and nodes.dmp also by the mitochondrion screens for their
-#                    species check). Only needed when that screen runs (every read-based
-#                    mode; contigs mode with screen), and only then required here.
+#                    blob_json and by mitochondrial_genetic_code, and nodes.dmp also by the
+#                    mitochondrion screens for their species check). Only needed when that
+#                    screen runs (every read-based mode; contigs mode with screen), and only
+#                    then required here.
 #   eggnog_db      : eggNOG-mapper database (rule eggnog_annotation).
 #   funannotate_db : the funannotate database snapshot (every funannotate rule). If
 #                    the directory does not hold one yet the workflow downloads and
@@ -1034,6 +1035,12 @@ MITO_SELF_HITS     = MITO_DIR + "/mitochondrial_self_hits.tsv"
 MITO_NUCLEAR_HITS  = MITO_DIR + "/mitochondrial_nuclear_hits.tsv"
 MITO_COPIES_TSV    = MITO_DIR + "/mitochondrial_copies.tsv"
 
+# The genetic code of the mitochondrial genome (rule mitochondrial_genetic_code, every
+# mode with the screen): one row per sample with the code, its name and where it came
+# from (MITO_GENETIC_CODE in section 8b explains the setting). A delivered file; the AMR
+# screen reads it for cytochrome b.
+MITO_GENETIC_CODE_TSV = MITO_DIR + "/mitochondrial_genetic_code.tsv"
+
 # The mitochondrion assembled again from its own reads (longread and hybrid only; the
 # rules are in 15_mitochondria.smk). The cut above works on the contig the assembler of
 # the whole genome made. In the long-read modes the reads of the mitochondrion are also
@@ -1284,6 +1291,7 @@ MULTIQC_REPORT = DIR_REPORT + "/multiqc_report.html"   # the run's MultiQC page 
 #   MITOCHONDRIA_SCRIPT     : rules screen_mitochondria and separate_mitochondria
 #   MITO_COPIES_SCRIPT      : rule cut_mitochondria_to_one_copy
 #   MITO_CHOICE_SCRIPT      : rule choose_mitochondrion (longread and hybrid)
+#   MITO_GENETIC_CODE_SCRIPT: rule mitochondrial_genetic_code
 #   TELOMERE_UNITS_SCRIPT   : rule telomere_units (25_contig_summary.smk)
 #   CONTIG_SUMMARY_SCRIPT   : rule contig_summary (25_contig_summary.smk)
 #   ADAPTER_SCREEN_SCRIPT   : rule screen_adapters (25_contig_summary.smk)
@@ -1306,6 +1314,7 @@ MEDAKA_CHECK_SCRIPT     = os.path.join(SCRIPTS_DIR, "12_medaka_check", "medaka_m
 MITOCHONDRIA_SCRIPT     = os.path.join(SCRIPTS_DIR, "15_mitochondria", "mitochondria.py")
 MITO_COPIES_SCRIPT      = os.path.join(SCRIPTS_DIR, "15_mitochondria", "mito_copies.py")
 MITO_CHOICE_SCRIPT      = os.path.join(SCRIPTS_DIR, "15_mitochondria", "mito_choice.py")
+MITO_GENETIC_CODE_SCRIPT = os.path.join(SCRIPTS_DIR, "15_mitochondria", "mito_genetic_code.py")
 TELOMERE_UNITS_SCRIPT   = os.path.join(SCRIPTS_DIR, "25_contig_summary", "telomere_units.py")
 CONTIG_SUMMARY_SCRIPT   = os.path.join(SCRIPTS_DIR, "25_contig_summary", "contig_summary.py")
 ADAPTER_SCREEN_SCRIPT   = os.path.join(SCRIPTS_DIR, "25_contig_summary", "adapter_screen.py")
@@ -1830,10 +1839,12 @@ def _check_decontam_tables(samples):
 #   report             : write the screen table, split nothing off.
 #   separate_confirmed : write the table and split confirmed contigs into their own
 #                        file (the default).
-# The four values go to rule screen_mitochondria through its params.
+# The four values go to rule screen_mitochondria through its params. The fifth setting
+# of the block, genetic_code, is read further down in this section.
 _mito = _parameter_block(
     "mitochondria",
-    {"mode", "min_direct_blast_qcov", "min_assembler_coverage_ratio", "min_flye_coverage_ratio", "very_strong_qcov"},
+    {"mode", "min_direct_blast_qcov", "min_assembler_coverage_ratio", "min_flye_coverage_ratio", "very_strong_qcov",
+     "genetic_code"},
 )
 MITO_MODE = _mode_word(_mito.get("mode"), "separate_confirmed")
 if MITO_MODE not in {"off", "report", "separate_confirmed"}:
@@ -1872,6 +1883,80 @@ if SCREEN:
         f"Mitochondrion screen: {MITO_MODE} (direct BLAST coverage >= {MITO_MIN_QCOV:g}%, "
         f"assembler coverage ratio >= {MITO_MIN_RATIO:g}, near-complete hit >= {MITO_VERY_STRONG_QCOV:g}%)."
     )
+
+# The genetic code of the mitochondrial genome (parameters.mitochondria.genetic_code). A
+# fungal mitochondrion translates its genes with a code of its own: code 4 (mold
+# mitochondrial, where TGA codes for tryptophan instead of a stop) in most fungi, code 3
+# (yeast mitochondrial) in Saccharomyces and most of its relatives in the family
+# Saccharomycetaceae. In a run with the screen, rule mitochondrial_genetic_code
+# (15_mitochondria.smk) works the code out for each sample and writes it to
+# MITO_GENETIC_CODE_TSV, and the AMR screen (section 9i) reads it for cytochrome b.
+# Without the screen the AMR screen gets the setting itself.
+#   auto (the default; an empty value too): look the code up in the NCBI taxonomy, from
+#        the organism of the best BLAST match of the mitochondrial contigs, else from the
+#        species of the annotation table, else code 4 with a WARNING
+#        (workflow/scripts/15_mitochondria/mito_genetic_code.py has the details).
+#   a number: the NCBI genetic code to use for every sample: 1-6, 9-16 or 21-33
+#        (NCBI_GENETIC_CODES below; 7, 8 and 17 to 20 are not NCBI codes, and the
+#        programs that translate refuse them).
+# The setting is kept as text, "auto" or the number written as text, because it goes to a
+# script's command line. Rule mitochondrial_genetic_code (and, without the screen, rule
+# amr_chroquetas) reads it through its params, so a changed code re-runs those steps and
+# the steps that read their results, and nothing else.
+#
+# parameters.amr.mito_genetic_code is the old name of the setting, which up to FunFlux 2.1.0
+# only the AMR screen read. That key is still read: a number there is used, with a NOTE,
+# unless parameters.mitochondria.genetic_code gives another number, which stops the run (one
+# genome cannot have two codes).
+NCBI_GENETIC_CODES = {
+    1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15, 16,
+    21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
+}
+
+
+def _genetic_code_setting(dotted_key, value):
+    # Read one genetic-code setting. Gives back "auto" for the word auto (in any case) or
+    # an empty value, and the number as text for the number of an NCBI genetic code (an
+    # unquoted 4 and a quoted "4" both work). Anything else stops the run with the key's
+    # name; a YAML true/false (an unquoted yes, no, on, off) arrives as the text True or
+    # False and is refused with the rest, and so is a decimal such as 4.5. Used just
+    # below, for parameters.mitochondria.genetic_code and for its old name,
+    # parameters.amr.mito_genetic_code.
+    if value is None:
+        return "auto"
+    text = str(value).strip()
+    if text == "" or text.lower() == "auto":
+        return "auto"
+    if not re.fullmatch(r"[0-9]+", text) or int(text) not in NCBI_GENETIC_CODES:
+        sys.exit(
+            f"[FunFlux] ERROR {dotted_key}: must be auto or the number of an NCBI genetic code: "
+            f"1-6, 9-16 or 21-33 (got: {value!r})"
+        )
+    return str(int(text))
+
+
+MITO_GENETIC_CODE = _genetic_code_setting("parameters.mitochondria.genetic_code", _mito.get("genetic_code"))
+
+# The old name. The amr block as a whole is checked in section 9i, which stops on a block
+# that is not a set of key: value lines; here such a block is simply read as not having
+# the key.
+_amr_block = PARAMETERS.get("amr")
+if isinstance(_amr_block, dict):
+    _old_mito_code = _genetic_code_setting("parameters.amr.mito_genetic_code", _amr_block.get("mito_genetic_code"))
+else:
+    _old_mito_code = "auto"
+if _old_mito_code != "auto":
+    if MITO_GENETIC_CODE == "auto":
+        MITO_GENETIC_CODE = _old_mito_code
+    elif MITO_GENETIC_CODE != _old_mito_code:
+        sys.exit(
+            f"[FunFlux] ERROR parameters.mitochondria.genetic_code: it sets code {MITO_GENETIC_CODE}, but "
+            f"parameters.amr.mito_genetic_code, the old name of the same setting, sets code {_old_mito_code}. "
+            "Remove the amr key, or give both the same code."
+        )
+    _note(f"parameters.amr.mito_genetic_code is read as parameters.mitochondria.genetic_code (code "
+          f"{_old_mito_code}): the setting has moved to the mitochondria block. Write "
+          "parameters.mitochondria.genetic_code in new configurations.")
 
 # What the cut to one copy may do (rule cut_mitochondria_to_one_copy, 15_mitochondria.smk;
 # it goes to the script's --cuts). Long-read assemblers can go round the mitochondrial
@@ -2551,25 +2636,26 @@ for _optional_path in (
 #                              'null' mean off too) | on (true, yes and 1 mean on too).
 #                              YAML turns an unquoted on into the boolean True, which
 #                              _mode_word hands over as "true".
-#   mito_genetic_code        : the genetic code of the mitochondrial run. Cytochrome b, the
-#                              target of the QoI fungicides, is encoded in the mitochondrial
-#                              genome, and fungal mitochondria read some codons differently
-#                              from the nucleus (in code 4, TGA codes for tryptophan, not
-#                              for a stop). ChroQueTas takes one code for a whole run, so
-#                              rule amr_chroquetas runs it on the nuclear genome with the
-#                              code ChroQueTas picks for the species (12 for the yeasts of
-#                              the CTG clade, 1 for the others), and, for a species whose
-#                              database entry includes cytochrome b (15 of the 57), a second
-#                              time on the mitochondrial genome with this one. For the other
-#                              species the setting is not used.
-#                              auto (the default; an empty value too): code 3 (yeast
-#                              mitochondrial) for the Saccharomycetaceae species of the
-#                              database, code 4 (mold mitochondrial) for every other species;
-#                              the wrapper script chooses it per sample. Or the number of an
-#                              NCBI genetic code, used for every sample: 1-6, 9-16 or 21-33
-#                              (NCBI_GENETIC_CODES below; 7, 8 and 17 to 20 are not NCBI
-#                              codes, and miniprot, which ChroQueTas uses to translate,
-#                              refuses them).
+#   mito_genetic_code        : the old name of parameters.mitochondria.genetic_code, read
+#                              in section 8b (a number given here is still used, with a
+#                              NOTE). It is the genetic code of the mitochondrial run.
+#                              Cytochrome b, the target of the QoI fungicides, is encoded in
+#                              the mitochondrial genome, and fungal mitochondria read some
+#                              codons differently from the nucleus (in code 4, TGA codes for
+#                              tryptophan, not for a stop). ChroQueTas takes one code for a
+#                              whole run, so rule amr_chroquetas runs it on the nuclear
+#                              genome with the code ChroQueTas picks for the species (12 for
+#                              the yeasts of the CTG clade, 1 for the others), and, for a
+#                              species whose database entry includes cytochrome b (15 of the
+#                              57), a second time on the mitochondrial genome with the
+#                              mitochondrial code. For the other species no code is needed.
+#                              In a run with the screen, that code is the one rule
+#                              mitochondrial_genetic_code wrote for the sample
+#                              (MITO_GENETIC_CODE_TSV), which follows the setting. Without the
+#                              screen the wrapper script gets the setting itself: a number
+#                              is used as it is, and auto gives code 3 (yeast mitochondrial)
+#                              to the database's species of the Saccharomycetaceae and code 4
+#                              (mold mitochondrial) to every other species.
 #   chroquetas_script_sha256,
 #   chroquetas_db_sha256     : the SHA-256 checksums (the fingerprint described at rule
 #                              funannotate_db) that the downloaded ChroQueTas.sh and database
@@ -2579,12 +2665,15 @@ for _optional_path in (
 #                              config template (ChroQueTas v1.0.1), so a copy of the template
 #                              that leaves the keys out gets them.
 # Rule chroquetas_db reads the two checksums. Rule amr_chroquetas reads the mitochondrial
-# code through its params, so a changed code re-runs that step and MultiQC and nothing
-# else. AMR_ENABLED decides whether 50_amr.smk defines its two rules, whether
+# code through its params (MITO_GENETIC_CODE, section 8b) and, with the screen, through
+# the table of rule mitochondrial_genetic_code, so a changed code re-runs that step and
+# MultiQC. AMR_ENABLED decides whether 50_amr.smk defines its two rules, whether
 # links.chroquetas_link is required (section 10), whether rule multiqc reads the AMR table
 # (90_report.smk) and whether rule all asks for it (section 15).
 CHROQUETAS_DEFAULT_SCRIPT_SHA256 = "d8961a0d311be57d4a9939bd9e4d90dbc796589b3298dd1835359ed776abfce3"
 CHROQUETAS_DEFAULT_DB_SHA256     = "6f89ecb3117110aad85b8b6ca7b8a3d3715cb5984b6cb75450a6cda5633d16e7"
+# mito_genetic_code stays among the known keys, so that a configuration written for
+# FunFlux 2.1.0 or older is not refused; section 8b reads its value.
 _amr = _parameter_block(
     "amr", {"chroquetas", "mito_genetic_code", "chroquetas_script_sha256", "chroquetas_db_sha256"}
 )
@@ -2595,33 +2684,6 @@ elif _chroquetas_mode in {"off", "false", "no", "0", "none", "null"}:
     AMR_ENABLED = False
 else:
     sys.exit(f"[FunFlux] ERROR parameters.amr.chroquetas: must be on | off (got: {_amr.get('chroquetas')!r})")
-
-# The mitochondrial code, kept as text: "auto", or the number written as text. The word auto
-# is accepted in any case. Anything else must be the number of an NCBI genetic code; a YAML
-# true/false (an unquoted yes, no, on, off) arrives as the text True/False and is refused
-# with the rest.
-NCBI_GENETIC_CODES = {
-    1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15, 16,
-    21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
-}
-_mito_code_value = _amr.get("mito_genetic_code")
-if _mito_code_value is None:
-    _mito_code_text = ""
-else:
-    _mito_code_text = str(_mito_code_value).strip()
-_mito_code_message = (
-    "[FunFlux] ERROR parameters.amr.mito_genetic_code: must be auto or the number of an NCBI genetic code: "
-    f"1-6, 9-16 or 21-33 (got: {_mito_code_value!r})"
-)
-if _mito_code_text == "" or _mito_code_text.lower() == "auto":
-    AMR_MITO_GENETIC_CODE = "auto"
-else:
-    if not re.fullmatch(r"[0-9]+", _mito_code_text):
-        sys.exit(_mito_code_message)
-    _mito_code_number = int(_mito_code_text)
-    if _mito_code_number not in NCBI_GENETIC_CODES:
-        sys.exit(_mito_code_message)
-    AMR_MITO_GENETIC_CODE = str(_mito_code_number)
 
 CHROQUETAS_SCRIPT_SHA256 = str(
     _amr.get("chroquetas_script_sha256") or CHROQUETAS_DEFAULT_SCRIPT_SHA256
@@ -2660,15 +2722,26 @@ else:
 # AMR_MITO_CONTIGS holds the path of MITO_CONTIGS (still with the {sample} wildcard) in the
 # first case and "" in the second. The rule hands it to the wrapper's --mito-contigs; an
 # empty one reaches the script as an option without a value, which it reads as "not
-# given". AMR_OPTIONAL_INPUTS holds the same file, or nothing: the rule lists it as an
-# input, so the job waits for the file where there is one.
+# given".
+# The genetic code of the mitochondrial run comes the same way: with the screen, from the
+# table of rule mitochondrial_genetic_code (AMR_MITO_CODE_TABLE holds its path, for the
+# wrapper's --mito-genetic-code-table); without it, "" and the wrapper reads the setting
+# MITO_GENETIC_CODE (section 8b) instead.
+# AMR_OPTIONAL_INPUTS holds the files of the two that the run has, or nothing: the rule
+# lists them as inputs, so the job waits for them where they exist.
 if SCREEN and MITO_MODE == "separate_confirmed":
     AMR_MITO_CONTIGS = MITO_CONTIGS
 else:
     AMR_MITO_CONTIGS = ""
+if SCREEN:
+    AMR_MITO_CODE_TABLE = MITO_GENETIC_CODE_TSV
+else:
+    AMR_MITO_CODE_TABLE = ""
 AMR_OPTIONAL_INPUTS = []
 if AMR_MITO_CONTIGS:
     AMR_OPTIONAL_INPUTS.append(AMR_MITO_CONTIGS)
+if AMR_MITO_CODE_TABLE:
+    AMR_OPTIONAL_INPUTS.append(AMR_MITO_CODE_TABLE)
 
 
 # ═══════════════ 10. Database download links ═══════════════
@@ -3786,31 +3859,34 @@ def _frontend_targets():
     targets = []
     if MODE == "contigs":
         # With the screen off, filter_contigs writes the final genome directly. With it
-        # on, the genome is split into nuclear and mitochondrial files, and two tables are
-        # delivered next to them: the screen's (which contigs are mitochondrial) and the
-        # cut's (what was found in each mitochondrial contig and what was done with it).
+        # on, the genome is split into nuclear and mitochondrial files, and three tables
+        # are delivered next to them: the screen's (which contigs are mitochondrial), the
+        # cut's (what was found in each mitochondrial contig and what was done with it)
+        # and the mitochondrial genetic code's.
         targets += expand(FINAL_CONTIGS, sample=SAMPLES)
         if CONTIGS_SCREEN:
             targets += expand(MITO_CONTIGS, sample=SAMPLES)
             targets += expand(MITO_SCREEN_TSV, sample=SAMPLES)
             targets += expand(MITO_COPIES_TSV, sample=SAMPLES)
+            targets += expand(MITO_GENETIC_CODE_TSV, sample=SAMPLES)
     elif MODE == "illumina":
         # The screen always runs, so the three genome files always exist, with the
-        # screen's table and the cut's table next to them. The fastp
-        # report (rule trim_adapters) and Qualimap on the trimmed reads mapped to the
-        # draft (rule map_evaluation) are the QC results of this mode.
+        # screen's table, the cut's table and the genetic code's table next to them. The
+        # fastp report (rule trim_adapters) and Qualimap on the trimmed reads mapped to
+        # the draft (rule map_evaluation) are the QC results of this mode.
         targets += expand(FINAL_CONTIGS, sample=SAMPLES)
         targets += expand(MITO_CONTIGS, sample=SAMPLES)
         targets += expand(MITO_SCREEN_TSV, sample=SAMPLES)
         targets += expand(MITO_COPIES_TSV, sample=SAMPLES)
+        targets += expand(MITO_GENETIC_CODE_TSV, sample=SAMPLES)
         targets += expand(FASTP_JSON, sample=SAMPLES)
         targets += expand(QUALIMAP_DIR, sample=SAMPLES)
     elif MODE == "longread":
-        # The three genome files and the three mitochondrion tables (the screen's, the
-        # cut's and the choice between the cut and the new assembly of the mitochondrial
-        # reads), with the cut's one-copy file; the filtered long reads, which are kept (rule
-        # filter_long_reads); NanoPlot on the raw and on the filtered reads; the
-        # assembler's provenance table (rule long_read_assembly); Qualimap on the
+        # The three genome files and the four mitochondrion tables (the screen's, the
+        # cut's, the genetic code's and the choice between the cut and the new assembly of
+        # the mitochondrial reads), with the cut's one-copy file; the filtered long reads,
+        # which are kept (rule filter_long_reads); NanoPlot on the raw and on the filtered
+        # reads; the assembler's provenance table (rule long_read_assembly); Qualimap on the
         # filtered reads mapped to the draft; and the Medaka consensus of the ONT samples
         # that use Medaka (MEDAKA_SAMPLES; the list is empty when Medaka is off or the
         # batch holds no ONT sample, and expand() then adds nothing).
@@ -3818,6 +3894,7 @@ def _frontend_targets():
         targets += expand(MITO_CONTIGS, sample=SAMPLES)
         targets += expand(MITO_SCREEN_TSV, sample=SAMPLES)
         targets += expand(MITO_COPIES_TSV, sample=SAMPLES)
+        targets += expand(MITO_GENETIC_CODE_TSV, sample=SAMPLES)
         targets += expand(MITO_CONTIGS_CUT, sample=SAMPLES)
         targets += expand(MITO_CHOICE_TSV, sample=SAMPLES)
         targets += expand(FILTERED_LONG, sample=SAMPLES)
@@ -3836,6 +3913,7 @@ def _frontend_targets():
         targets += expand(MITO_CONTIGS, sample=SAMPLES)
         targets += expand(MITO_SCREEN_TSV, sample=SAMPLES)
         targets += expand(MITO_COPIES_TSV, sample=SAMPLES)
+        targets += expand(MITO_GENETIC_CODE_TSV, sample=SAMPLES)
         targets += expand(MITO_CONTIGS_CUT, sample=SAMPLES)
         targets += expand(MITO_CHOICE_TSV, sample=SAMPLES)
         targets += expand(FILTERED_LONG, sample=SAMPLES)

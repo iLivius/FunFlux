@@ -60,10 +60,13 @@ stop. So this script runs ChroQueTas twice, each time into its own folder:
   * nuclear: on the genome, without -c, so ChroQueTas picks the nuclear code; it
     gives the results of every target except Cytochrome_b;
   * mitochondrial: only when the species has Cytochrome_b, with -c set to the
-    mitochondrial code (--mito-genetic-code; auto gives 3 for the four
-    Saccharomycetaceae of the database and 4 for every other species), on the
-    mitochondrial contigs when the run's screen splits the mitochondrion off,
-    otherwise on the whole genome; it gives the result of Cytochrome_b only.
+    mitochondrial code, on the mitochondrial contigs when the run's screen splits
+    the mitochondrion off, otherwise on the whole genome; it gives the result of
+    Cytochrome_b only. In a run with the screen the code is the one rule
+    mitochondrial_genetic_code wrote for the sample (--mito-genetic-code-table:
+    looked up in the NCBI taxonomy, or set by the user). Without the screen it is
+    --mito-genetic-code: a number as given, or, for auto, 3 for the four
+    Saccharomycetaceae of the database and 4 for every other species.
 A target found by the other run (cytochrome b in a nuclear copy of mitochondrial
 DNA, say) is ignored. When the screen ran and found no mitochondrial contig, there is
 no mitochondrial run, and Cytochrome_b is "not evaluated".
@@ -211,7 +214,13 @@ INPUTS
                          parameters.mitochondria.mode off or report).
     --species            the species name of the annotation table.
     --mito-genetic-code  auto, or the number of an NCBI genetic code (1-6, 9-16 or
-                         21-33) for every sample (parameters.amr.mito_genetic_code).
+                         21-33) for every sample (parameters.mitochondria.genetic_code).
+                         Used only when no table is given.
+    --mito-genetic-code-table
+                         MITO_GENETIC_CODE_TSV, mitochondrial_genetic_code.tsv: the code
+                         rule mitochondrial_genetic_code wrote for the sample (its column
+                         genetic_code), or an empty value when the run has no screen,
+                         and so no such table.
     --threads            threads for miniprot and MAFFT (default 4).
     --sample             the sample name, for the tables and the messages.
 
@@ -264,6 +273,7 @@ Katoh K, Standley DM (2013). MAFFT multiple sequence alignment software version 
 # subprocess. The chroquetas conda environment holds a Python 3.12 and the programs
 # ChroQueTas calls.
 import argparse
+import csv
 import os
 import re
 import subprocess
@@ -293,7 +303,8 @@ RUN_INPUT_NAMES = {RUN_NUCLEAR: "genome.fasta", RUN_MITOCHONDRIAL: "mito.fasta"}
 # is nuclear.
 MITOCHONDRIAL_TARGETS = {"Cytochrome_b"}
 
-# The mitochondrial genetic code that --mito-genetic-code auto gives. NCBI Taxonomy
+# The mitochondrial genetic code that --mito-genetic-code auto gives, in a run without a
+# table of rule mitochondrial_genetic_code (a run without the screen). NCBI Taxonomy
 # (checked 2026-10-11) lists code 3 (yeast mitochondrial) for these four species of the
 # database, all Saccharomycetaceae, and code 4 (mold mitochondrial) for every other
 # species of the database.
@@ -698,19 +709,55 @@ def compartment_of(target):
     return RUN_NUCLEAR
 
 
-def mitochondrial_code(folder, setting):
+def mitochondrial_code(folder, setting, table_code=None):
     """Work out the genetic code of the mitochondrial run.
 
-    Takes in:  the species folder and --mito-genetic-code ("auto" or a number as text).
-    Produces:  3 for the Saccharomycetaceae of YEAST_MITOCHONDRIAL_CODE_FOLDERS and 4
-               for every other species when the setting is auto; the number otherwise.
-    Used by:   run().
+    Takes in:  the species folder, --mito-genetic-code ("auto" or a number as text) and
+               the code of the table of rule mitochondrial_genetic_code (None when the
+               run has no such table; read by read_code_table()).
+    Produces:  the table's code when there is one: that rule has already applied the
+               setting. Otherwise, for auto, 3 for the Saccharomycetaceae of
+               YEAST_MITOCHONDRIAL_CODE_FOLDERS and 4 for every other species; for a
+               number, that number.
+    Used by:   plan_runs().
     """
+    if table_code is not None:
+        return table_code
     if setting == "auto":
         if folder in YEAST_MITOCHONDRIAL_CODE_FOLDERS:
             return YEAST_MITOCHONDRIAL_CODE
         return MOLD_MITOCHONDRIAL_CODE
     return int(setting)
+
+
+def read_code_table(path):
+    """Read the mitochondrial genetic code from the table of rule mitochondrial_genetic_code.
+
+    Takes in:  mitochondrial_genetic_code.tsv (--mito-genetic-code-table): a header line
+               and one row for the sample, whose column genetic_code holds the code that
+               rule worked out (from the NCBI taxonomy, or from
+               parameters.mitochondria.genetic_code). The other columns say where the
+               code came from; they are for people and are not read here.
+    Produces:  the code, as a whole number. Raises ValueError, which main() turns into
+               the error line, when the table has no genetic_code column, not exactly
+               one row, or a code that is not one of NCBI_GENETIC_CODES.
+    Used by:   plan_runs(), only for a species with a mitochondrial target.
+    """
+    with open(path, newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        columns = reader.fieldnames or []
+        rows = list(reader)
+    if "genetic_code" not in columns:
+        raise ValueError(f"the genetic code table {path} has no genetic_code column")
+    if len(rows) != 1:
+        raise ValueError(f"the genetic code table {path} holds {len(rows)} rows; expected one")
+    code_text = (rows[0]["genetic_code"] or "").strip()
+    if not code_text.isdigit() or int(code_text) not in NCBI_GENETIC_CODES:
+        raise ValueError(
+            f"the genetic code table {path} gives the code {code_text!r}, which is not an NCBI "
+            f"genetic code ({NCBI_GENETIC_CODES_TEXT})"
+        )
+    return int(code_text)
 
 
 # ======================================================================
@@ -1808,13 +1855,15 @@ def plan_runs(targets, folder, args):
     """Decide which ChroQueTas runs a species needs, on which FASTA, with which genetic code.
 
     Takes in:  the targets of the species, its folder, and the options (--genome,
-               --mito-contigs, --mito-genetic-code).
+               --mito-contigs, --mito-genetic-code, --mito-genetic-code-table).
     Does:      TWO RUNS at the top: a nuclear run when the species has a nuclear
                target; a mitochondrial run when it has Cytochrome_b, on the
                mitochondrial contigs, or on the genome when the run does not split
                the mitochondrion off (--mito-contigs empty). When the screen ran and set
                no mitochondrial contig aside there is nothing to search, and the
-               mitochondrial run is left out.
+               mitochondrial run is left out. The code of the mitochondrial run comes
+               from the genetic code table when one is given, otherwise from
+               --mito-genetic-code (mitochondrial_code()).
     Produces:  (runs, mito_skipped): a list of (run name, input FASTA, genetic code,
                None for ChroQueTas's own nuclear choice), and True when the
                mitochondrial run was left out for want of a mitochondrial contig.
@@ -1833,7 +1882,10 @@ def plan_runs(targets, folder, args):
     if has_nuclear_target:
         runs.append((RUN_NUCLEAR, args.genome, None))
     if has_mitochondrial_target:
-        code = mitochondrial_code(folder, args.mito_genetic_code)
+        table_code = None
+        if args.mito_genetic_code_table != "":
+            table_code = read_code_table(args.mito_genetic_code_table)
+        code = mitochondrial_code(folder, args.mito_genetic_code, table_code)
         if args.mito_contigs == "":
             # Nothing split off in this run: the mitochondrion is among the contigs.
             runs.append((RUN_MITOCHONDRIAL, args.genome, code))
@@ -1920,6 +1972,8 @@ def run(args):
         raise ValueError(f"the genome {args.genome} holds no sequence")
     if args.mito_contigs != "" and not os.path.isfile(args.mito_contigs):
         raise ValueError(f"the mitochondrial contigs file {args.mito_contigs} does not exist")
+    if args.mito_genetic_code_table != "" and not os.path.isfile(args.mito_genetic_code_table):
+        raise ValueError(f"the genetic code table {args.mito_genetic_code_table} does not exist")
     folders = list_species_folders(args.database)
 
     # The folder this script fills. ChroQueTas refuses an output folder that already
@@ -2003,9 +2057,10 @@ def parse_arguments(argv):
     Takes in:  argv, the list of words after the script name (None means "use the real
                command line"; the tests pass their own list).
     Does:      defines the options with argparse (Python's built-in reader of
-               command-line options). --mito-contigs may be given without a value:
-               Snakemake's {...:q} quoting writes an empty value as nothing at all, and
-               an empty value means "this run does not split the mitochondrion off".
+               command-line options). --mito-contigs and --mito-genetic-code-table may
+               be given without a value: Snakemake's {...:q} quoting writes an empty
+               value as nothing at all, and an empty value means "this run does not
+               split the mitochondrion off" and "this run has no genetic code table".
     Produces:  an object whose attributes are the options (dashes become underscores:
                args.mito_contigs, args.out_summary, ...).
     Used by:   main().
@@ -2037,6 +2092,13 @@ def parse_arguments(argv):
         help=(
             f"auto, or the NCBI genetic code ({NCBI_GENETIC_CODES_TEXT}) of the mitochondrial "
             "run (default: %(default)s)"
+        ),
+    )
+    parser.add_argument(
+        "--mito-genetic-code-table", nargs="?", const="", default="",
+        help=(
+            "the table of rule mitochondrial_genetic_code, whose code the mitochondrial run "
+            "uses; empty when the run has no screen (then --mito-genetic-code is used)"
         ),
     )
     parser.add_argument(

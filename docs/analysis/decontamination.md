@@ -452,7 +452,7 @@ sensitive `blastn` task. `directories.blast_db` must hold the files below.
 |---|---|---|
 | the BLAST database named by `parameters.nt_version` (default `core_nt`) | blastn | BLAST fails |
 | `taxdb.btd`, `taxdb.bti` | blastn, for the organism-name columns | those columns read `N/A` |
-| `nodes.dmp`, `names.dmp` (NCBI taxdump) | BlobTools; `nodes.dmp` also the mitochondrion screen, for the organism of the best mitochondrial hit | the dry run stops with `MissingInputException in rule blob_json` (`blob_guide_json` in `hybrid` mode) |
+| `nodes.dmp`, `names.dmp` (NCBI taxdump) | BlobTools; `nodes.dmp` also the mitochondrion screen, for the organism of the best mitochondrial hit; both the look-up of the mitochondrial genetic code | the dry run stops with `MissingInputException in rule blob_json` (`blob_guide_json` in `hybrid` mode) |
 
 Without `taxdb` the run goes on, with `N/A` for the organism names. The downloads are described on
 [Reference databases](../getting-started/databases.md).

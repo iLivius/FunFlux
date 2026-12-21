@@ -185,7 +185,7 @@ what the run costs:
     hour for a genome of about 40 Mb on 24 threads.
 
 `parameters.contigs.screen: true` runs the screen of the read-based modes on the supplied FASTA.
-`filter_contigs` then writes `contigs_filt.fasta` instead of `contigs_final.fasta`, and nine jobs
+`filter_contigs` then writes `contigs_filt.fasta` instead of `contigs_final.fasta`, and ten jobs
 per sample are added:
 
 | Rule | Does |
@@ -198,6 +198,7 @@ per sample are added:
 | `finalize_assembly` | copies `contaminants/contigs_decontam.fasta` to `contigs_all.fasta` |
 | `separate_mitochondria` | splits `contigs_all.fasta` into `contigs_final.fasta` (nuclear) and `mitochondria/contigs_mitochondrial_uncut.fasta` |
 | `cut_mitochondria_to_one_copy` | compares each mitochondrial contig with itself and cuts it down to one copy of its genome where the evidence is clear, as in the long-read modes; writes `contigs_mitochondrial.fasta` and `mitochondria/mitochondrial_copies.tsv` ([One copy per contig](../analysis/mitochondria.md#one-copy)) |
+| `mitochondrial_genetic_code` | looks up the genetic code of the mitochondrion in the NCBI taxonomy, from the best BLAST hit of the confirmed contig or from the species; writes `mitochondria/mitochondrial_genetic_code.tsv` ([The genetic code](../analysis/mitochondria.md#genetic-code)) |
 
 In this mode BLAST therefore decides both the genus of each contig and whether it is
 mitochondrial.
