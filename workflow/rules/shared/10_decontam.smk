@@ -31,8 +31,10 @@
 #   blob_table     : BlobTools writes that database out as a flat table: one row per
 #                    contig, one taxonomic call per rank.
 #   contig_depth   : samtools coverage of the same BAM: the read depth of every contig, for
-#                    the contig summary (25_contig_summary.smk). Read-based modes only; the
-#                    selector does not use it.
+#                    the contig summary (25_contig_summary.smk) and for the copy number of
+#                    the mitochondrial genome (rule annotate_mitochondrion,
+#                    15_mitochondria.smk). Read-based modes only; the selector does not use
+#                    it.
 #   select_contigs : applies the policy, writes the kept contigs and the audit table.
 #
 # The mitochondrion screen has its own file (shared/15_mitochondria.smk), and its first rule,
@@ -56,8 +58,8 @@
 #                    (shared/15_mitochondria.smk)
 #
 # DRAFT_CONTIGS also goes straight into blob_json, screen_mitochondria and select_contigs.
-# In the read-based modes the BAM of map_contigs also goes to contig_depth, whose depth
-# table only the contig summary reads.
+# In the read-based modes the BAM of map_contigs also goes to contig_depth. The contig
+# summary and the annotation of the mitochondrial genome read its depth table.
 #
 # Where the screen sits in each mode. DRAFT_CONTIGS is what gets screened, and each mode's
 # front end declares the rule that makes it: rule filter_contigs in contigs and illumina

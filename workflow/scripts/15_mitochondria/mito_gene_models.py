@@ -86,11 +86,12 @@ introns, and writes the splice-site file miniprot is given.
 #   build_models()           turns the chosen alignments into GeneModels: the
 #                            intron borders refined, then the clean-up
 #   borrow_mini_exons()      adds the mini-exons of the sensitive models
-#   finish_models()          checks the start and stop codons, flags models that
-#                            may be cut by the end of a linear contig, and marks
-#                            weak matches (identity x share of the reference
-#                            aligned below WEAK_MATCH): these are reported but
-#                            not counted as genes
+#   finish_models()          checks the start and stop codons and records whether
+#                            each end of the gene is known, flags models that may
+#                            be cut by the end of a linear contig, and marks weak
+#                            matches (identity x share of the reference aligned
+#                            below WEAK_MATCH): these are reported but not counted
+#                            as genes
 #
 # Coordinates. Everything here works on the "search sequence" of a contig: the
 # contig itself, or, for a circular contig, the contig followed by a copy of its
@@ -440,6 +441,10 @@ class GeneModel:
     mini_exons: int = 0       # how many exons borrow_mini_exons() added
     status: str = "complete"  # complete, partial or weak_match
     contig_length: int = 0    # the contig's own length, for the positions in the flags
+    # Whether the gene really starts and ends where the model does. finish_models() sets both,
+    # and the GenBank, GFF3 and FASTA files mark an end that is not known (mito_files.py).
+    start_known: bool = True  # it starts with ATG, and no contig end may have cut off its start
+    end_known: bool = True    # it ends with a stop codon, and no contig end may have cut off its end
 
     @property
     def start(self):
@@ -478,6 +483,20 @@ def contig_position(position, contig_length):
     if contig_length and position > contig_length:
         return position - contig_length
     return position
+
+
+def to_contig(start, end, length):
+    """A stretch of a search sequence (start..end) in the contig's own positions.
+
+    Gives back a list of (start, end) pieces: one piece, or two when the stretch
+    runs from the contig into the copy of its start (it crosses position 1 of the
+    circular contig). A stretch wholly in the copy is moved back by the length.
+    """
+    if end <= length:
+        return [(start, end)]
+    if start > length:
+        return [(start - length, end - length)]
+    return [(start, length), (1, end - length)]
 
 
 def to_reverse(exons, length):
@@ -754,6 +773,9 @@ def _drop_end_exon(model, exon):
 
 
 def _trim_at_first_stop(model, sequence, code):
+    # The cut is rarely a good sign: miniprot aligned the gene beyond this stop codon, so most
+    # likely a base too many or too few before it shifts the reading frame, or the last exon is
+    # a false one. The check column therefore always names it.
     coding = coding_sequence(sequence, model.exons, model.strand)
     stop_at = None
     for i in range(0, len(coding) - 2, 3):
@@ -778,7 +800,13 @@ def _trim_at_first_stop(model, sequence, code):
         else:
             kept.append((end - remaining + 1, end))
         break
+    # Only 1 or 2 bases of the last exon left: the stop codon arose by chance, where a false
+    # last exon was joined to the gene. That exon goes altogether, and _fix_ends() then looks
+    # for the stop codon after the exon before it.
+    if remaining < 3:
+        kept.pop()
     model.exons = sorted(kept)
+    model.flags.append("cut at its first stop codon in frame: check the end")
 
 
 def _join_short_gaps(model, sequence, code):
@@ -821,12 +849,15 @@ def _fix_ends(model, sequence, code):
     all, look upstream for the other start codons, then downstream
     (START_SEARCH_DOWN codons, within the first exon) for ATG.
     End: extend the last exon codon by codon (up to STOP_SEARCH codons) to the
-    next stop codon.
+    next stop codon. Without one, the model ends with its last whole codon (a last
+    exon of 1 or 2 bases holds none, and stays as it is).
+    Neither search crosses a gap of N in a scaffold, because the sequence in the gap,
+    and so the reading frame beyond it, is not known.
 
     Where a linear contig may have cut off the start of the gene (_cut_ends()), no
     start codon is looked for. Where it may have cut off the end of the gene, a stop
-    codon is looked for only within STOP_SEARCH_CUT codons; without one, the model ends
-    with its last whole codon. The comment on that setting says why.
+    codon is looked for only within STOP_SEARCH_CUT codons. The comment on that
+    setting says why.
     """
     length = len(sequence)
     # Only a circular contig is searched with a copy of its first bases added, so a
@@ -859,15 +890,13 @@ def _fix_ends(model, sequence, code):
     coding = "".join(text[a - 1:b] for a, b in exons)
     if coding[-3:] not in code.stops:
         end = exons[-1][1] - len(coding) % 3
-        reach = STOP_SEARCH
-        if end_cut:
-            reach = STOP_SEARCH_CUT
-            if end >= exons[-1][0]:
-                exons[-1][1] = end          # whole codons only
+        if end >= exons[-1][0]:
+            exons[-1][1] = end              # whole codons only
+        reach = STOP_SEARCH_CUT if end_cut else STOP_SEARCH
         for k in range(1, reach + 1):
             codon = text[end + 3 * k - 3:end + 3 * k]
-            if len(codon) < 3:
-                break
+            if len(codon) < 3 or "N" in codon:
+                break                       # the contig ends here, or a gap in a scaffold begins
             if codon in code.stops:
                 exons[-1][1] = end + 3 * k
                 model.flags.append("end extended to the next stop codon")
@@ -902,13 +931,13 @@ def _upstream_start(text, first, wanted, code):
     """The nearest codon of the set wanted upstream of position first, in frame
     (first - 3, first - 6, ... up to START_SEARCH_UP codons), or None. The
     search stops at a stop codon, which would end the protein before the gene,
-    and at the start of the sequence."""
+    at a gap of N in a scaffold, and at the start of the sequence."""
     for k in range(1, START_SEARCH_UP + 1):
         position = first - 3 * k
         if position < 1:
             return None
         codon = text[position - 1:position + 2]
-        if codon in code.stops:
+        if codon in code.stops or "N" in codon:
             return None
         if codon in wanted:
             return position
@@ -977,8 +1006,9 @@ def borrow_mini_exons(base_models, sensitive_models, sequences, code):
 # FINAL CHECKS
 # =============================================================================
 def finish_models(models, sequences, contig_lengths, circular, code):
-    """Check each model's codons, flag what may be cut by a contig end, and mark
-    weak matches. circular says, per contig, whether it is a circle.
+    """Check each model's codons, record whether its two ends are known, flag what
+    may be cut by a contig end, and mark weak matches. circular says, per contig,
+    whether it is a circle.
 
     A model on a circular contig that the clean-up left wholly in the copy of the
     contig's first bases (its first exon dropped, say, from a gene that crossed
@@ -999,8 +1029,22 @@ def finish_models(models, sequences, contig_lengths, circular, code):
             model.flags.append("no stop codon at the end of the model")
         if "*" in protein[:-1]:
             model.flags.append("stop codon inside the gene (a frameshift, a missed exon, or a pseudogene)")
+        elif len(coding) % 3 != 0:
+            model.flags.append("not a whole number of codons (a frameshift)")
+        model.start_known = coding[:3] == "ATG"
+        model.end_known = coding[-3:] in code.stops
         if not circular[model.contig]:
-            reasons = _partial_reasons(model, contig_lengths[model.contig])
+            # Where a contig end may have cut the gene, a start or stop codon at the end of the
+            # model can be there by chance, so that end counts as not known. An ATG right at a
+            # contig end can also be a methionine inside the gene, even with little missing: it
+            # is taken for that when the reference protein begins earlier.
+            start_cut, end_cut = _cut_ends(model, contig_length)
+            before_gene = model.start - 1 if model.strand == "+" else contig_length - model.end
+            if start_cut or (before_gene < EDGE and model.reference_from > 1):
+                model.start_known = False
+            if end_cut:
+                model.end_known = False
+            reasons = _partial_reasons(model, contig_length)
             if reasons:
                 model.status = "partial"
                 model.flags.append("may be cut by the contig end (partial gene): " + ", ".join(reasons))

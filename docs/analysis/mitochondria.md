@@ -82,7 +82,7 @@ code are ready. The steps, in order:
 | 7 | `longread` and `hybrid` only: `collect_mitochondrial_reads`, `subsample_mitochondrial_reads`, `assemble_mitochondrion`, the polishing of the second assembly where it runs, `choose_mitochondrion` | the long reads aligned to the draft, `contaminants/{sample}_map.bam` (the screen's [coverage track](decontamination.md#coverage-track)); the confirmed IDs; the cut's FASTA and table | `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_choice.tsv`, `mitochondria/reassembly/` ([A second assembly from the reads](#reassembly)) |
 | any time after 2 | `mitochondrial_genetic_code` | `mitochondria/mitochondrial_screen.tsv`; the NCBI taxonomy files `nodes.dmp` and `names.dmp` of the BLAST database folder; the species in the annotation table | `mitochondria/mitochondrial_genetic_code.tsv` ([The genetic code](#genetic-code)) |
 | once per output folder | `mitochondrion_reference_data` | MITOS2's reference data for fungi, downloaded; the Pfam file of the funannotate database | none here: `00.resources/mitochondrion/` ([The reference data](#annotation-reference-data)) |
-| 8 | `annotate_mitochondrion` | `contigs_mitochondrial.fasta`; the copy table, in `longread` and `hybrid` the choice table, and the genetic code table; in the modes with reads, the read depth of each draft contig, `contaminants/{sample}_depth.tsv`; the reference data | none here: `04.annotation/{sample}/mitochondrion/` ([The annotation of the mitochondrial genome](#annotation)) |
+| 8 | `annotate_mitochondrion` | `contigs_mitochondrial.fasta`; the copy table, in `longread` and `hybrid` the choice table, and the genetic code table; the species in the annotation table; in the modes with reads, the read depth of each draft contig, `contaminants/{sample}_depth.tsv`; the reference data | none here: `04.annotation/{sample}/mitochondrion/` ([The annotation of the mitochondrial genome](#annotation)) |
 
 In the long-read modes, `longread` and `hybrid`, Medaka (ONT samples, unless
 `medaka_model: false`) and Polypolish (`hybrid`) polish the kept contigs before
@@ -363,9 +363,9 @@ cut writes four files, and its FASTA file has another name in the long-read mode
 
 | File, in `02.assembly/{sample}/` | Content | Read by |
 |---|---|---|
-| `contigs_mitochondrial.fasta` (`contigs`, `illumina`) | the confirmed mitochondrial contigs, each cut to one copy or as it came; an empty file when there are none | the AMR screen when it is on, for cytochrome b ([Two runs](amr.md#two-runs)), and the contig summary, for the contig names |
+| `contigs_mitochondrial.fasta` (`contigs`, `illumina`) | the confirmed mitochondrial contigs, each cut to one copy or as it came; an empty file when there are none | the annotation of the mitochondrial genome ([below](#annotation)); the contig summary, for the contig names; and the AMR screen when it is on, for cytochrome b ([Two runs](amr.md#two-runs)) |
 | `mitochondria/contigs_mitochondrial_cut.fasta` (`longread`, `hybrid`) | the same | the second assembly and the choice ([A second assembly from the reads](#reassembly)) |
-| `mitochondria/mitochondrial_copies.tsv` | one row per mitochondrial contig: what was found, what was done and why ([The copy table](#the-copy-table)) | you; in `longread` and `hybrid` also the choice, which reads the length of one copy and the flags from it |
+| `mitochondria/mitochondrial_copies.tsv` | one row per mitochondrial contig: what was found, what was done and why ([The copy table](#the-copy-table)) | you; the annotation, to know which contigs are circles; in `longread` and `hybrid` also the choice, which reads the length of one copy and the flags from it |
 | `mitochondria/mitochondrial_self_hits.tsv` | BLAST of each mitochondrial contig against itself | the cut |
 | `mitochondria/mitochondrial_nuclear_hits.tsv` | BLAST of each mitochondrial contig against `contigs_final.fasta` | the cut |
 
@@ -1003,9 +1003,10 @@ The nuclear gene predictors cannot annotate a mitochondrial genome: they know ne
 code nor its introns, which belong to group I or group II and splice by rules of their own. A
 fungal mitochondrial genome carries a well-known set of genes, though: up to 15 protein genes, the
 two rRNA genes and about 25 tRNA genes. FunFlux therefore finds them by comparison with the same
-genes of other fungi, with tools made to search for known genes, and writes the result to
+genes of other fungi, with tools made to search for known genes. The result goes to
 `04.annotation/{sample}/mitochondrion/`, next to the annotation of the nuclear genome but made
-apart from it.
+apart from it: a summary, tables, and the genes in GenBank, GFF3 and FASTA format for other
+programs.
 
 The result is an automatic draft. It shows what the genome holds, how its genes are split by
 introns and in which order they lie, but check it by hand before you publish it or submit it to a
@@ -1158,12 +1159,15 @@ near the contig's end can be joined to the copy of a match near its start.
 | `{sample}_mito_composition.tsv` | the GC content and the strand skews of the whole genome and of its parts |
 | `{sample}_mito_codon_usage.tsv` | how often each codon is used in the complete protein genes |
 | `{sample}_mito_gene_order.txt` | the order of the genes along each contig |
+| `{sample}_mito.gbk`, `{sample}_mito.gff3` | the genes, ORFs and introns in GenBank format, with the sequence, and in GFF3 format, without it ([The GenBank, GFF3 and FASTA files](#annotation-gene-files)) |
+| `{sample}_mito_proteins.faa`, `{sample}_mito_cds.fna` | the proteins of the protein genes and the ORFs, and their coding sequences, in FASTA format |
 | `tools/` | the tools' own files: the search sequences (`search.fasta`), miniprot's alignments (`miniprot_base.gff`, `miniprot_sensitive.gff`), tRNAscan-SE's table and the structures of the tRNAs (`trnascan.txt`, `trnascan.ss`) and the file that tells it which codons the genetic code reads differently from the standard code (`trnascan_code.txt`; none for code 1), cmsearch's tables (`rrna.tbl`, `introns.tbl`) and the file of the intron search, the search sequences followed by each intron on its gene's strand (`introns.fasta`), every ORF as getorf gives it, from stop codon to stop codon (`orfs.faa`), and the domains found (`orfs.domtbl`), and one log per tool run |
 
 Positions count from 1, on the + strand of the contig, and `start` is the smaller of the two,
 except for a feature that crosses position 1 of a circular contig. With no mitochondrial contig,
 because none was confirmed or `parameters.mitochondria.mode` is `off` or `report`, the tables hold
-their header line only, and the summary says why.
+their header line only, the GenBank and FASTA files are empty, the GFF3 file holds no gene, and the
+summary says why.
 
 The summary of the B05.10 `hybrid` run described [below](#annotation-test-runs):
 
@@ -1307,10 +1311,10 @@ The columns of the tables:
     | `per_thousand` | per thousand codons; `-` for the stop codons |
     | `rscu` | relative synonymous codon usage: the count divided by the count expected if every codon of the amino acid were used equally; 1 means no preference, above 1 a codon used more than its synonyms |
 
-    Only the genes with the status `complete` that end in a stop codon and hold no stop codon
-    inside are counted. Their start codons are left out, because an alternative start codon such
-    as TTG stands for methionine there, and their stop codons are counted apart. With no such
-    gene, the table holds its header line only.
+    Only the genes with the status `complete` that are a whole number of codons, end in a stop
+    codon and hold no stop codon inside are counted. Their start codons are left out, because an
+    alternative start codon such as TTG stands for methionine there, and their stop codons are
+    counted apart. With no such gene, the table holds its header line only.
 
 === "Gene order"
 
@@ -1326,6 +1330,73 @@ The columns of the tables:
     cox1 nad4 cob atp9 trnR(ucu) nad1 atp8 atp6 trnK(uuu) trnG(ucc) trnD(guc) trnS(gcu) trnW(uca) nad2 nad3 cox2 nad4L nad5 rns trnY(gua) trnN(guu) trnR(ucg) nad6 trnV(uac) cox3 trnR(ucu) trnK(uuu) trnG(ucc) trnD(guc) trnS(gcu) trnW(uca) trnI(gau) trnS(uga) trnP(ugg) rnl rps3 trnT(ugu) trnE(uuc) trnM(cau) trnM(cau) trnL(uaa) trnA(ugc) trnF(gaa) trnL(uag) trnQ(uug) trnH(gug) trnM(cau)
     ```
 
+### The GenBank, GFF3 and FASTA files { #annotation-gene-files }
+
+These four files hold the genes of the tables in formats that other programs open. One job writes
+the tables and the files from the same genes, so they agree.
+
+| File | Holds | Use it for |
+|---|---|---|
+| `{sample}_mito.gbk`, GenBank | the sequence with its genes, exons, introns and proteins | looking at the genome, or correcting it, in a program that shows annotated sequences |
+| `{sample}_mito.gff3`, GFF3 | the same genes, without the sequence | a genome browser, with `02.assembly/{sample}/contigs_mitochondrial.fasta` as the genome; counting RNA-seq reads per gene |
+| `{sample}_mito_proteins.faa`, FASTA | the proteins of the protein genes, then of the ORFs | BLAST, alignments, trees |
+| `{sample}_mito_cds.fna`, FASTA | their coding sequences: the exons joined, with the stop codon | codon alignments; set the program to the genetic code given in each header, such as `[transl_table=4]` |
+
+What the summary does not count as a gene is left out: the weak matches and the extra rRNA matches.
+Gaps shorter than 150 bp inside a gene are not written as introns; the introns table numbers them,
+so a number can be missing here. In the GFF3 file, an intron has the type `group_I_intron`,
+`group_II_intron` or, when its group is not known, `intron`. The remarks of the tables, such as
+those of the `check` column, stand in the notes of each gene.
+
+Each gene has an ID (`locus_tag` in the GenBank file): `mito_` and its name, such as `mito_cox1` and
+`mito_ORF3`. A tRNA gene has a number instead, `mito_tRNA1` for the first one in the tRNA table,
+because several can have the same name. In the FASTA files the sample's name comes first,
+`>B0510_mito_cox1`, so that the files of several samples can be joined. ORFs and tRNA genes are
+numbered by position, so `ORF3` of one sample is not `ORF3` of another.
+
+#### How to read the marks { #annotation-marks }
+
+| What you see | Meaning |
+|---|---|
+| Unknown start: GenBank `<365..1390`; GFF3 `partial=true` with `start_range`; FASTA `[partial=5']` | the first codon is not ATG, or the end of a linear contig has probably cut the gene there. The true start can lie before or after this position. The start of an ORF is never known (tab ORFs above) |
+| Unknown end: GenBank `365..>1390`; GFF3 `partial=true` with `end_range`; FASTA `[partial=3']` | there is no stop codon, or the end of a linear contig has probably cut the gene there |
+| The same on the − strand: `complement(365..>1390)` and `end_range` for an unknown start, `complement(<365..1390)` and `start_range` for an unknown end | a gene on the − strand starts at its highest position |
+| GenBank `/pseudo`; GFF3 `pseudo=true`; FASTA `[pseudo=true]` | the gene cannot be translated from end to end: a stop codon lies inside it, or its bases are not a whole number of codons. It is in the CDS file, but not in the protein file. The cause is often an error in the sequence or in the gene model, so the mark does not mean that the gene is dead |
+| GenBank `join(82300..82375,1..200)`; GFF3 `82300` to `82575` | the gene runs across position 1 of a circular contig, here one of 82,375 bp. GenBank joins the two stretches. The GFF3 format asks for positions that count on past the contig's end, and some programs refuse such a gene or cut it off: use the GenBank file with them |
+| `INCOMPLETE` at the top of the GenBank and GFF3 files | a tool failed, so something is missing. The summary says what ([Messages](#annotation-messages)) |
+
+On a linear contig, a protein gene counts as cut where the contig ends close by and the reference
+protein goes on, an rRNA gene within 100 bp of the contig's end, and a tRNA gene within 5 bp. A gene
+with an unknown start or end can still be `complete` in the genes table, where `partial` means only
+that a contig end may have cut the gene.
+
+#### Before you use them { #annotation-files-use }
+
+- **The proteins are a draft.** In 10 of the [test genomes](#annotation-test-genomes), each
+  annotated without its own proteins among the references, 84 of 117 proteins equal the published
+  ones, 13 differ only at the start, and 20 differ elsewhere. Of these 33, only 10 carry a mark in
+  the files, but 28 have a phrase in the `check` column. Check a protein before you build on it,
+  marked or not.
+- **Correct a copy.** When you edit the GenBank file, save it under another name or in another
+  folder: a later run can write the original again.
+- **Use them with `contigs_mitochondrial.fasta` only.** `contigs_all.fasta` and the BAM file
+  `contaminants/{sample}_map.bam` hold the mitochondrial contig from before the cut and the second
+  assembly: it can have the same name but other positions. To align RNA-seq reads to the whole
+  genome, join `contigs_mitochondrial.fasta` and `04.annotation/{sample}/contigs_sort.fasta`, the
+  genome of the nuclear genes.
+- **Counting RNA-seq reads.** Count the reads on the `CDS` lines and add them up by the attribute
+  `gene`. Do not count on the `gene` lines: an ORF inside an intron lies within another gene, so
+  its reads would count for both, or for neither. The rRNA and tRNA genes have `exon` lines
+  instead. A gene across position 1 loses its reads after position 1, without a message: first
+  give its `CDS` lines the positions of its header line in the CDS file, `[exons=...]`.
+- **They are not made for submission.** A database wants a checked annotation in its own format.
+
+The files of the 14 annotations described [below](#annotation-test-data) (11 genomes, one of them
+also in 5 pieces, and two runs) were tested with other programs. NCBI's tbl2asn, which checks
+annotations for GenBank, found no error, only warnings, most of them about the unknown starts, and
+gave the same 481 proteins. GenomeTools found the GFF3 files valid, and EMBOSS read the GenBank
+files. The files were not opened in Artemis, SnapGene, Geneious or IGV.
+
 ### What to check { #annotation-checks }
 
 The `check` column of the genes table lists what was changed or found on each gene model. Some
@@ -1333,13 +1404,15 @@ phrases only report what FunFlux did; others ask for a look.
 
 | Phrase in `check` | Meaning | What to do |
 |---|---|---|
-| `ok` | none of the phrases below applies: the model starts with ATG and ends with a stop codon, with no stop codon in between. Two changes leave no phrase: an intron border moved to a nearby place that fits a splice rule, and a model shortened to its first stop codon in frame, when that stop lay in its last fifth | nothing |
+| `ok` | none of the phrases below applies: the model starts with ATG and ends with a stop codon, with no stop codon in between, and its bases are a whole number of codons. One change leaves no phrase: an intron border moved to a nearby place that fits a splice rule | nothing |
 | `weak match only (identity <x>, <y> % of the reference aligned): probably not a real gene, or a poor model of a divergent one` | the identity times the share of the reference that aligned is below 0.25. The status is `weak_match`: the summary does not count the model as a gene, and its introns are not listed | check whether the fungus has the gene. *Saccharomyces* and its close relatives and the fission yeasts have no `nad` genes; on the test genomes, the matches miniprot found for them scored 0.14 to 0.19, and the real genes 0.29 or more, except the `rps3` of *Agaricus bitorquis*, which scored 0.20, as only the second half of the reference protein aligned |
 | `may be cut by the contig end (partial gene): ...` | linear contigs only: the model reaches within 100 bp of an end of the contig, or more than 10 % of the reference protein is missing at the side of the model that faces a contig end less than 5 kb away. The status is `partial`, and the phrase gives the reason | the rest of the gene may lie on another contig. A circle closed by the assembler, or by the second assembly in the long-read modes, avoids this |
-| `start moved to a start codon`, `end extended to the next stop codon` | the model did not start with ATG, or did not end with a stop codon. For the start, FunFlux looks for ATG up to 30 codons upstream, never past a stop codon, because nearly every fungal mitochondrial gene starts with ATG. When there is none and the model's first codon is no start codon of the genetic code at all, it looks there for another start codon, and failing that for ATG up to 10 codons downstream, within the first exon. For the end, it extends the model to the next stop codon, up to 100 codons downstream | usually right, because the reference proteins differ in length at their ends. Where the start matters, compare it with a close relative |
+| `start moved to a start codon`, `end extended to the next stop codon` | the model did not start with ATG, or did not end with a stop codon. For the start, FunFlux looks for ATG up to 30 codons upstream, never past a stop codon or a gap of N, because nearly every fungal mitochondrial gene starts with ATG. When there is none and the model's first codon is no start codon of the genetic code at all, it looks there for another start codon, and failing that for ATG up to 10 codons downstream, within the first exon. For the end, it extends the model to the next stop codon, up to 100 codons downstream and never past a gap of N | usually right, because the reference proteins differ in length at their ends. Where the start matters, compare it with a close relative |
 | `starts with <codon>, not ATG: the true start may lie elsewhere` | the first codon is another start codon of the genetic code, such as TTG or ATA. Nearly every fungal mitochondrial gene starts with ATG: on the test genomes, 9 of the 10 genes with this phrase start elsewhere in their published record | compare the start with a close relative. At the cut start of a `partial` gene (next row), nothing: the codon only looks like a start codon by chance |
-| `no start codon at the start of the model`, `no stop codon at the end of the model` | none was found within the reach given above for `start moved to a start codon`. Where a contig end may have cut off the start of the gene (more than 10 % of the reference protein is missing there), FunFlux looks for no start codon; where it may have cut off the end, it looks for a stop codon only within 5 codons. The real one then most likely lies on another contig, and the bases next to the model are those of an intron | nothing, on the cut side of a `partial` gene. Otherwise check the start or the end by hand: a sequencing error that shifts the frame, a missed exon, or a gene with an unusual start |
+| `no start codon at the start of the model`, `no stop codon at the end of the model` | none was found within the reach given above for `start moved to a start codon`. Where a contig end may have cut off the start of the gene (more than 10 % of the reference protein is missing there), FunFlux looks for no start codon; where it may have cut off the end, it looks for a stop codon only within 5 codons. The real one then most likely lies on another contig, and the bases next to the model are those of an intron | nothing, on the cut side of a `partial` gene. Otherwise check the start or the end by hand: a sequencing error that shifts the frame, a missed exon, a gap of N next to the gene, or a gene with an unusual start |
 | `stop codon inside the gene (a frameshift, a missed exon, or a pseudogene)` | a stop codon in frame within the model | check by hand. A frameshift from a sequencing error is likelier in an assembly polished with long reads only |
+| `not a whole number of codons (a frameshift)` | the number of bases in the joined exons is not a multiple of 3, and no stop codon lies inside. The gene has no protein in the protein file | check by hand, as in the row above |
+| `cut at its first stop codon in frame: check the end` | the alignment went on past a stop codon in the last fifth of the gene, and the model was cut there. When only 1 or 2 bases of the last exon would have been left, that exon was dropped, and the end looked for after the exon before it | check the end by hand. One base too many or too few, usually a sequencing error, gives this picture, and the end of the protein is then wrong. A false last exon gives it too |
 | `<N> bp gap between two exons joined (too short for an intron)` | the alignment left a gap of less than 150 bp between two exons, and joining them keeps the reading frame and adds no stop codon | nothing |
 | `<N> bp gap between two exons kept: check by hand` | a gap of less than 150 bp that could not be joined without breaking the frame or adding a stop codon | most likely a frameshift; check the bases there |
 | `first exon <start>-<end> dropped (inside <gene>)`, `last exon ... dropped (inside <gene>)` | a first or last exon shorter than 60 bp that lay mostly inside an exon of another gene (at least half of its bases), so the alignment had borrowed it from that gene; an exon that only touches another gene is kept (the stop codon of `nad4L`, for example, often shares a base with the start codon of `nad5`). When two genes each have such an exon mostly inside the other's, only the shorter of the two is dropped, and neither when both have the same length | nothing, unless the two genes really overlap |
@@ -1423,10 +1496,12 @@ getorf or hmmsearch fails:
   `protein genes not searched`;
 - when genes were not searched, the composition table leaves out their part (and `introns` when
   they are the protein or the rRNA genes) and `between the genes`, and the gene order file says
-  at its top which genes were not searched; a failed ORF search changes neither file.
+  at its top which genes were not searched; a failed ORF search changes neither file;
+- the GenBank, GFF3 and FASTA files lack these genes too, and the first two say `INCOMPLETE` at
+  their top.
 
 When the sensitive miniprot run or the intron search fails, only what its row below says is
-missing.
+missing. The GenBank and GFF3 files say `INCOMPLETE` then as well.
 
 | Line | What is missing |
 |---|---|
@@ -1613,7 +1688,8 @@ FunFlux has it.
 
 `contigs_mitochondrial.fasta` is then empty, and a mitochondrion that was assembled stays in
 `contigs_final.fasta` and is annotated as nuclear. The annotation of the mitochondrial genome has
-nothing to annotate, and its tables hold their header line only. The screen table shows why:
+nothing to annotate: its tables hold their header line only, and its GenBank, GFF3 and FASTA files
+hold no gene. The screen table shows why:
 
 | Finding | Meaning | What to do |
 |---|---|---|
@@ -1654,7 +1730,7 @@ Each sample keeps these files after the run:
 | `logs/mitochondrial_genetic_code_{sample}.log` | yes | the line with the code, and the WARNING lines of the checks ([Messages](#genetic-code-messages)) |
 | `logs/collect_mitochondrial_reads_{sample}.log`, `logs/subsample_mitochondrial_reads_{sample}.log`, `logs/assemble_mitochondrion_{sample}.log`, `logs/polish_mitochondrion_medaka_{sample}.log`, `logs/polish_mitochondrion_polypolish_{sample}.log` | yes, in `longread` and `hybrid`, where the step runs | read counts, and the tools' own messages |
 | `logs/choose_mitochondrion_{sample}.log` | yes, in `longread` and `hybrid` | the NOTE line, and the WARNING line of the flag |
-| `04.annotation/{sample}/mitochondrion/` | yes | the annotation of the mitochondrial genome: the summary, seven tables, the gene order and the tools' own files ([The files](#annotation-files)) |
+| `04.annotation/{sample}/mitochondrion/` | yes | the annotation of the mitochondrial genome: the summary, seven tables, the gene order, the genes in GenBank, GFF3 and FASTA format, and the tools' own files ([The files](#annotation-files)) |
 | `logs/annotate_mitochondrion_{sample}.log` | yes | the NOTE line, and a WARNING line for each tool that failed ([Messages](#annotation-messages)) |
 
 The reference data of the annotation are in `00.resources/mitochondrion/`, once per output

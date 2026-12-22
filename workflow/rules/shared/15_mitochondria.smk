@@ -63,8 +63,9 @@
 #                                    fungal mitochondrial genes out of it; copies 15 Pfam
 #                                    families from the funannotate database
 #   annotate_mitochondrion           once per sample: finds the protein, rRNA and tRNA
-#                                    genes, the introns and the ORFs inside them, and
-#                                    writes nine files for people (MITO_ANNOTATION_FILES)
+#                                    genes, the introns, and the ORFs of homing
+#                                    endonucleases and maturases, and writes thirteen
+#                                    files (MITO_ANNOTATION_FILES)
 #
 # The order matters. The list is made on the draft, before the contig selector runs, because
 # the selector (select_contigs in shared/10_decontam.smk) has to read it: it keeps the listed
@@ -127,11 +128,13 @@
 #                                + MITO_REFERENCE_PROVENANCE (once per output folder)
 #  12. annotate_mitochondrion MITO_CONTIGS + MITO_COPIES_TSV (and MITO_CHOICE_TSV in the
 #                             long-read modes) + MITO_GENETIC_CODE_TSV (+ CONTIG_DEPTH in
-#                             the modes with reads) + the reference data of step 11 + Rfam's
-#                             intron models (MITO_INTRON_MODELS, shipped with FunFlux)
-#                             -> the nine files of MITO_ANNOTATION_FILES: the summary, the
-#                                tables of genes, introns, ORFs, tRNAs, rRNAs, composition
-#                                and codon usage, and the gene order
+#                             the modes with reads) + the species of the annotation table +
+#                             the reference data of step 11 + Rfam's intron models
+#                             (MITO_INTRON_MODELS, shipped with FunFlux)
+#                             -> the thirteen files of MITO_ANNOTATION_FILES: the summary,
+#                                the tables of genes, introns, ORFs, tRNAs, rRNAs,
+#                                composition and codon usage, the gene order, and the genes
+#                                as GenBank, GFF3 and two FASTA files
 #
 # How a contig is called mitochondrial. The script,
 # workflow/scripts/15_mitochondria/mitochondria.py, never uses circularity or read depth
@@ -166,8 +169,9 @@
 #   separate_confirmed  (default) the confirmed contigs are written to the list.
 # The rules exist whenever the screen is on, whatever parameters.mitochondria.mode says
 # (the six of the long-read modes only in those modes). With off or report they simply
-# produce an empty list, empty mitochondrial FASTA files and tables with their header only,
-# so a finished sample has the same set of files in every case.
+# produce an empty list, empty mitochondrial FASTA files, tables with their header only and
+# annotation files without a gene, so a finished sample has the same set of files in every
+# case.
 #
 # All the rules are inside `if SCREEN:`. SCREEN (00_common.smk) is true in the three read-based
 # modes and, in contigs mode, only when parameters.contigs.screen is true. The `if` is
@@ -194,8 +198,8 @@
 # MITO_REFERENCE_PROTEINS, MITO_RRNA_MODELS, MITO_ORF_MODELS, MITO_REFERENCE_PROVENANCE,
 # MITO_INTRON_MODELS, MITO_ORF_FAMILY_LIST, MITOS2_REFDATA_URL, MITOS2_REFDATA_SHA256,
 # MITO_REFERENCE_SCRIPT, MITO_ANNOTATION_SCRIPT, MITO_ANNOTATION_CHOICE,
-# MITO_ANNOTATION_DEPTH, MITO_ANNOTATION_OPTIONAL_INPUTS, the nine output paths from
-# MITO_SUMMARY to MITO_GENE_ORDER, MITO_ANNOTATION_TOOLS_DIR), the funannotate database
+# MITO_ANNOTATION_DEPTH, MITO_ANNOTATION_OPTIONAL_INPUTS, the thirteen output paths from
+# MITO_SUMMARY to MITO_CDS_FASTA, MITO_ANNOTATION_TOOLS_DIR), the funannotate database
 # (FUNANNOTATEDB, FUNANNOTATE_DB_MARKER), CONTIG_DEPTH and LOGS.
 #
 # conda: the path is written relative to THIS file (workflow/rules/shared/), so
@@ -469,14 +473,16 @@ if SCREEN:
     #              MITO_SELF_HITS and MITO_NUCLEAR_HITS: the BLAST matches, kept as the
     #              evidence behind each decision.
     # Consumed by: MITO_CONTIGS (whichever rule writes it) by the contig summary (rule
-    #              contig_summary, shared/25_contig_summary.smk, for the contig names) and,
+    #              contig_summary, shared/25_contig_summary.smk, for the contig names), by
+    #              rule annotate_mitochondrion (below, which finds its genes) and,
     #              with the AMR screen on, rule amr_chroquetas (shared/50_amr.smk, for
     #              cytochrome b, which the mitochondrion encodes); it is a delivered file,
     #              which rule all asks for. In the long-read modes MITO_CONTIGS_CUT is read
     #              by rule subsample_mitochondrial_reads (for the genome length) and rule
     #              choose_mitochondrion (below), and is delivered too.
-    #              MITO_COPIES_TSV is a delivered file, which rule all asks for; rule
-    #              choose_mitochondrion reads it as well (the copy_length and flags columns).
+    #              MITO_COPIES_TSV is a delivered file, which rule all asks for; two rules
+    #              read it as well: choose_mitochondrion (the copy_length and flags columns)
+    #              and annotate_mitochondrion (contig, circle and flags).
     #
     # Flags. Whatever needs a person's eye gets a word in the table's flags column, a sentence
     # in its note column, and a "[FunFlux] WARNING" line in the log and on the console:
@@ -564,9 +570,9 @@ if SCREEN:
     # the code of most fungi, TGA means tryptophan instead of a stop; Saccharomyces and most
     # of its relatives in the Saccharomycetaceae use code 3, which also reads ATA as
     # methionine and CTN as threonine. Every step that translates mitochondrial genes needs
-    # the right code; in FunFlux 2.2.0 that is the AMR screen, for cytochrome b
-    # (shared/50_amr.smk). This rule works the code out once per sample, so that every such
-    # step uses the same one.
+    # the right code: the annotation of the mitochondrial genome (annotate_mitochondrion,
+    # below) and the AMR screen, for cytochrome b (shared/50_amr.smk). This rule works the
+    # code out once per sample, so that both use the same one.
     #
     # Takes in:    MITO_SCREEN_TSV, the report of screen_mitochondria above: which contigs are
     #              confirmed as mitochondrial, and the taxonomy ID of each one's best BLAST
@@ -594,9 +600,9 @@ if SCREEN:
     # Produces:    MITO_GENETIC_CODE_TSV: one row (sample, genetic_code, code_name, source,
     #              organism, taxid, note). source says where the code came from: setting,
     #              best_hit, species, genus or default.
-    # Consumed by: rule amr_chroquetas (shared/50_amr.smk), for its run on the mitochondrial
-    #              genome, when the AMR screen is on. It is a delivered file, which rule all
-    #              asks for.
+    # Consumed by: rule annotate_mitochondrion (below) and, when the AMR screen is on, rule
+    #              amr_chroquetas (shared/50_amr.smk), for its run on the mitochondrial
+    #              genome. It is a delivered file, which rule all asks for.
     #
     # The rule runs whatever parameters.mitochondria.mode says. With off no contig is
     # examined, so the code comes from the species; with report the confirmed contigs stay in
@@ -1086,9 +1092,10 @@ if SCREEN:
         #              MITO_REASSEMBLY_CUT_SELF_HITS, MITO_REASSEMBLY_SELF_HITS and
         #              MITO_REASSEMBLY_CUT_HITS: the BLAST matches, kept as the evidence
         #              behind the choice.
-        # Consumed by: MITO_CONTIGS by the contig summary and the AMR screen (rule
-        #              cut_mitochondria_to_one_copy above lists them); it is a delivered
-        #              file. MITO_CHOICE_TSV is a delivered file, which rule all asks for.
+        # Consumed by: MITO_CONTIGS by the contig summary, the annotation and the AMR screen
+        #              (rule cut_mitochondria_to_one_copy above lists them); it is a delivered
+        #              file. MITO_CHOICE_TSV is a delivered file, which rule all asks for;
+        #              rule annotate_mitochondrion reads its kept column.
         #
         # Flag. A new assembly that is one clean circle (the first three checks pass) but
         # disagrees with the cut in its sequence or its length gets the flag
@@ -1198,8 +1205,9 @@ if SCREEN:
     #                                 families from the funannotate database
     #   annotate_mitochondrion        once per sample: the genes, the introns and their
     #                                 groups, the ORFs with a protein domain of homing
-    #                                 endonucleases, maturases or plasmid polymerases,
-    #                                 and nine files for people
+    #                                 endonucleases, maturases or plasmid polymerases;
+    #                                 a summary, tables, and the genes as GenBank, GFF3
+    #                                 and FASTA files
     # MITOS2's software is not used, only its reference data. The result is an automatic
     # draft, to be checked by hand before it is published; the summary says so.
 
@@ -1344,8 +1352,10 @@ if SCREEN:
     #              mitochondrial_genetic_code above); in the modes with reads CONTIG_DEPTH,
     #              the read depth of every contig of the draft (rule contig_depth,
     #              shared/10_decontam.smk), for the copy number of the genome; the reference
-    #              data of rule mitochondrion_reference_data above; and Rfam's two intron
-    #              models, shipped with FunFlux (MITO_INTRON_MODELS). Section 8b of
+    #              data of rule mitochondrion_reference_data above; Rfam's two intron models,
+    #              shipped with FunFlux (MITO_INTRON_MODELS); and, through params, the
+    #              species of the sample (column 2 of the annotation table, species_name),
+    #              which the GenBank and GFF3 files name. Section 8b of
     #              00_common.smk works out which of the two optional tables the mode has
     #              (MITO_ANNOTATION_CHOICE, MITO_ANNOTATION_DEPTH: a path, or empty); the
     #              files that exist are listed as inputs through
@@ -1357,17 +1367,22 @@ if SCREEN:
     #              intron; getorf and hmmsearch for the ORFs of homing endonucleases and
     #              maturases. A circular contig is searched with a copy of its first 50 kb
     #              added after its end, so that a gene across position 1 is found whole.
-    #              The script's opening text explains each step and the circle.
-    # Produces:    the nine files of MITO_ANNOTATION_FILES (00_common.smk lists them) in
+    #              The script's opening text explains each step and the circle. The genes
+    #              then go to the tables and, through mito_files.py (also next to it), into
+    #              the GenBank, GFF3 and FASTA files: one job writes both, so that they
+    #              always agree.
+    # Produces:    the thirteen files of MITO_ANNOTATION_FILES (00_common.smk lists them) in
     #              04.annotation/{sample}/mitochondrion/, and the tools' own outputs in its
     #              tools/ folder (MITO_ANNOTATION_TOOLS_DIR). With no mitochondrial contig,
-    #              the tables hold their header line only and the summary says why.
-    # Consumed by: no rule yet; the nine files are delivered, and rule all asks for them.
+    #              the tables hold their header line only, the GenBank, GFF3 and FASTA files
+    #              hold no gene, and the summary says why.
+    # Consumed by: no rule yet; the thirteen files are delivered, and rule all asks for them.
     #
     # A tool that fails does not stop the run: nothing else in the workflow reads these
     # files, so the script prints a "[FunFlux] WARNING" line that says what is missing,
     # leaves that part out of the tables (for most tools, their table keeps its header line
-    # only; the script's opening text lists each case), and says so in the summary. A table
+    # only; the script's opening text lists each case) and of the other files, and says so in
+    # the summary; the GenBank and GFF3 files then say INCOMPLETE at their top. A table
     # of an earlier step that it cannot read stops the job with a "[FunFlux] ERROR" line.
     # The shell copies the NOTE, WARNING and ERROR lines from the log to the console, as the
     # cut above does.
@@ -1404,9 +1419,14 @@ if SCREEN:
             composition = MITO_COMPOSITION_TSV,
             codon_usage = MITO_CODON_USAGE_TSV,
             gene_order = MITO_GENE_ORDER,
+            genbank = MITO_GENBANK,
+            gff3 = MITO_GFF3,
+            proteins_fasta = MITO_PROTEINS_FASTA,
+            cds_fasta = MITO_CDS_FASTA,
             tools = directory(MITO_ANNOTATION_TOOLS_DIR),
         params:
             script = MITO_ANNOTATION_SCRIPT,
+            species = species_name,
             choice_table = MITO_ANNOTATION_CHOICE,
             depth_table = MITO_ANNOTATION_DEPTH,
         threads: capped_cpus(4)
@@ -1425,6 +1445,7 @@ if SCREEN:
             status=0
             python {params.script:q} \
                 --sample {wildcards.sample:q} \
+                --species {params.species:q} \
                 --contigs {input.contigs:q} \
                 --copies-table {input.copies_table:q} \
                 --choice-table {params.choice_table:q} \
@@ -1444,6 +1465,10 @@ if SCREEN:
                 --composition {output.composition:q} \
                 --codon-usage {output.codon_usage:q} \
                 --gene-order {output.gene_order:q} \
+                --genbank {output.genbank:q} \
+                --gff3 {output.gff3:q} \
+                --proteins-fasta {output.proteins_fasta:q} \
+                --cds-fasta {output.cds_fasta:q} \
                 --tools-dir {output.tools:q} > {log} 2>&1 || status=$?
 
             # Copy the NOTE and WARNING lines, or the ERROR line, to the console, then end

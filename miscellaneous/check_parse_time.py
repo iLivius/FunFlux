@@ -1068,6 +1068,8 @@ def main():
     # gets every cut ("--cuts all"). The genetic code look-up reads the screen table and the
     # two taxonomy files of the BLAST database folder, and gets the species of the
     # annotation table (quoted, because it holds a space) and the setting, auto by default.
+    # The annotation of the mitochondrial genome gets the same species, and writes the genes
+    # as GenBank, GFF3 and FASTA files next to its tables.
     check("the screen adds the screen rules (43 jobs)", variant("mode = contigs",
           [("parameters.contigs", {"screen": True}), ("directories.blast_db", base + "/ref/blastdb")]), True,
           ["map_contigs", "blast_contigs", "blob_json", "blob_table", "screen_mitochondria", "select_contigs",
@@ -1089,6 +1091,12 @@ def main():
            "--depth-table --assembly-evidence --its-windows",
            f'--assembly-evidence "" --taxonomy-nodes {base}/ref/blastdb/nodes.dmp',
            "rule mitochondrion_reference_data:", "rule annotate_mitochondrion:",
+           "--sample SAM1 --species 'Fusarium graminearum' --contigs "
+           f"{out_contigs}/02.assembly/SAM1/contigs_mitochondrial.fasta",
+           f"--genbank {out_contigs}/04.annotation/SAM1/mitochondrion/SAM1_mito.gbk "
+           f"--gff3 {out_contigs}/04.annotation/SAM1/mitochondrion/SAM1_mito.gff3 "
+           f"--proteins-fasta {out_contigs}/04.annotation/SAM1/mitochondrion/SAM1_mito_proteins.faa "
+           f"--cds-fasta {out_contigs}/04.annotation/SAM1/mitochondrion/SAM1_mito_cds.fna",
            'curl -L --fail -o ' + out_contigs + '/00.resources/mitochondrion/refseq89f.download.tar.bz2 '
            '"https://zenodo.org/records/4284483/files/refseq89f.tar.bz2?download=1"',
            f"--contigs {out_contigs}/02.assembly/SAM1/contigs_mitochondrial.fasta "

@@ -7,7 +7,8 @@ sample, on the mitochondrial contigs that the screen set apart from the nuclear
 genome (after the cut to one copy and, in the long-read modes, the choice of the
 new assembly). It finds the protein genes with their exons and introns, the tRNA
 and rRNA genes, the group of each intron and the ORFs of homing endonucleases and
-maturases, and writes seven tables, the gene order and a summary (nine files)
+maturases, and writes seven tables, the gene order, a summary and, with
+mito_files.py, the genes as GenBank, GFF3 and FASTA files (thirteen files in all)
 into 04.annotation/{sample}/mitochondrion/. The tools' own outputs go to the
 tools/ folder next to them.
 """
@@ -83,7 +84,9 @@ tools/ folder next to them.
 #                   intron (place_orfs() says why).
 # From these, the script writes the tables, works out each intron's place in its
 # gene's coding sequence ("after codon 143"), the base composition, the codon
-# usage, the gene order and a summary in plain sentences.
+# usage, the gene order and a summary in plain sentences. mito_files.py (next to
+# this script) writes the same genes into files that other programs open: GenBank,
+# GFF3, and the proteins and coding sequences as FASTA.
 #
 # =============================================================================
 # CIRCULAR CONTIGS: THE SEARCH SEQUENCE
@@ -158,10 +161,15 @@ tools/ folder next to them.
 #                              mitochondrion_reference_data, 00.resources/mitochondrion/)
 #   in  --intron-models        Rfam's two intron models (shipped with FunFlux in
 #                              workflow/data/mitochondrion/)
+#   in  --species              the species of the sample (column 2 of the annotation
+#                              table), for the GenBank and GFF3 files
 #   out --summary, --genes, --introns, --orfs, --trnas, --rrnas, --composition,
 #       --codon-usage, --gene-order
-#                              the nine files; the columns of each table are listed
-#                              at the top of the section that writes it
+#                              the summary, the seven tables and the gene order; the
+#                              columns of the tables are listed below, under THE
+#                              TABLES' COLUMNS
+#   out --genbank, --gff3, --proteins-fasta, --cds-fasta
+#                              the genes in the four file formats of mito_files.py
 #   out --tools-dir            the tools' own files: the search sequences
 #                              (search.fasta), miniprot's alignments
 #                              (miniprot_base.gff, miniprot_sensitive.gff),
@@ -192,9 +200,11 @@ tools/ folder next to them.
 # When a gene search failed, the introns of those genes are missing too, so the
 # place of an ORF outside the introns found, and what an rRNA intron holds, are
 # marked as not known for that reason. An ORF in such an intron is given whole,
-# from stop codon to stop codon, and can begin before the intron. A table from an
-# earlier FunFlux step that cannot be read is a different matter (a fault of
-# FunFlux itself, or a file changed by hand): the job stops with a
+# from stop codon to stop codon, and can begin before the intron. What is missing
+# from the tables is missing from the GenBank, GFF3 and FASTA files too; the first
+# two then say INCOMPLETE at their top.
+# A table from an earlier FunFlux step that cannot be read is a different matter (a
+# fault of FunFlux itself, or a file changed by hand): the job stops with a
 # "[FunFlux] ERROR" line.
 #
 # Every other message starts with "[FunFlux] NOTE"; the rule copies all these
@@ -217,10 +227,12 @@ tools/ folder next to them.
 #               +--> cmsearch, Rfam intron models --------> group I / II
 #        |
 #        +--> positions mapped back to the contigs --> seven tables, the gene
-#                                                      order and the summary
+#        |                                             order and the summary
+#        +--> file_features() + mito_files.py -------> the GenBank, GFF3 and FASTA
+#                                                      files, from the same genes
 #
-# The script needs Biopython (for the genetic codes) and the five programs it
-# runs (miniprot, tRNAscan-SE, cmsearch, getorf and hmmsearch); rule
+# The script needs Biopython (for the genetic codes and the GenBank file) and the five
+# programs it runs (miniprot, tRNAscan-SE, cmsearch, getorf and hmmsearch); rule
 # annotate_mitochondrion runs it in envs/mitochondrion.yaml, which holds them all.
 
 import argparse
@@ -236,9 +248,10 @@ from dataclasses import dataclass, field
 from Bio.Data import CodonTable
 from Bio.Data.IUPACData import protein_letters_1to3
 
-# mito_gene_models.py sits in the same folder as this script. Python puts the
-# folder of the script it runs at the front of its search path, so this import
-# finds it without any setting.
+# mito_files.py and mito_gene_models.py sit in the same folder as this script. Python
+# puts the folder of the script it runs at the front of its search path, so these
+# imports find them without any setting.
+import mito_files
 import mito_gene_models as models_module
 
 
@@ -274,6 +287,12 @@ RRNA_MAX_GAP = 6000
 # protein-gene intron too: a group I or II intron's conserved core alone is
 # longer.)
 RRNA_MIN_INTRON = models_module.MIN_INTRON
+
+# On a linear contig, a tRNA gene this close to a contig end may go on beyond it.
+# tRNAscan-SE still finds most tRNA genes that lack up to 8 bases at one end, and does
+# not say so. In a test with 110 tRNA genes of the test genomes, nearly all of these
+# (1011 of 1012) ended within 5 bases of the contig's end.
+TRNA_EDGE = 5
 
 # A match, a gene or the protein domain of an ORF lies "inside" an intron when at least
 # this share of it lies within the intron's borders.
@@ -440,26 +459,12 @@ def read_fasta(path):
     return records
 
 
-def to_contig(start, end, length):
-    """A stretch of a search sequence (start..end) in the contig's own positions.
-
-    Gives back a list of (start, end) pieces: one piece, or two when the stretch
-    runs from the contig into the copy of its start (it crosses position 1 of the
-    circular contig). A stretch wholly in the copy is moved back by the length.
-    """
-    if end <= length:
-        return [(start, end)]
-    if start > length:
-        return [(start - length, end - length)]
-    return [(start, length), (1, end - length)]
-
-
 def pieces_text(stretches, length):
     """Stretches of a search sequence written as the contig's own start-end pieces,
     joined with commas, in the order of the + strand of the search sequence."""
     pieces = []
     for start, end in stretches:
-        pieces.extend(to_contig(start, end, length))
+        pieces.extend(models_module.to_contig(start, end, length))
     return ",".join(f"{start}-{end}" for start, end in pieces)
 
 
@@ -467,8 +472,8 @@ def bases_shared(first, second, length):
     """How many bases two stretches of the same search sequence share, counted on
     the contig itself: a stretch in the copy counts at the place it copies."""
     shared = 0
-    for a_start, a_end in to_contig(first[0], first[1], length):
-        for b_start, b_end in to_contig(second[0], second[1], length):
+    for a_start, a_end in models_module.to_contig(first[0], first[1], length):
+        for b_start, b_end in models_module.to_contig(second[0], second[1], length):
             shared += max(0, min(a_end, b_end) - max(a_start, b_start) + 1)
     return shared
 
@@ -1041,6 +1046,7 @@ class ORF:
     domain_place: tuple = (0, 0)    # first and last base of its best domain (lowest E-value)
     name: str = ""            # ORF1, ORF2, ... in the table
     location: str = ""        # the intron that holds it ("cob intron 3"), or empty
+    has_stop: bool = True     # False when it runs off the end of a linear contig
     notes: list = field(default_factory=list)     # for the note column of the ORF table
 
 
@@ -1285,12 +1291,11 @@ def add_stop_codon(orf, contig):
     """Extend an ORF by the stop codon that ends it, and work out its length. getorf's
     stretch stops right before that codon. Only an ORF that runs off a linear contig has
     none: it then stays as it is, and a note says so."""
-    has_stop = True
     if orf.strand == "+":
         if orf.end + 3 <= len(contig.search):
             orf.end += 3
         else:
-            has_stop = False
+            orf.has_stop = False
     else:
         # On the - strand, the stop codon lies to the left of the ORF. At the start of a
         # circular contig, that is across position 1: the ORF is then read in the copy of
@@ -1301,14 +1306,14 @@ def add_stop_codon(orf, contig):
         if orf.start > 3:
             orf.start -= 3
         else:
-            has_stop = False
+            orf.has_stop = False
     # start_inside_intron() can move the first codon of an ORF past position 1 of a circular
     # contig. The ORF then lies wholly in the copy, and is written at the contig's start.
     if orf.start > contig.length:
         orf.start -= contig.length
         orf.end -= contig.length
     orf.length_aa = (orf.end - orf.start + 1) // 3
-    if has_stop:
+    if orf.has_stop:
         orf.length_aa -= 1
     else:
         orf.notes.append("cut by the contig end: no stop codon at its end")
@@ -1317,6 +1322,15 @@ def add_stop_codon(orf, contig):
 # =============================================================================
 # THE GENES TABLE
 # =============================================================================
+
+def gene_checks(model, contig_length):
+    """What was changed or found on a protein gene, in phrases: the check column of the
+    genes table, and the gene's note in the GenBank and GFF3 files."""
+    checks = list(model.flags)
+    if model.end > contig_length:
+        checks.append("crosses position 1 of the circular contig")
+    return checks
+
 
 def gene_rows(gene_models, contigs_by_name, code, searched=True):
     """One row per protein gene: the models, by contig and position, then the
@@ -1330,9 +1344,7 @@ def gene_rows(gene_models, contigs_by_name, code, searched=True):
         contig = contigs_by_name[model.contig]
         coding = models_module.coding_sequence(contig.search, model.exons, model.strand)
         protein = code.translate(coding)
-        flags = list(model.flags)
-        if model.end > contig.length:
-            flags.append("crosses position 1 of the circular contig")
+        checks = gene_checks(model, contig.length)
         reference_aligned = (f"{model.reference_from}-{model.reference_to} of {model.reference_length} aa "
                              f"({100 * model.coverage:.0f} %)")
         rows.append({
@@ -1354,7 +1366,7 @@ def gene_rows(gene_models, contigs_by_name, code, searched=True):
             "reference_record": models_module.reference_record(model.reference),
             "identity_percent": f"{100 * model.identity:.1f}",
             "reference_aligned": reference_aligned,
-            "check": "; ".join(flags) if flags else "ok",
+            "check": "; ".join(checks) if checks else "ok",
         })
     for gene in models_module.CORE_GENES:
         if gene in gene_models:
@@ -1593,15 +1605,20 @@ def intron_rows(introns, contigs_by_name, orfs_searched=True, genes_searched=Tru
 # THE ORF, tRNA AND rRNA TABLES
 # =============================================================================
 
-def orf_rows(orfs, contigs_by_name, genes_not_searched=()):
-    """The rows of the ORF table (the ORFs are already named and placed).
-    genes_not_searched names the kinds of genes whose search failed ("protein
-    genes", "rRNA genes"): their introns are missing, so an ORF in none of the
-    introns found may still lie in one of them, and its location says so."""
+def orf_place(orf, genes_not_searched):
+    """Where an ORF lies, in words, for the ORF table and the files. genes_not_searched
+    names the kinds of genes whose search failed ("protein genes", "rRNA genes"): their
+    introns are missing, so an ORF in none of the introns found may still lie in one of
+    them, and its place says so."""
+    if orf.location:
+        return orf.location
     if genes_not_searched:
-        elsewhere = f"not in an intron found ({word_list(genes_not_searched)} not searched)"
-    else:
-        elsewhere = "outside the introns of the genes found"
+        return f"not in an intron found ({word_list(genes_not_searched)} not searched)"
+    return "outside the introns of the genes found"
+
+
+def orf_rows(orfs, contigs_by_name, genes_not_searched=()):
+    """The rows of the ORF table (the ORFs are already named and placed)."""
     rows = []
     for orf in orfs:
         length = contigs_by_name[orf.contig].length
@@ -1616,10 +1633,24 @@ def orf_rows(orfs, contigs_by_name, genes_not_searched=()):
             "length_aa": orf.length_aa,
             "family": family_label(set(orf.domains)),
             "pfam_domains": domains,
-            "location": orf.location or elsewhere,
+            "location": orf_place(orf, genes_not_searched),
             "note": "; ".join(orf.notes) if orf.notes else "-",
         })
     return rows
+
+
+def trna_notes(trna, contig_length):
+    """What to know about a tRNA gene, for the tRNA table and the files."""
+    notes = []
+    if trna.amino_acid == "Undet":
+        notes.append("tRNAscan-SE could not tell which amino acid it carries")
+    if trna.amino_acid == "Sup":
+        notes.append("its anticodon reads a stop codon of this genetic code")
+    if "pseudo" in trna.note.lower():
+        notes.append("possibly a pseudogene (tRNAscan-SE)")
+    if trna.end > contig_length:
+        notes.append("crosses position 1 of the circular contig")
+    return notes
 
 
 def trna_rows(trnas, contigs_by_name):
@@ -1627,15 +1658,7 @@ def trna_rows(trnas, contigs_by_name):
     rows = []
     for trna in sorted(trnas, key=lambda item: (item.contig, item.start)):
         length = contigs_by_name[trna.contig].length
-        notes = []
-        if trna.amino_acid == "Undet":
-            notes.append("tRNAscan-SE could not tell which amino acid it carries")
-        if trna.amino_acid == "Sup":
-            notes.append("its anticodon reads a stop codon of this genetic code")
-        if "pseudo" in trna.note.lower():
-            notes.append("possibly a pseudogene (tRNAscan-SE)")
-        if trna.end > length:
-            notes.append("crosses position 1 of the circular contig")
+        notes = trna_notes(trna, length)
         intron = "-"
         if trna.intron:
             intron = pieces_text([trna.intron], length)
@@ -1738,7 +1761,7 @@ def composition_rows(contigs, gene_models, trnas, rrnas, introns, searched):
 
     def note_covered(contig_name, start, end):
         length = by_name[contig_name].length
-        for piece_start, piece_end in to_contig(start, end, length):
+        for piece_start, piece_end in models_module.to_contig(start, end, length):
             covered[contig_name][piece_start - 1:piece_end] = b"\x01" * (piece_end - piece_start + 1)
 
     for model in gene_models.values():
@@ -1915,6 +1938,141 @@ def gene_order_text(contigs, gene_models, trnas, rrnas, sample, not_searched=())
 
 
 # =============================================================================
+# THE GENES FOR THE GENBANK, GFF3 AND FASTA FILES
+# =============================================================================
+# mito_files.py writes these files from a list of Features, its own simple form of a
+# gene. The functions below turn each gene, ORF and intron into one. Their notes are the
+# remarks of the tables (for an rRNA gene in short), so that a person who opens only the
+# GenBank file sees them too.
+
+def file_features(contigs, gene_models, introns, orfs, trnas, rrnas, code, genes_not_searched):
+    """All genes, ORFs and introns as Features, by contig and position.
+
+    They are the genes that the summary counts. Weak matches, which are probably not genes,
+    stay in the tables, and so do extra rRNA matches; the rRNA gene then gets a note, because
+    such a match can be a piece of it that lies on another contig. The introns shorter than
+    MIN_INTRON stay in the tables too: most likely they are gaps that a frameshift left in a
+    gene, which the check column names. The other introns keep their numbers, so a number can
+    be missing in the files.
+    """
+    by_name = {contig.name: contig for contig in contigs}
+    features = []
+    for model in gene_models.values():
+        if model.status != "weak_match":
+            features.append(protein_gene_feature(model, by_name[model.contig], code))
+    for orf in orfs:
+        features.append(orf_feature(orf, by_name[orf.contig], code, genes_not_searched))
+    genes_with_extra_match = {rrna.gene for rrna in rrnas if rrna.status == "extra_match"}
+    for rrna in rrnas:
+        if rrna.status == "gene":
+            feature = rrna_feature(rrna, by_name[rrna.contig])
+            if rrna.gene in genes_with_extra_match:
+                feature.notes.append(f"another match to the {rrna.gene} model lies elsewhere (see the "
+                                     "rRNA table): a piece of this gene, a second copy or a false match")
+            features.append(feature)
+    in_table_order = sorted(trnas, key=lambda trna: (trna.contig, trna.start))
+    for number, trna in enumerate(in_table_order, start=1):
+        features.append(trna_feature(trna, number, by_name[trna.contig]))
+    for intron in introns:
+        if intron.end - intron.start + 1 >= models_module.MIN_INTRON:
+            features.append(intron_feature(intron, by_name[intron.contig]))
+    # In the order of the contigs, then by first base; of two that begin at the same base,
+    # the longer one first (an intron before the ORF that fills it).
+    contig_number = {contig.name: number for number, contig in enumerate(contigs)}
+    features.sort(key=lambda feature: (contig_number[feature.contig], feature.start, -feature.end))
+    return features
+
+
+def protein_gene_feature(model, contig, code):
+    """A protein gene. Without a protein, its last note says why there is none."""
+    coding = models_module.coding_sequence(contig.search, model.exons, model.strand)
+    protein = mito_files.protein_of(coding, code)
+    notes = gene_checks(model, contig.length)
+    if not protein:
+        notes.append("no protein: the coding sequence cannot be translated from end to end")
+    return mito_files.Feature(
+        kind="protein gene", gene=model.gene, gene_id=f"mito_{model.gene}", contig=contig.name,
+        contig_length=contig.length, strand=model.strand, pieces=model.exons, tool="miniprot",
+        product=models_module.PRODUCTS[model.gene], notes=notes, start_known=model.start_known,
+        end_known=model.end_known, coding=coding, protein=protein)
+
+
+def orf_feature(orf, contig, code, genes_not_searched):
+    """An ORF. Its name is its number (ORF1), its product the family of its protein domain.
+    getorf gives it from stop codon to stop codon, so its start codon is not known;
+    start_inside_intron() says why the first ATG is not taken for it."""
+    coding = strand_sequence(contig, orf.start, orf.end, orf.strand)
+    place = orf_place(orf, genes_not_searched)
+    if orf.location:
+        place = f"in {place}"
+    return mito_files.Feature(
+        kind="ORF", gene=orf.name, gene_id=f"mito_{orf.name}", contig=contig.name,
+        contig_length=contig.length, strand=orf.strand, pieces=[(orf.start, orf.end)],
+        tool="hmmsearch", product=family_label(set(orf.domains)),
+        notes=[place, "start codon not determined"] + orf.notes,
+        start_known=False, end_known=orf.has_stop, coding=coding,
+        protein=mito_files.protein_of(coding, code))
+
+
+def rrna_feature(rrna, contig):
+    """An rRNA gene. On a linear contig, a gene that reaches within EDGE bases of a contig
+    end may go on beyond it, so that end counts as not known."""
+    low_known = contig.circular or rrna.start > models_module.EDGE
+    high_known = contig.circular or rrna.end <= contig.length - models_module.EDGE
+    notes = ["ends approximate"]
+    if rrna.end > contig.length:
+        notes.append("crosses position 1 of the circular contig")
+    return mito_files.Feature(
+        kind="rRNA gene", gene=rrna.gene, gene_id=f"mito_{rrna.gene}", contig=contig.name,
+        contig_length=contig.length, strand=rrna.strand, pieces=rrna.pieces, tool="cmsearch",
+        product=RRNA_PRODUCTS[rrna.gene], notes=notes,
+        start_known=low_known if rrna.strand == "+" else high_known,
+        end_known=high_known if rrna.strand == "+" else low_known)
+
+
+def trna_feature(trna, number, contig):
+    """A tRNA gene. Several can have the same name, such as trnM(cau), so its ID is a number
+    instead: that of its row in the tRNA table. On a linear contig, an end within TRNA_EDGE
+    bases of the contig's end counts as not known."""
+    low_known = contig.circular or trna.start > TRNA_EDGE
+    high_known = contig.circular or trna.end <= contig.length - TRNA_EDGE
+    pieces = [(trna.start, trna.end)]
+    if trna.intron:
+        intron_start, intron_end = trna.intron
+        pieces = [(trna.start, intron_start - 1), (intron_end + 1, trna.end)]
+    amino_acid = trna_amino_acid(trna) or "Xxx"        # Xxx stands for an unknown amino acid
+    return mito_files.Feature(
+        kind="tRNA gene", gene=trna_name(trna), gene_id=f"mito_tRNA{number}", contig=contig.name,
+        contig_length=contig.length, strand=trna.strand, pieces=pieces, tool="tRNAscan-SE",
+        product=f"tRNA-{amino_acid}", notes=trna_notes(trna, contig.length),
+        start_known=low_known if trna.strand == "+" else high_known,
+        end_known=high_known if trna.strand == "+" else low_known)
+
+
+def intron_feature(intron, contig):
+    """An intron: its group, its place in the gene, and what the introns table says about
+    its borders."""
+    start, end = intron.start, intron.end
+    if start > contig.length:
+        # The gene crosses position 1 before this intron: written at the contig's start, as
+        # in the introns table.
+        start, end = start - contig.length, end - contig.length
+    if intron.group.startswith("group"):
+        notes = [intron.group]                         # group I or group II
+    else:
+        notes = [f"group {intron.group}"]              # unknown or not searched
+    notes.append(intron.position)
+    if intron.borders_fit.startswith("neither"):
+        notes.append("borders fit neither splice rule: check by hand")
+    if intron.note:
+        notes.append(intron.note)
+    return mito_files.Feature(
+        kind="intron", gene=intron.gene, gene_id=f"mito_{intron.gene}", contig=contig.name,
+        contig_length=contig.length, strand=intron.strand, pieces=[(start, end)], tool="FunFlux",
+        notes=notes, intron_number=intron.number, intron_group=intron.group)
+
+
+# =============================================================================
 # THE SUMMARY
 # =============================================================================
 
@@ -1928,11 +2086,29 @@ def word_list(words):
     return ", ".join(words[:-1]) + " and " + words[-1]
 
 
+def file_notes(features):
+    """Sentences for the summary's notes, about the genes that the GenBank and GFF3 files
+    write in a way that needs a word."""
+    genes = [feature for feature in features if feature.kind != "intron"]
+    crossing = [feature.gene for feature in genes if feature.end > feature.contig_length]
+    untranslated = [feature.gene for feature in genes if feature.coding and not feature.protein]
+    notes = []
+    if crossing:
+        notes.append(f"Across position 1 of the circular contig: {word_list(crossing)}. In the GFF3 file, "
+                     "the positions of such a gene count on past the contig's end, as the format asks; "
+                     "some programs do not accept that. The GenBank file joins its two stretches.")
+    if untranslated:
+        notes.append(f"Without a protein: {word_list(untranslated)}. The coding sequence cannot be "
+                     "translated from end to end (see the check column of the genes table); the GenBank "
+                     "and GFF3 files mark such a gene as pseudo.")
+    return notes
+
+
 def summary_text(sample, contigs, code, copies, gene_models, introns, orfs, trnas, rrnas,
-                 copies_notes, warnings, searched):
+                 more_notes, warnings, searched):
     """The summary: a few paragraphs of plain sentences. searched says which
     searches ran; a search that failed is reported as "not searched", not as a
-    search that found nothing."""
+    search that found nothing. more_notes are sentences for the notes at the end."""
     lines = [f"Mitochondrial genome of {sample}: automatic annotation by FunFlux.",
              "This is a draft, made by comparison with the genes of other fungi: check it by hand "
              "before you publish it or submit it to a database.", ""]
@@ -2044,18 +2220,19 @@ def summary_text(sample, contigs, code, copies, gene_models, introns, orfs, trna
                      "extra_match in the rRNA table).")
 
     notes = [intron for intron in introns if intron.note and intron.gene == QOI_GENE]
-    if notes or copies_notes:
+    if notes or more_notes:
         lines.append("")
         lines.append("Notes:")
         for intron in notes:
             lines.append(f"  {intron.gene} intron {intron.number} ({intron.position}): {intron.note}.")
-        for note in copies_notes:
+        for note in more_notes:
             lines.append(f"  {note}")
     if warnings:
         lines.append("")
         lines.append("Warnings:")
         for text in warnings:
             lines.append(f"  {text}")
+        lines.append("  What is missing from the tables is missing from the GenBank, GFF3 and FASTA files too.")
     return "\n".join(lines) + "\n"
 
 
@@ -2064,7 +2241,7 @@ def empty_summary(sample):
     return (f"Mitochondrial genome of {sample}: no mitochondrial contig was set apart from the "
             "assembly (none was confirmed by the screen, or parameters.mitochondria.mode is off or "
             "report), so there was nothing to annotate. The tables hold their header line "
-            "only.\n")
+            "only, and the GenBank, GFF3 and FASTA files hold no gene.\n")
 
 
 # =============================================================================
@@ -2088,7 +2265,8 @@ def write_text(path, text):
 def build_parser():
     """The command-line options; rule annotate_mitochondrion gives all of them."""
     parser = argparse.ArgumentParser(description="Annotate the mitochondrial genome of one sample (FunFlux).")
-    parser.add_argument("--sample", required=True, help="the sample name, for the messages")
+    parser.add_argument("--sample", required=True, help="the sample name, for the messages and the files")
+    parser.add_argument("--species", required=True, help="the species, for the GenBank and GFF3 files")
     parser.add_argument("--contigs", required=True, help="contigs_mitochondrial.fasta")
     parser.add_argument("--copies-table", required=True, help="mitochondrial_copies.tsv")
     # The two optional inputs may be given with nothing after them: the rule hands
@@ -2108,12 +2286,16 @@ def build_parser():
     for name in ("summary", "genes", "introns", "orfs", "trnas", "rrnas", "composition",
                  "codon-usage", "gene-order"):
         parser.add_argument(f"--{name}", required=True, help=f"the output: {name}")
+    parser.add_argument("--genbank", required=True, help="the output: the genome and its genes, GenBank")
+    parser.add_argument("--gff3", required=True, help="the output: the genes, GFF3")
+    parser.add_argument("--proteins-fasta", required=True, help="the output: the proteins found, FASTA")
+    parser.add_argument("--cds-fasta", required=True, help="the output: the coding sequences, FASTA")
     parser.add_argument("--tools-dir", required=True, help="the folder for the tools' own files")
     return parser
 
 
 def main(argv=None):
-    """Read the inputs, run the tools, write the tables and the summary.
+    """Read the inputs, run the tools, write the tables, the files and the summary.
 
     Takes in:  argv, the command-line words (None means the real command line; the
                tests pass their own).
@@ -2125,7 +2307,8 @@ def main(argv=None):
     warnings = []
     try:
         for path in (args.summary, args.genes, args.introns, args.orfs, args.trnas, args.rrnas,
-                     args.composition, args.codon_usage, args.gene_order):
+                     args.composition, args.codon_usage, args.gene_order, args.genbank, args.gff3,
+                     args.proteins_fasta, args.cds_fasta):
             folder = os.path.dirname(path)
             if folder:
                 os.makedirs(folder, exist_ok=True)
@@ -2133,13 +2316,16 @@ def main(argv=None):
 
         records = read_fasta(args.contigs)
         if not records:
-            # No mitochondrial contig: header lines only, and a summary that says why.
+            # No mitochondrial contig: tables with their header line only, files without a
+            # gene (so the number of the genetic code, 0 here, is not used), and a summary that
+            # says why.
             for path, columns in ((args.genes, GENES_COLUMNS), (args.introns, INTRONS_COLUMNS),
                                   (args.orfs, ORFS_COLUMNS), (args.trnas, TRNAS_COLUMNS),
                                   (args.rrnas, RRNAS_COLUMNS), (args.composition, COMPOSITION_COLUMNS),
                                   (args.codon_usage, CODON_USAGE_COLUMNS)):
                 write_table(path, columns, [])
             write_text(args.gene_order, gene_order_text([], {}, [], [], args.sample))
+            mito_files.write_files(args, contigs=[], features=[], code_number=0, incomplete=False)
             write_text(args.summary, empty_summary(args.sample))
             print(f"[FunFlux] NOTE annotate_mitochondrion {args.sample}: no mitochondrial contig, "
                   "so nothing was annotated.")
@@ -2233,9 +2419,15 @@ def main(argv=None):
                     codon_usage_rows(gene_models, contigs_by_name, code))
         write_text(args.gene_order, gene_order_text(contigs, gene_models, trnas, rrnas, args.sample,
                                                     not_searched))
+        # The same genes in the formats of other programs. Every WARNING of this script means
+        # that a search failed or left something out, so the files are then marked incomplete.
+        # (A gene that was searched for and not found gives no WARNING.)
+        features = file_features(contigs, gene_models, introns, orfs, trnas, rrnas, code,
+                                 genes_not_searched)
+        mito_files.write_files(args, contigs, features, code.number, incomplete=len(warnings) > 0)
         write_text(args.summary, summary_text(args.sample, contigs, code_info, copies, gene_models,
-                                              introns, orfs, trnas, rrnas, copies_notes, warnings,
-                                              searched))
+                                              introns, orfs, trnas, rrnas,
+                                              copies_notes + file_notes(features), warnings, searched))
     except (InputError, OSError) as problem:
         print(f"[FunFlux] ERROR annotate_mitochondrion {args.sample}: {problem}")
         return 1

@@ -20,9 +20,10 @@ The tests are grouped like the script:
   7. the inputs          a screen table made before the taxonomy column existed, a
                          setting that is not a code, a table without its columns
 
-Why these tests matter: the code chosen here decides how the AMR screen translates
-the mitochondrial gene of cytochrome b. A wrong code gives false stops or wrong amino
-acids, and nothing in the final files would show that the code was the cause.
+Why these tests matter: the code chosen here decides how the annotation translates the
+genes of the mitochondrial genome, and the AMR screen its gene of cytochrome b. A wrong
+code gives false stops or wrong amino acids, and nothing in the final files would show
+that the code was the cause.
 
 The made-up taxonomy follows the real one where it matters (NCBI taxonomy, July
 2026): Fungi is taxon 4751; Botrytis cinerea (40559) and its strain B05.10 (332648)

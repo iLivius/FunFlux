@@ -957,8 +957,9 @@ ASSEMBLY_DIR = DIR_ASSEMBLY + "/{sample}"
 #                   check (rule choose_mitochondrion; the mitochondrion paths below say
 #                   more about both). An empty file when none was confirmed.
 #                   A delivered result, read by the contig summary (for the contig names;
-#                   section 9h) and, when it is on, by the AMR screen (rule
-#                   amr_chroquetas, for cytochrome b; section 9i).
+#                   section 9h), by rule annotate_mitochondrion (which finds its genes) and,
+#                   when it is on, by the AMR screen (rule amr_chroquetas, for cytochrome b;
+#                   section 9i).
 # Without the screen (contigs mode, screen: false) only FINAL_CONTIGS exists, and
 # the contig filter (rule filter_contigs) writes it directly.
 CONTIGS_ALL   = ASSEMBLY_DIR + "/contigs_all.fasta"
@@ -1033,7 +1034,8 @@ CONTIG_DECISIONS = DECONTAM_DIR + "/contig_taxonomy_decisions.tsv"  # the audit 
 DECONTAM_INDEX_PREFIX = DECONTAM_DIR + "/contigs"
 DECONTAM_BAM      = DECONTAM_DIR + "/{sample}_map.bam"
 # The read depth of every contig, measured from the same BAM by samtools coverage (rule
-# contig_depth in 10_decontam.smk); the contig summary reads its meandepth column.
+# contig_depth in 10_decontam.smk); the contig summary reads its meandepth column, and rule
+# annotate_mitochondrion works out the copy number of the mitochondrial genome from it.
 CONTIG_DEPTH      = DECONTAM_DIR + "/{sample}_depth.tsv"
 BLOB_PREFIX       = DECONTAM_DIR + "/blob"
 BLOB_JSON         = BLOB_PREFIX + ".blobDB.json"
@@ -1064,8 +1066,8 @@ MITO_COPIES_TSV    = MITO_DIR + "/mitochondrial_copies.tsv"
 
 # The genetic code of the mitochondrial genome (rule mitochondrial_genetic_code, every
 # mode with the screen): one row per sample with the code, its name and where it came
-# from (MITO_GENETIC_CODE in section 8b explains the setting). A delivered file; the AMR
-# screen reads it for cytochrome b.
+# from (MITO_GENETIC_CODE in section 8b explains the setting). A delivered file, read by the
+# annotation of the mitochondrial genome and, for cytochrome b, by the AMR screen.
 MITO_GENETIC_CODE_TSV = MITO_DIR + "/mitochondrial_genetic_code.tsv"
 
 # The mitochondrion assembled again from its own reads (longread and hybrid only; the
@@ -1276,8 +1278,8 @@ TIBERIUS_GTF  = ANNOTATION_DIR + "/tiberius/tiberius.gtf"
 TIBERIUS_GFF3 = ANNOTATION_DIR + "/tiberius/tiberius.evm.gff3"
 # The annotation of the mitochondrial genome (rule annotate_mitochondrion in
 # 15_mitochondria.smk; every mode with the screen), next to the nuclear annotation but
-# made apart from it: funannotate never sees the mitochondrion. Nine files for people,
-# named after the sample, and the tools' own outputs in a tools/ folder:
+# made apart from it: funannotate never sees the mitochondrion. Thirteen files, named
+# after the sample, and the tools' own outputs in a tools/ folder. For people:
 #   MITO_SUMMARY         a few paragraphs of plain sentences: the genome, its genetic
 #                        code, the genes found and missing, the introns, the warnings
 #   MITO_GENES_TSV       the protein genes, found or not, with their exons
@@ -1288,7 +1290,12 @@ TIBERIUS_GFF3 = ANNOTATION_DIR + "/tiberius/tiberius.evm.gff3"
 #   MITO_COMPOSITION_TSV the base composition of the genome and its parts
 #   MITO_CODON_USAGE_TSV the codon usage of the complete protein genes
 #   MITO_GENE_ORDER      the order of the genes along each contig
-# MITO_ANNOTATION_FILES lists the nine; rule all asks for them (section 15).
+# For other programs, the same genes in the usual formats:
+#   MITO_GENBANK         the genome with its genes, introns and proteins (GenBank)
+#   MITO_GFF3            the genes and introns, without the sequence (GFF3)
+#   MITO_PROTEINS_FASTA  the proteins of the protein genes and the ORFs
+#   MITO_CDS_FASTA       their coding sequences
+# MITO_ANNOTATION_FILES lists the thirteen; rule all asks for them (section 15).
 MITO_ANNOTATION_DIR       = ANNOTATION_DIR + "/mitochondrion"
 MITO_SUMMARY              = MITO_ANNOTATION_DIR + "/{sample}_mito_summary.txt"
 MITO_GENES_TSV            = MITO_ANNOTATION_DIR + "/{sample}_mito_genes.tsv"
@@ -1299,10 +1306,15 @@ MITO_RRNAS_TSV            = MITO_ANNOTATION_DIR + "/{sample}_mito_rrnas.tsv"
 MITO_COMPOSITION_TSV      = MITO_ANNOTATION_DIR + "/{sample}_mito_composition.tsv"
 MITO_CODON_USAGE_TSV      = MITO_ANNOTATION_DIR + "/{sample}_mito_codon_usage.tsv"
 MITO_GENE_ORDER           = MITO_ANNOTATION_DIR + "/{sample}_mito_gene_order.txt"
+MITO_GENBANK              = MITO_ANNOTATION_DIR + "/{sample}_mito.gbk"
+MITO_GFF3                 = MITO_ANNOTATION_DIR + "/{sample}_mito.gff3"
+MITO_PROTEINS_FASTA       = MITO_ANNOTATION_DIR + "/{sample}_mito_proteins.faa"
+MITO_CDS_FASTA            = MITO_ANNOTATION_DIR + "/{sample}_mito_cds.fna"
 MITO_ANNOTATION_TOOLS_DIR = MITO_ANNOTATION_DIR + "/tools"
 MITO_ANNOTATION_FILES = [
     MITO_SUMMARY, MITO_GENES_TSV, MITO_INTRONS_TSV, MITO_ORFS_TSV, MITO_TRNAS_TSV,
     MITO_RRNAS_TSV, MITO_COMPOSITION_TSV, MITO_CODON_USAGE_TSV, MITO_GENE_ORDER,
+    MITO_GENBANK, MITO_GFF3, MITO_PROTEINS_FASTA, MITO_CDS_FASTA,
 ]
 
 # ── 05.amr: the antifungal resistance screen (50_amr.smk; only when it is on) ──
@@ -1350,8 +1362,9 @@ MULTIQC_REPORT = DIR_REPORT + "/multiqc_report.html"   # the run's MultiQC page 
 #   MITO_CHOICE_SCRIPT      : rule choose_mitochondrion (longread and hybrid)
 #   MITO_GENETIC_CODE_SCRIPT: rule mitochondrial_genetic_code
 #   MITO_REFERENCE_SCRIPT   : rule mitochondrion_reference_data
-#   MITO_ANNOTATION_SCRIPT  : rule annotate_mitochondrion (it imports mito_gene_models.py,
-#                             from the same folder, for the protein genes)
+#   MITO_ANNOTATION_SCRIPT  : rule annotate_mitochondrion (it imports two scripts of the
+#                             same folder: mito_gene_models.py, for the protein genes, and
+#                             mito_files.py, which writes the GenBank, GFF3 and FASTA files)
 #   TELOMERE_UNITS_SCRIPT   : rule telomere_units (25_contig_summary.smk)
 #   CONTIG_SUMMARY_SCRIPT   : rule contig_summary (25_contig_summary.smk)
 #   ADAPTER_SCREEN_SCRIPT   : rule screen_adapters (25_contig_summary.smk)
@@ -1963,8 +1976,9 @@ if SCREEN:
 # (yeast mitochondrial) in Saccharomyces and most of its relatives in the family
 # Saccharomycetaceae. In a run with the screen, rule mitochondrial_genetic_code
 # (15_mitochondria.smk) works the code out for each sample and writes it to
-# MITO_GENETIC_CODE_TSV, and the AMR screen (section 9i) reads it for cytochrome b.
-# Without the screen the AMR screen gets the setting itself.
+# MITO_GENETIC_CODE_TSV. The annotation of the mitochondrial genome reads it there and, for
+# cytochrome b, the AMR screen (section 9i). Without the screen there is no annotation, and
+# the AMR screen gets the setting itself.
 #   auto (the default; an empty value too): look the code up in the NCBI taxonomy, from
 #        the organism of the best BLAST match of the mitochondrial contigs, else from the
 #        species of the annotation table, else code 4 with a WARNING
@@ -3469,7 +3483,9 @@ ANNOTATIONS = parse_annotation_file(ANNOTATION)
 # wildcards (wildcards.sample). species_name and protein_evidence give rule
 # funannotate_prediction its -s and --protein_evidence values; species_name,
 # augustus_model and augustus_optimize_for_sample give rule augustus_model_check what to
-# check, and augustus_arguments gives the prediction its AUGUSTUS options.
+# check, and augustus_arguments gives the prediction its AUGUSTUS options. species_name also
+# goes to the genetic code look-up and the annotation of the mitochondrial genome, and to the
+# AMR screen.
 def species_name(wildcards):
     return ANNOTATIONS[wildcards.sample]["species_name"]
 
@@ -3988,7 +4004,7 @@ def _frontend_targets():
         # on, the genome is split into nuclear and mitochondrial files, and three tables
         # are delivered next to them: the screen's (which contigs are mitochondrial), the
         # cut's (what was found in each mitochondrial contig and what was done with it)
-        # and the mitochondrial genetic code's; and the nine files of the mitochondrion
+        # and the mitochondrial genetic code's; and the thirteen files of the mitochondrion
         # annotation (MITO_ANNOTATION_FILES).
         targets += expand(FINAL_CONTIGS, sample=SAMPLES)
         if CONTIGS_SCREEN:
@@ -4000,7 +4016,7 @@ def _frontend_targets():
     elif MODE == "illumina":
         # The screen always runs, so the three genome files always exist, with the
         # screen's table, the cut's table and the genetic code's table next to them, and
-        # the nine files of the mitochondrion annotation. The fastp report (rule
+        # the thirteen files of the mitochondrion annotation. The fastp report (rule
         # trim_adapters) and Qualimap on the trimmed reads mapped to the draft (rule
         # map_evaluation) are the QC results of this mode.
         targets += expand(FINAL_CONTIGS, sample=SAMPLES)
@@ -4014,7 +4030,7 @@ def _frontend_targets():
     elif MODE == "longread":
         # The three genome files and the four mitochondrion tables (the screen's, the
         # cut's, the genetic code's and the choice between the cut and the new assembly of
-        # the mitochondrial reads), with the cut's one-copy file and the nine files of the
+        # the mitochondrial reads), with the cut's one-copy file and the thirteen files of the
         # mitochondrion annotation; the filtered long reads,
         # which are kept (rule filter_long_reads); NanoPlot on the raw and on the filtered
         # reads; the assembler's provenance table (rule long_read_assembly); Qualimap on the
