@@ -4,9 +4,12 @@
 # `--sdm conda`.
 #
 # Install into the same environment as Snakemake:
-#   conda install -n <snakemake env> -c conda-forge pytest pyyaml
+#   conda install -n <snakemake env> -c conda-forge pytest pyyaml biopython=1.87
 #   pip install mkdocs-material==9.7.7 mkdocs-glightbox==0.5.2   # only to build the documentation site
+# Biopython is needed only by the tests of the mitochondrion annotation scripts, which are
+# skipped without it; 1.87 is the version in workflow/envs/mitochondrion.yaml.
 pytest
 PyYAML
+biopython==1.87
 mkdocs-material==9.7.7
 mkdocs-glightbox==0.5.2

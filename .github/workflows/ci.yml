@@ -19,9 +19,10 @@
 #               the groups of cases).
 #
 # None of the jobs builds a conda environment, downloads a database or runs an analysis tool,
-# so all three finish in minutes. The few tests that need a real tool (tidk, ChroQueTas) are
-# skipped here. A green check therefore says that the workflow's logic and its helper scripts
-# behave as their tests expect; it does not replace a run on real data.
+# so all three finish in minutes. The few tests that need a real tool (tidk, ChroQueTas, the
+# tools of the mitochondrion annotation) are skipped here. A green check therefore says that
+# the workflow's logic and its helper scripts behave as their tests expect; it does not
+# replace a run on real data.
 #
 # Versions are pinned to the ones the checks were run with locally, so that a new release of a
 # tool cannot change a result unnoticed. Change a pin only after running the same commands
@@ -75,7 +76,12 @@ jobs:
         with:
           python-version: "3.12"
       # pytest runs the tests; PyYAML reads the config template in the comment check.
-      - run: pip install pytest==9.0.2 pyyaml==6.0.3
+      # Biopython is imported by the scripts of the mitochondrion annotation, whose tests
+      # are skipped without it; its version is the one in workflow/envs/mitochondrion.yaml.
+      # numpy is Biopython's own requirement, pinned here like the rest. The tests that run
+      # the annotation's own tools (miniprot, cmsearch, ...) are still skipped here, as
+      # those tools are not installed.
+      - run: pip install pytest==9.0.2 pyyaml==6.0.3 biopython==1.87 numpy==2.5.5
       - name: Run the test suite
         run: pytest workflow/scripts miscellaneous -q
       - name: Check the paths, rules and config keys named in comments
