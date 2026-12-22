@@ -59,6 +59,7 @@ decides which of four front ends runs:
 04.annotation  funannotate clean and sort; tantan or RepeatModeler + RepeatMasker;
                Tiberius ‡ and funannotate predict (GeneMark-ES †); InterProScan,
                eggNOG-mapper, antiSMASH, SignalP 6 †; funannotate annotate
+               mitochondrial genome *: miniprot, tRNAscan-SE, Infernal, HMMER
 05.amr         resistance mutations: ChroQueTas against FungAMR †
 06.report      MultiQC
 
@@ -156,10 +157,10 @@ eggNOG 5.0.2, so data made for eggnog-mapper 3 (eggNOG 7) does not work with it.
 
 Everything else — the funannotate database snapshot (Zenodo record 23265189, checked against its
 SHA-256 before unpacking), UNITE, the antiSMASH databases, the Tiberius model, the telomere repeat
-database, the Illumina adapter records of NCBI UniVec, the PhiX genome, the BUSCO lineage data,
-the Medaka model weights and, with the resistance-mutation screen on, ChroQueTas with its FungAMR
-database — is downloaded on the first run that needs it, most of it once per output folder, or all
-at once with
+database, the Illumina adapter records of NCBI UniVec, MITOS2's reference data for the annotation
+of the mitochondrial genome, the PhiX genome, the BUSCO lineage data, the Medaka model weights and,
+with the resistance-mutation screen on, ChroQueTas with its FungAMR database — is downloaded on
+the first run that needs it, most of it once per output folder, or all at once with
 `snakemake download_all`. `directories.unite_db` and `directories.antismash_db` take copies you
 already hold. Download commands, disk sizes and every optional key are on
 [Reference databases](https://iLivius.github.io/FunFlux/getting-started/databases/). Running on a
@@ -209,8 +210,9 @@ the v2 rewrite would not have been realistic without it.
 ## Licence
 
 FunFlux is released under the [MIT License](LICENSE). The repository ships code, download
-addresses and two small files of adapter sequences (from Oxford Nanopore and NCBI UniVec), and no
-databases: every database is either one you already hold or one the workflow fetches from its
+addresses, two small files of adapter sequences (from Oxford Nanopore and NCBI UniVec) and two RNA
+models from the Rfam database (CC0), for the annotation of the mitochondrial genome, and no other
+database: every database is either one you already hold or one the workflow fetches from its
 publisher, under that publisher's terms. The tools and databases
 FunFlux runs carry their own licences, listed with their conditions on
 [Licensing](https://iLivius.github.io/FunFlux/about/licensing/). GeneMark-ES, SignalP 6, Medaka,

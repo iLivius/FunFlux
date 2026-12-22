@@ -48,6 +48,7 @@ flowchart TD
     REASM --> MITO
     SPLIT --> FINAL([contigs_final.fasta<br/>nuclear genome])
     CON -->|screen off| FINAL
+    MITO --> MANN[mitochondrion annotation<br/>miniprot, tRNAscan-SE, Infernal<br/>04.annotation]
     MITO -.-> AMR[AMR screen, if on<br/>ChroQueTas with FungAMR<br/>05.amr]
     FINAL -.-> AMR
     FINAL --> ITS[ITS extraction<br/>SINTAX against UNITE<br/>03.taxonomy]
@@ -104,7 +105,7 @@ Three of these files are read by more than the next step:
 |---|---|
 | the draft (row 1; in `contigs` mode without the screen, `contigs_final.fasta`) | the telomere search and the [contig summary](analysis/contig-summary.md), which therefore describes every contig of the draft, also those the screen removed |
 | `contigs_final.fasta` | QUAST, BUSCO, the ITS extraction, the annotation and the AMR screen |
-| `contigs_mitochondrial.fasta` | the contig summary, in every run with the screen; the AMR screen, when it is on ([Two runs](analysis/amr.md#two-runs)) |
+| `contigs_mitochondrial.fasta` | the contig summary and the [annotation of the mitochondrial genome](analysis/mitochondria.md#annotation), in every run with the screen; the AMR screen, when it is on ([Two runs](analysis/amr.md#two-runs)) |
 
 [Delivered genome files](index.md#delivered-genome-files) shows what `contigs_all.fasta`,
 `contigs_final.fasta` and `contigs_mitochondrial.fasta` hold for each setting of the screen.
@@ -115,12 +116,12 @@ In `longread` and `hybrid` mode, the file-name suffix sets the technology of eac
 batch may hold both, as
 [Mixing ONT and PacBio HiFi samples](getting-started/choosing-a-mode.md#mixing-ont-and-pacbio-hifi-samples)
 explains. Only one decision changes the steps: whether Medaka runs. Medaka is on by default for
-ONT samples (`medaka_model: auto`) and adds two jobs to an ONT sample and none to a PacBio HiFi
+ONT samples (`medaka_model: auto`) and adds three jobs to an ONT sample and none to a PacBio HiFi
 sample:
 
 | | ONT sample, with Medaka on (the default) | PacBio HiFi sample |
 |---|---|---|
-| Medaka jobs | `check_medaka_model`, which reads the raw reads before the assembler starts, so a wrong model name stops the run within seconds; `long_read_consensus` | none |
+| Medaka jobs | `check_medaka_model`, which reads the raw reads before the assembler starts, so a wrong model name stops the run within seconds; `long_read_consensus`; `polish_mitochondrion_medaka`, which polishes the second assembly of the mitochondrion | none |
 | `contigs_all.fasta` in `longread` | made from the Medaka consensus | made from the decontaminated assembly |
 | `contigs_all.fasta` in `hybrid` | the Medaka consensus, corrected by Polypolish with the Illumina pairs | the decontaminated assembly, corrected by Polypolish with the Illumina pairs |
 
@@ -185,8 +186,8 @@ the scripts behave the same on every computer:
 
 | The rule | The Python |
 |---|---|
-| has a tool environment (the Medaka model check, the telomere search, the contig summary, the ITS steps, the check of the InterProScan result, the SignalP 6 installation, the AMR screen) | the pinned Python of that environment |
-| has none of its own (the contig selector, the mitochondrion screen and split, the assembler's evidence table, the repair of the funannotate database paths, the AUGUSTUS model check) | the `python` environment: Python 3.12.15 and nothing else |
+| has a tool environment (the Medaka model check, the telomere search, the contig summary, the ITS steps, the check of the InterProScan result, the SignalP 6 installation, the AMR screen, and the cut, choice and annotation of the mitochondrion) | the pinned Python of that environment |
+| has none of its own (the contig selector, the mitochondrion screen and split, the look-up of the mitochondrial genetic code, the assembler's evidence table, the repair of the funannotate database paths, the AUGUSTUS model check) | the `python` environment: Python 3.12.15 and nothing else |
 
 Snakemake's own Python, in the launcher environment, only reads the configuration and runs
 FunFlux's checks before any job starts. The commands that the workflow

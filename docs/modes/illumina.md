@@ -97,9 +97,10 @@ screened. The last step writes the nuclear genome, which QC, the ITS search and 
 | Genome files | `finalize_assembly`, `separate_mitochondria` | | `contigs_all.fasta`, `contigs_final.fasta`, `mitochondria/contigs_mitochondrial_uncut.fasta` |
 | Mitochondrion cut to one copy | `cut_mitochondria_to_one_copy` | BLAST+ 2.16.0, FunFlux script | `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_copies.tsv` |
 | Mitochondrial genetic code | `mitochondrial_genetic_code` | FunFlux script, Python 3.12, NCBI taxonomy | `mitochondria/mitochondrial_genetic_code.tsv` |
+| Mitochondrion annotation | `mitochondrion_reference_data` (once per output folder), `annotate_mitochondrion` | miniprot 0.14, tRNAscan-SE 2.0.13, Infernal 1.1.5, EMBOSS 6.6.0, HMMER 3.4, FunFlux script | `04.annotation/{sample}/mitochondrion/` |
 | Adapter screen of the draft | `blast_adapters`, `screen_adapters` | BLAST+ 2.16.0, FunFlux script | `eval/adapter_blast.tsv`, `adapter_screen.tsv`, `adapter_screen_mqc.tsv` |
 
-Paths without a stage prefix are under `02.assembly/{sample}/`. One sample plans 49 jobs, 51 with
+Paths without a stage prefix are under `02.assembly/{sample}/`. One sample plans 51 jobs, 53 with
 the AMR screen on ([Dry run](../reference/running.md#dry-run)). The threads of each step are
 listed on [CPU cores and threads](../reference/running.md#cpu-cores-and-threads).
 

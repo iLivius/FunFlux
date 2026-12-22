@@ -218,6 +218,17 @@ links:
                                #   kept (the other adapters are shipped); they are downloaded rather than
                                #   shipped because Illumina's oligonucleotide sequences are copyrighted.
                                #   Left out, this address is used.
+  mitos2_refdata_link: https://zenodo.org/records/4284483/files/refseq89f.tar.bz2?download=1
+                               # MITOS2's reference data for fungal mitochondrial genomes, set refseq89f
+                               #   (about 2 MB, licence CC BY 4.0): the proteins of the 15 mitochondrial
+                               #   protein genes of 295 fungi and the models of the two rRNA genes, with which
+                               #   the mitochondrial genome is annotated. Downloaded once per output
+                               #   directory, into 00.resources/mitochondrion/, and checked against
+                               #   parameters.mitochondria.reference_data_sha256. Read in every run with the
+                               #   screen. FunFlux reads no other MITOS2 set. To fetch the same archive from
+                               #   another address, change only this link; a copy on this computer is written
+                               #   file:///full/path/refseq89f.tar.bz2 (three slashes, a space written
+                               #   %20) and is only read, never changed. Left out, this address is used.
   chroquetas_link: https://raw.githubusercontent.com/nmquijada/ChroQueTas/1aad051d6ad48f5e403636699d19095e655764f7
                                # REQUIRED when parameters.amr.chroquetas is on, not read when it is off.
                                #   ChroQueTas and its FungAMR database of resistance mutations, at one pinned
@@ -353,10 +364,11 @@ parameters:
                                         #   min_flye_coverage_ratio). Allowed: above 0.
     very_strong_qcov: 70       # long-read modes: percent coverage at which a direct hit confirms the contig on its own.
                                #   Allowed: above 0, at most 100.
-    genetic_code: auto         # The genetic code of the mitochondrial genome, read by the AMR screen for its run
-                               #   on cytochrome b. Fungal mitochondria read some codons differently from the
-                               #   nucleus: code 4 (mold mitochondrial) in most fungi, code 3 (yeast mitochondrial)
-                               #   in Saccharomyces and most of its relatives.
+    genetic_code: auto         # The genetic code of the mitochondrial genome, read by the annotation of the
+                               #   mitochondrial genome and by the AMR screen (for its run on cytochrome b).
+                               #   Fungal mitochondria read some codons differently from the nucleus: code 4
+                               #   (mold mitochondrial) in most fungi, code 3 (yeast mitochondrial) in
+                               #   Saccharomyces and most of its relatives.
                                #   auto: looked up in the NCBI taxonomy of the BLAST database folder, from the
                                #   organism of the best BLAST match of the mitochondrial contigs, else from the
                                #   species of files.annotation_params (an older name works too) or its genus,
@@ -366,6 +378,11 @@ parameters:
                                #   auto gives code 3 to the Saccharomycetaceae of the AMR database, 4 otherwise.
                                #   Or the number of an NCBI genetic code, used for every sample. Allowed: auto, or
                                #   1-6, 9-16 or 21-33 (7, 8 and 17-20 are not NCBI codes).
+    reference_data_sha256: 4264d4933e6ddc754e30a5283a5ccc1733423b35c4ad70b1c5854a9941f739f6
+                               # The SHA-256 checksum of MITOS2's refseq89f archive, which the file at
+                               #   links.mitos2_refdata_link must have. A copy of the archive at another
+                               #   address has the same checksum, so this stays as it is. Left out, this
+                               #   checksum is used.
 
   # Genome completeness [all modes].
   busco:

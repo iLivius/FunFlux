@@ -4,10 +4,12 @@ FunFlux is released under the [MIT License](https://github.com/iLivius/FunFlux/b
 The tools and databases it uses carry their own licences, and some of them restrict commercial
 use. This page lists those licences as they were read on the dates given, with the source of each.
 
-The repository contains code, download addresses and two small files of adapter sequences, from
-Oxford Nanopore and NCBI UniVec (their terms are in the table below), and no databases. Every
-database is either one you downloaded yourself or one the workflow downloads on your machine, from
-an address in the `links` block of the configuration or with the tool's own download command.
+The repository contains code, download addresses, two small files of adapter sequences, from
+Oxford Nanopore and NCBI UniVec, and two RNA models from the Rfam database, for the mitochondrion
+annotation; their terms are in the table below. Apart from those two models it contains no
+database: every database is either one you downloaded yourself or one the workflow downloads on
+your machine, from an address in the `links` block of the configuration or with the tool's own
+download command.
 
 !!! abstract "Terms used on this page"
 
@@ -20,6 +22,8 @@ an address in the `links` block of the configuration or with the tool's own down
     | **share-alike** | a licence condition that copies you change or pass on keep the same licence; it does not apply to running the program |
     | **the screen** | the contamination and mitochondrion screen of the assembly: BLAST against `core_nt`, BlobTools, the mitochondrion screen and the contig selector; in `contigs` mode only with `parameters.contigs.screen: true` |
     | **funannotate database** | the frozen snapshot of funannotate's data, such as Swiss-Prot, Pfam, the BUSCO set and stored AUGUSTUS models, downloaded once from Zenodo into `directories.funannotate_db` |
+    | **mitochondrion annotation** | the annotation of the mitochondrial genome FunFlux assembled, in every run with the screen: its protein genes, introns, tRNA and rRNA genes ([The annotation of the mitochondrial genome](../analysis/mitochondria.md#annotation)) |
+    | **MITOS2** | a program and web server that annotates mitochondrial genomes; FunFlux uses its reference data, not the program |
 
 For each component that restricts commercial use, the table below gives the restriction, when
 FunFlux uses the component and how to leave it out. GeneMark-ES, SignalP 6, Medaka and the AMR
@@ -75,7 +79,7 @@ citation, share-alike. A dash means none of these.
 | BUSCO odb12 lineage datasets (BUSCO downloads them) | CC BY-ND 4.0 | Cite the odb12 paper ([Citation and references](citation.md)); modified datasets may not be shared | [busco.ezlab.org](https://busco.ezlab.org/) | 2026-10-08 |
 | tidk 0.3.0 | MIT | — | [GitHub](https://github.com/tolkit/telomeric-identifier) | 2026-10-10 |
 | tidk telomere repeat database (`telo_database_v2.tsv`, downloaded from the address in `links.telomere_db_link`) | not stated | No licence file in the repository; FunFlux downloads it on your machine and does not redistribute it | [GitHub](https://github.com/tolkit/a-telomeric-repeat-database) | 2026-10-10 |
-| HMMER 3.4 (`nhmmer`) | BSD-3-Clause | — | [GitHub](https://github.com/EddyRivasLab/hmmer) | 2026-10-08 |
+| HMMER 3.4 (`nhmmer`; `hmmfetch` and `hmmsearch` in the mitochondrion annotation) | BSD-3-Clause | — | [GitHub](https://github.com/EddyRivasLab/hmmer) | 2026-10-08 |
 | ITSx 1.1.3 | GPL-3.0-or-later | Share-alike | licence header of the `ITSx` script (`ITSx --license`) | 2026-10-08 |
 | VSEARCH 2.30.0 | GPL-3.0 or BSD-2-Clause, at the user's choice | Share-alike only under GPL-3.0 | [GitHub](https://github.com/torognes/vsearch) | 2026-10-08 |
 | UNITE release for eukaryotes 19.02.2025 | CC BY 4.0 | Cite the release | [DOI record](https://doi.org/10.15156/BIO/3301246) | 2026-10-08 |
@@ -110,10 +114,13 @@ citation, share-alike. A dash means none of these.
 | antiSMASH 8.0.4 | AGPL-3.0-or-later | Share-alike | [GitHub](https://github.com/antismash/antismash) | 2026-10-08 |
 | SignalP 6.0 (optional) | DTU Health Tech academic licence | Registration form with an e-mail address at an academic institution; personal and internal research use at one site; no commercial use, no modification, no redistribution. Other users contact DTU | [SignalP 6.0](https://services.healthtech.dtu.dk/services/SignalP-6.0/) and its download form | 2026-10-08 |
 | ChroQueTas 1.0.1 and its FungAMR database (AMR screen, off by default; downloaded from the address in `links.chroquetas_link`) | CC BY-NC-ND 4.0 | Non-commercial use only; credit the authors; modified copies may not be shared. FunFlux downloads the files unchanged on your machine and does not redistribute them | `LICENSE` in the [ChroQueTas repository](https://github.com/nmquijada/ChroQueTas) at the pinned commit | 2026-10-11 |
-| miniprot 0.14 (AMR screen); 0.18 inside BUSCO, every mode | MIT | — | [GitHub](https://github.com/lh3/miniprot) | 2026-10-11 |
+| miniprot 0.14 (AMR screen, mitochondrion annotation); 0.18 inside BUSCO, every mode | MIT | — | [GitHub](https://github.com/lh3/miniprot) | 2026-10-11 |
 | MAFFT 7.525 (AMR screen) | BSD-3-Clause | — | [MAFFT licence](https://mafft.cbrc.jp/alignment/software/license.txt) | 2026-10-11 |
 | SeqKit 2.1.0 (AMR screen) | MIT | — | [GitHub](https://github.com/shenwei356/seqkit) | 2026-10-11 |
-| EMBOSS 6.6.0 (`seqret`, AMR screen) | GPL for the applications, LGPL for the libraries | Share-alike | [EMBOSS licence](http://emboss.sourceforge.net/licence/) | 2026-10-11 |
+| EMBOSS 6.6.0 (`seqret`, AMR screen; `getorf`, mitochondrion annotation) | GPL for the applications, LGPL for the libraries | Share-alike | [EMBOSS licence](http://emboss.sourceforge.net/licence/) | 2026-10-11 |
+| MITOS2 reference data for fungi, set `refseq89f` (mitochondrion annotation; downloaded from the address in `links.mitos2_refdata_link`) | CC BY 4.0 | Credit the authors: cite the data record and the MITOS2 paper ([Citation and references](citation.md)) | [Zenodo record](https://doi.org/10.5281/zenodo.4284483) | 2026-12-21 |
+| Rfam 15.1: the models of the group I and group II intron, RF00028 and RF00029 (mitochondrion annotation; shipped in `workflow/data/mitochondrion/rfam_group_I_II_introns.cm`) | CC0 1.0 | — | [Rfam documentation](https://docs.rfam.org/en/latest/#license) | 2026-12-21 |
+| Infernal 1.1.5 (`cmsearch`, mitochondrion annotation) | BSD-3-Clause | — | [LICENSE in the Infernal repository](https://github.com/EddyRivasLab/infernal/blob/master/LICENSE) | 2026-12-21 |
 | MultiQC 1.33 | GPL-3.0-or-later | Share-alike | [GitHub](https://github.com/MultiQC/MultiQC) | 2026-10-08 |
 
 !!! warning "Check `00.resources/` before you share or publish an output folder"
@@ -130,6 +137,7 @@ citation, share-alike. A dash means none of these.
     | `00.resources/tiberius/model/`: the Tiberius `fungi` model | while Tiberius is on, the default | no licence stated |
     | `00.resources/busco/`: the BUSCO lineage dataset | when `parameters.busco.lineage` names a lineage | CC BY-ND 4.0: modified datasets may not be shared |
     | `00.resources/chroquetas/`: ChroQueTas and its FungAMR database | with the AMR screen on | CC BY-NC-ND 4.0: pass them on only unchanged, for non-commercial purposes and with credit |
+    | `00.resources/mitochondrion/`: the reference proteins and the two rRNA models taken from MITOS2's reference data, and 15 Pfam families | after the first run with the screen | CC BY 4.0 for the MITOS2 files: credit the authors; Pfam is CC0 |
 
 [Licensed and external tools](../getting-started/external-tools.md) explains how to install
 GeneMark-ES, SignalP 6 and InterProScan, and what the workflow checks before it uses them. What to

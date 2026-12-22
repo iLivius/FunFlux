@@ -644,14 +644,17 @@ if SCREEN:
     #
     # Takes in:    DECONTAM_BAM and its index (from map_contigs): the sample's reads aligned to
     #              the draft. Only the read-based modes ask for the table this rule writes
-    #              (00_common.smk, CONTIG_SUMMARY_DEPTH_TABLE); in contigs mode the BAM holds
-    #              the contigs aligned to themselves, and the rule does not run.
+    #              (00_common.smk, CONTIG_SUMMARY_DEPTH_TABLE and MITO_ANNOTATION_DEPTH); in
+    #              contigs mode the BAM holds the contigs aligned to themselves, and the rule
+    #              does not run.
     # Does:        samtools coverage, one line per contig.
     # Produces:    CONTIG_DEPTH, a tab-separated table with a header line that starts with
     #              "#rname"; the columns are the contig name, its start and end, the number of
     #              reads, the covered bases, the percent covered, the mean depth (meandepth),
     #              the mean base quality and the mean mapping quality.
-    # Consumed by: contig_summary (25_contig_summary.smk), which reads the name and meandepth.
+    # Consumed by: contig_summary (25_contig_summary.smk), which reads the name and meandepth,
+    #              and annotate_mitochondrion (15_mitochondria.smk), which works out from them
+    #              how many copies of the mitochondrial genome there are per nuclear genome.
     #
     # conda: samtools comes from the environment of the aligner that made the BAM, so that
     # no mode builds an environment for this rule alone: bowtie2's (envs/bowtie.yaml) in

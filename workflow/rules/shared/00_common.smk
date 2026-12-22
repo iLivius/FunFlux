@@ -824,6 +824,24 @@ RUN_OUTCOME_TSV = LOGS + "/run_outcome.tsv"
 #                                     sample. ChroQueTas and its database are licensed
 #                                     CC BY-NC-ND 4.0, so they are fetched into the run,
 #                                     never shipped.
+#   MITO_REFERENCE_PROTEINS,
+#   MITO_RRNA_MODELS,
+#   MITO_ORF_MODELS,
+#   MITO_REFERENCE_PROVENANCE       : the reference data of the mitochondrion annotation,
+#                                     in every run with the screen. Rule
+#                                     mitochondrion_reference_data (15_mitochondria.smk)
+#                                     downloads MITOS2's fungal reference data (refseq89f,
+#                                     a Zenodo record, licence CC BY 4.0) from
+#                                     links.mitos2_refdata_link as MITO_REFERENCE_ARCHIVE,
+#                                     checks it against
+#                                     parameters.mitochondria.reference_data_sha256, takes
+#                                     out the proteins of the 15 mitochondrial protein
+#                                     genes and the two rRNA models, deletes the archive,
+#                                     fetches the 15 Pfam families of MITO_ORF_FAMILY_LIST
+#                                     from the Pfam file of the funannotate database, and
+#                                     writes the PROVENANCE file. Rule
+#                                     annotate_mitochondrion reads the three files for
+#                                     every sample.
 #   PHIX_FASTA, PHIX_INDEX_PREFIX   : the PhiX174 genome, which Illumina libraries are
 #                                     spiked with (rule download_phix fetches it from
 #                                     links.phix_link), and its bowtie2 index (rule
@@ -854,6 +872,15 @@ CHROQUETAS_DB_DIR       = CHROQUETAS_DIR + "/FungAMR_db"            # the unpack
 CHROQUETAS_SPECIES_LIST = CHROQUETAS_DIR + "/species.txt"           # the species folder names, one per line; written once the database is unpacked, so it marks it as ready
 CHROQUETAS_PROVENANCE   = CHROQUETAS_DIR + "/PROVENANCE.txt"        # where the files came from, when, their checksums, the species count, the licence
 CHROQUETAS_LICENSE      = CHROQUETAS_DIR + "/LICENSE"               # the licence text of ChroQueTas and its database (CC BY-NC-ND 4.0)
+MITO_REFERENCE_DIR        = DIR_RESOURCES + "/mitochondrion"
+# MITO_REFERENCE_ARCHIVE has a name of its own, not the archive's refseq89f.tar.bz2: a
+# file:// link (links.mitos2_refdata_link) to a copy of refseq89f.tar.bz2 that the user
+# keeps, even one in this folder, is then only read, never overwritten or deleted.
+MITO_REFERENCE_ARCHIVE    = MITO_REFERENCE_DIR + "/refseq89f.download.tar.bz2"   # MITOS2's data as downloaded; deleted once the files below are taken out
+MITO_REFERENCE_PROTEINS   = MITO_REFERENCE_DIR + "/proteins.faa"        # the proteins of the 15 protein genes, from 295 fungal genomes
+MITO_RRNA_MODELS          = MITO_REFERENCE_DIR + "/rrna.cm"             # the two rRNA models (rrnS and rrnL)
+MITO_ORF_MODELS           = MITO_REFERENCE_DIR + "/orf_families.hmm"    # the 15 Pfam families of homing endonucleases, maturases and plasmid polymerases
+MITO_REFERENCE_PROVENANCE = MITO_REFERENCE_DIR + "/PROVENANCE.txt"      # where the files came from, when, the checksum, the Pfam release
 PHIX_DIR          = DIR_RESOURCES + "/phix"
 PHIX_FASTA        = PHIX_DIR + "/phix.fna.gz"
 PHIX_INDEX_PREFIX = PHIX_DIR + "/phix"       # bowtie2 writes phix.1.bt2 ... phix.rev.2.bt2
@@ -1247,6 +1274,36 @@ AUGUSTUS_MODEL_RECORD = ANNOTATION_DIR + "/augustus_model.txt"
 # hands to EVidenceModeler (rule tiberius_gff3; funannotate_prediction reads it).
 TIBERIUS_GTF  = ANNOTATION_DIR + "/tiberius/tiberius.gtf"
 TIBERIUS_GFF3 = ANNOTATION_DIR + "/tiberius/tiberius.evm.gff3"
+# The annotation of the mitochondrial genome (rule annotate_mitochondrion in
+# 15_mitochondria.smk; every mode with the screen), next to the nuclear annotation but
+# made apart from it: funannotate never sees the mitochondrion. Nine files for people,
+# named after the sample, and the tools' own outputs in a tools/ folder:
+#   MITO_SUMMARY         a few paragraphs of plain sentences: the genome, its genetic
+#                        code, the genes found and missing, the introns, the warnings
+#   MITO_GENES_TSV       the protein genes, found or not, with their exons
+#   MITO_INTRONS_TSV     the introns of the protein and rRNA genes: place, group, contents
+#   MITO_ORFS_TSV        the ORFs with a homing-endonuclease, maturase or polymerase domain
+#   MITO_TRNAS_TSV       the tRNA genes
+#   MITO_RRNAS_TSV       the rRNA genes
+#   MITO_COMPOSITION_TSV the base composition of the genome and its parts
+#   MITO_CODON_USAGE_TSV the codon usage of the complete protein genes
+#   MITO_GENE_ORDER      the order of the genes along each contig
+# MITO_ANNOTATION_FILES lists the nine; rule all asks for them (section 15).
+MITO_ANNOTATION_DIR       = ANNOTATION_DIR + "/mitochondrion"
+MITO_SUMMARY              = MITO_ANNOTATION_DIR + "/{sample}_mito_summary.txt"
+MITO_GENES_TSV            = MITO_ANNOTATION_DIR + "/{sample}_mito_genes.tsv"
+MITO_INTRONS_TSV          = MITO_ANNOTATION_DIR + "/{sample}_mito_introns.tsv"
+MITO_ORFS_TSV             = MITO_ANNOTATION_DIR + "/{sample}_mito_orfs.tsv"
+MITO_TRNAS_TSV            = MITO_ANNOTATION_DIR + "/{sample}_mito_trnas.tsv"
+MITO_RRNAS_TSV            = MITO_ANNOTATION_DIR + "/{sample}_mito_rrnas.tsv"
+MITO_COMPOSITION_TSV      = MITO_ANNOTATION_DIR + "/{sample}_mito_composition.tsv"
+MITO_CODON_USAGE_TSV      = MITO_ANNOTATION_DIR + "/{sample}_mito_codon_usage.tsv"
+MITO_GENE_ORDER           = MITO_ANNOTATION_DIR + "/{sample}_mito_gene_order.txt"
+MITO_ANNOTATION_TOOLS_DIR = MITO_ANNOTATION_DIR + "/tools"
+MITO_ANNOTATION_FILES = [
+    MITO_SUMMARY, MITO_GENES_TSV, MITO_INTRONS_TSV, MITO_ORFS_TSV, MITO_TRNAS_TSV,
+    MITO_RRNAS_TSV, MITO_COMPOSITION_TSV, MITO_CODON_USAGE_TSV, MITO_GENE_ORDER,
+]
 
 # ── 05.amr: the antifungal resistance screen (50_amr.smk; only when it is on) ──
 # Rule amr_chroquetas runs ChroQueTas on the sample's nuclear genome and, for a species
@@ -1292,6 +1349,9 @@ MULTIQC_REPORT = DIR_REPORT + "/multiqc_report.html"   # the run's MultiQC page 
 #   MITO_COPIES_SCRIPT      : rule cut_mitochondria_to_one_copy
 #   MITO_CHOICE_SCRIPT      : rule choose_mitochondrion (longread and hybrid)
 #   MITO_GENETIC_CODE_SCRIPT: rule mitochondrial_genetic_code
+#   MITO_REFERENCE_SCRIPT   : rule mitochondrion_reference_data
+#   MITO_ANNOTATION_SCRIPT  : rule annotate_mitochondrion (it imports mito_gene_models.py,
+#                             from the same folder, for the protein genes)
 #   TELOMERE_UNITS_SCRIPT   : rule telomere_units (25_contig_summary.smk)
 #   CONTIG_SUMMARY_SCRIPT   : rule contig_summary (25_contig_summary.smk)
 #   ADAPTER_SCREEN_SCRIPT   : rule screen_adapters (25_contig_summary.smk)
@@ -1315,6 +1375,8 @@ MITOCHONDRIA_SCRIPT     = os.path.join(SCRIPTS_DIR, "15_mitochondria", "mitochon
 MITO_COPIES_SCRIPT      = os.path.join(SCRIPTS_DIR, "15_mitochondria", "mito_copies.py")
 MITO_CHOICE_SCRIPT      = os.path.join(SCRIPTS_DIR, "15_mitochondria", "mito_choice.py")
 MITO_GENETIC_CODE_SCRIPT = os.path.join(SCRIPTS_DIR, "15_mitochondria", "mito_genetic_code.py")
+MITO_REFERENCE_SCRIPT   = os.path.join(SCRIPTS_DIR, "15_mitochondria", "mito_reference_data.py")
+MITO_ANNOTATION_SCRIPT  = os.path.join(SCRIPTS_DIR, "15_mitochondria", "mito_annotation.py")
 TELOMERE_UNITS_SCRIPT   = os.path.join(SCRIPTS_DIR, "25_contig_summary", "telomere_units.py")
 CONTIG_SUMMARY_SCRIPT   = os.path.join(SCRIPTS_DIR, "25_contig_summary", "contig_summary.py")
 ADAPTER_SCREEN_SCRIPT   = os.path.join(SCRIPTS_DIR, "25_contig_summary", "adapter_screen.py")
@@ -1329,6 +1391,15 @@ ADAPTER_LIST_FILES = [
     ONT_BARCODE_LIST,
     os.path.join(WORKFLOW_DIR, "data", "adapters", "univec_pacbio_mgi.fasta"),
 ]
+# The two files shipped with FunFlux for the mitochondrion annotation
+# (workflow/data/mitochondrion/README.md says where each comes from):
+#   MITO_INTRON_MODELS    Rfam's models of the group I and group II intron (RF00028 and
+#                         RF00029), read by rule annotate_mitochondrion
+#   MITO_ORF_FAMILY_LIST  the names of the 15 Pfam families that rule
+#                         mitochondrion_reference_data fetches from the funannotate
+#                         database's Pfam file, one per line
+MITO_INTRON_MODELS   = os.path.join(WORKFLOW_DIR, "data", "mitochondrion", "rfam_group_I_II_introns.cm")
+MITO_ORF_FAMILY_LIST = os.path.join(WORKFLOW_DIR, "data", "mitochondrion", "orf_families.txt")
 UNITE_IDENTIFIED_SCRIPT = os.path.join(SCRIPTS_DIR, "30_taxonomy", "unite_identified.py")
 ITS_WINDOWS_SCRIPT      = os.path.join(SCRIPTS_DIR, "30_taxonomy", "its_windows.py")
 ITS_DISTINCT_SCRIPT     = os.path.join(SCRIPTS_DIR, "30_taxonomy", "its_distinct.py")
@@ -1839,12 +1910,14 @@ def _check_decontam_tables(samples):
 #   report             : write the screen table, split nothing off.
 #   separate_confirmed : write the table and split confirmed contigs into their own
 #                        file (the default).
-# The four values go to rule screen_mitochondria through its params. The fifth setting
-# of the block, genetic_code, is read further down in this section.
+# The four values go to rule screen_mitochondria through its params. Two more settings
+# of the block are read further down in this section: genetic_code (the code to
+# translate the mitochondrial genes with) and reference_data_sha256 (the checksum of
+# the reference data of the mitochondrial annotation).
 _mito = _parameter_block(
     "mitochondria",
     {"mode", "min_direct_blast_qcov", "min_assembler_coverage_ratio", "min_flye_coverage_ratio", "very_strong_qcov",
-     "genetic_code"},
+     "genetic_code", "reference_data_sha256"},
 )
 MITO_MODE = _mode_word(_mito.get("mode"), "separate_confirmed")
 if MITO_MODE not in {"off", "report", "separate_confirmed"}:
@@ -1982,6 +2055,46 @@ else:
 # the whole genome). 100 times is plenty to assemble a small circle, and keeping the
 # longest reads helps Flye across the repeats of the genome.
 MITO_REASSEMBLY_DEPTH = 100
+
+# The annotation of the mitochondrial genome (rules mitochondrion_reference_data and
+# annotate_mitochondrion, 15_mitochondria.smk; every run with the screen).
+# Its reference data come from MITOS2's fungal reference data, set refseq89f: a Zenodo
+# record (doi:10.5281/zenodo.4284483), licence CC BY 4.0. The checksum the downloaded
+# archive must have is parameters.mitochondria.reference_data_sha256; a configuration
+# without the key gets the checksum of the archive at the address of
+# links.mitos2_refdata_link's default (section 10), so a FunFlux 2.1.0 configuration,
+# which has neither key, still runs. A Zenodo record never changes, so the check fails
+# only on a cut-off download or an address that points to other data.
+MITOS2_REFDATA_DEFAULT_SHA256 = "4264d4933e6ddc754e30a5283a5ccc1733423b35c4ad70b1c5854a9941f739f6"
+MITOS2_REFDATA_SHA256 = str(_mito.get("reference_data_sha256") or MITOS2_REFDATA_DEFAULT_SHA256).strip().lower()
+if not re.fullmatch(r"[0-9a-f]{64}", MITOS2_REFDATA_SHA256):
+    sys.exit(
+        "[FunFlux] ERROR parameters.mitochondria.reference_data_sha256: must be the SHA-256 checksum of "
+        "MITOS2's refseq89f archive, 64 hexadecimal characters "
+        f"(got: {_mito.get('reference_data_sha256')!r})"
+    )
+# Two inputs of rule annotate_mitochondrion exist only in some modes, worked out here
+# once: the choice between the cut and the new assembly of the mitochondrial reads
+# (MITO_CHOICE_TSV, the long-read modes), which says whether the kept contig is Flye's
+# closed circle; and the read depth of every contig of the draft (CONTIG_DEPTH, the modes
+# with reads; in contigs mode the screen maps the contigs to themselves, so the depth
+# would mean nothing), for the copy number of the mitochondrial genome. Each name holds
+# the file's path where the mode makes it and "" where it does not: the rule hands it to
+# the script's matching option, and the script reads an empty value as "not given". The
+# list holds the files that exist in this mode; the rule lists it as an input, so the job
+# waits for them.
+if HAS_LONG_READS:
+    MITO_ANNOTATION_CHOICE = MITO_CHOICE_TSV
+else:
+    MITO_ANNOTATION_CHOICE = ""
+if HAS_READS:
+    MITO_ANNOTATION_DEPTH = CONTIG_DEPTH
+else:
+    MITO_ANNOTATION_DEPTH = ""
+MITO_ANNOTATION_OPTIONAL_INPUTS = []
+for _optional_path in (MITO_ANNOTATION_CHOICE, MITO_ANNOTATION_DEPTH):
+    if _optional_path:
+        MITO_ANNOTATION_OPTIONAL_INPUTS.append(_optional_path)
 
 # ── 8c. BLAST hit depth (docs/methods/blast-hit-depth.md) ──
 # One BLAST run per draft assembly, with every draft contig as a query (in hybrid mode
@@ -2771,6 +2884,13 @@ if AMR_MITO_CODE_TABLE:
 #                       parameters.contig_summary.univec_sha256 (section 9h). Optional: a
 #                       configuration without the key gets the address of build 10.1 in
 #                       NCBI's archive, so a v2.0.0 configuration still runs.
+#   mitos2_refdata_link : MITOS2's fungal reference data, set refseq89f (a Zenodo record),
+#                       from which rule mitochondrion_reference_data takes the reference
+#                       proteins and rRNA models of the mitochondrion annotation, checked
+#                       against parameters.mitochondria.reference_data_sha256 (section 8b).
+#                       Optional: a configuration without the key gets the record's
+#                       address, so a FunFlux 2.1.0 configuration still runs. Read only in a
+#                       run with the screen, the only runs with the annotation.
 #   chroquetas_link   : the address of one pinned commit of the ChroQueTas repository on
 #                       GitHub (raw files), from which rule chroquetas_db downloads three
 #                       files: bin/ChroQueTas.sh, FungAMR_db/db-v20250811.tgz and LICENSE.
@@ -2802,6 +2922,12 @@ TELOMERE_DB_URL = _required_text("links", "telomere_db_link")
 
 UNIVEC_DEFAULT_URL = "https://ftp.ncbi.nlm.nih.gov/pub/UniVec/archive/10.1/UniVec"
 UNIVEC_URL = _optional_text("links", "univec_link") or UNIVEC_DEFAULT_URL
+
+MITOS2_REFDATA_DEFAULT_URL = "https://zenodo.org/records/4284483/files/refseq89f.tar.bz2?download=1"
+if SCREEN:
+    MITOS2_REFDATA_URL = _optional_text("links", "mitos2_refdata_link") or MITOS2_REFDATA_DEFAULT_URL
+else:
+    MITOS2_REFDATA_URL = ""
 
 if AMR_ENABLED:
     CHROQUETAS_URL = _required_text("links", "chroquetas_link").rstrip("/")
@@ -3862,29 +3988,34 @@ def _frontend_targets():
         # on, the genome is split into nuclear and mitochondrial files, and three tables
         # are delivered next to them: the screen's (which contigs are mitochondrial), the
         # cut's (what was found in each mitochondrial contig and what was done with it)
-        # and the mitochondrial genetic code's.
+        # and the mitochondrial genetic code's; and the nine files of the mitochondrion
+        # annotation (MITO_ANNOTATION_FILES).
         targets += expand(FINAL_CONTIGS, sample=SAMPLES)
         if CONTIGS_SCREEN:
             targets += expand(MITO_CONTIGS, sample=SAMPLES)
             targets += expand(MITO_SCREEN_TSV, sample=SAMPLES)
             targets += expand(MITO_COPIES_TSV, sample=SAMPLES)
             targets += expand(MITO_GENETIC_CODE_TSV, sample=SAMPLES)
+            targets += expand(MITO_ANNOTATION_FILES, sample=SAMPLES)
     elif MODE == "illumina":
         # The screen always runs, so the three genome files always exist, with the
-        # screen's table, the cut's table and the genetic code's table next to them. The
-        # fastp report (rule trim_adapters) and Qualimap on the trimmed reads mapped to
-        # the draft (rule map_evaluation) are the QC results of this mode.
+        # screen's table, the cut's table and the genetic code's table next to them, and
+        # the nine files of the mitochondrion annotation. The fastp report (rule
+        # trim_adapters) and Qualimap on the trimmed reads mapped to the draft (rule
+        # map_evaluation) are the QC results of this mode.
         targets += expand(FINAL_CONTIGS, sample=SAMPLES)
         targets += expand(MITO_CONTIGS, sample=SAMPLES)
         targets += expand(MITO_SCREEN_TSV, sample=SAMPLES)
         targets += expand(MITO_COPIES_TSV, sample=SAMPLES)
         targets += expand(MITO_GENETIC_CODE_TSV, sample=SAMPLES)
+        targets += expand(MITO_ANNOTATION_FILES, sample=SAMPLES)
         targets += expand(FASTP_JSON, sample=SAMPLES)
         targets += expand(QUALIMAP_DIR, sample=SAMPLES)
     elif MODE == "longread":
         # The three genome files and the four mitochondrion tables (the screen's, the
         # cut's, the genetic code's and the choice between the cut and the new assembly of
-        # the mitochondrial reads), with the cut's one-copy file; the filtered long reads,
+        # the mitochondrial reads), with the cut's one-copy file and the nine files of the
+        # mitochondrion annotation; the filtered long reads,
         # which are kept (rule filter_long_reads); NanoPlot on the raw and on the filtered
         # reads; the assembler's provenance table (rule long_read_assembly); Qualimap on the
         # filtered reads mapped to the draft; and the Medaka consensus of the ONT samples
@@ -3895,6 +4026,7 @@ def _frontend_targets():
         targets += expand(MITO_SCREEN_TSV, sample=SAMPLES)
         targets += expand(MITO_COPIES_TSV, sample=SAMPLES)
         targets += expand(MITO_GENETIC_CODE_TSV, sample=SAMPLES)
+        targets += expand(MITO_ANNOTATION_FILES, sample=SAMPLES)
         targets += expand(MITO_CONTIGS_CUT, sample=SAMPLES)
         targets += expand(MITO_CHOICE_TSV, sample=SAMPLES)
         targets += expand(FILTERED_LONG, sample=SAMPLES)
@@ -3914,6 +4046,7 @@ def _frontend_targets():
         targets += expand(MITO_SCREEN_TSV, sample=SAMPLES)
         targets += expand(MITO_COPIES_TSV, sample=SAMPLES)
         targets += expand(MITO_GENETIC_CODE_TSV, sample=SAMPLES)
+        targets += expand(MITO_ANNOTATION_FILES, sample=SAMPLES)
         targets += expand(MITO_CONTIGS_CUT, sample=SAMPLES)
         targets += expand(MITO_CHOICE_TSV, sample=SAMPLES)
         targets += expand(FILTERED_LONG, sample=SAMPLES)
@@ -4023,6 +4156,11 @@ def all_targets():
 #   telomere_db         TELOMERE_DB, in every mode (the contig summary runs in all).
 #   univec_illumina     UNIVEC_ILLUMINA, in every mode (the contig adapter screen runs in
 #                       all).
+#   mitochondrion_reference_data
+#                       MITO_REFERENCE_PROTEINS, in every run with the screen (SCREEN):
+#                       the reference data of the mitochondrion annotation. The rule also
+#                       reads the funannotate database (for 15 Pfam families), so it runs
+#                       after funannotate_db.
 #   tiberius_model      TIBERIUS_MODEL_WEIGHTS, when Tiberius is on (TIBERIUS_ENABLED).
 #   chroquetas_db       CHROQUETAS_SPECIES_LIST, when the AMR screen is on
 #                       (AMR_ENABLED). The rule writes it last, once the database is
@@ -4065,6 +4203,11 @@ def download_targets():
 
     # The Illumina adapter records of UniVec, for the contig adapter screen.
     targets.append(UNIVEC_ILLUMINA)
+
+    # The reference data of the mitochondrion annotation: the rule exists only in a run
+    # with the screen (15_mitochondria.smk), like the annotation itself.
+    if SCREEN:
+        targets.append(MITO_REFERENCE_PROTEINS)
 
     # The Tiberius fungi model.
     if TIBERIUS_ENABLED:

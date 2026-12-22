@@ -180,6 +180,7 @@ automatic lineage, and a version check that the results do not need.
 |---|---|---|---|
 | `conda.anaconda.org` | the packages listed in the pin files | building an environment | the computer that runs Snakemake |
 | `zenodo.org` | the funannotate database and its checksum file | while `directories.funannotate_db` does not hold it (`funannotate_db`) | the computer that runs Snakemake |
+| `zenodo.org` | MITOS2's reference data, for the annotation of the mitochondrial genome | first run in an output folder, wherever the screen runs (`mitochondrion_reference_data`) | the computer that runs Snakemake |
 | `s3.hpc.ut.ee` | UNITE | first run in an output folder, unless `directories.unite_db` is set (`unite_db`) | the computer that runs Snakemake |
 | `dl.secondarymetabolites.org`, `ftp.ebi.ac.uk` | antiSMASH databases | first run in an output folder, unless `directories.antismash_db` is set (`antismash_db`) | the computer that runs Snakemake |
 | `bioinf.uni-greifswald.de` | the Tiberius `fungi` model | first run in an output folder, unless `parameters.tiberius.mode` is `off` (`tiberius_model`) | the computer that runs Snakemake |
@@ -222,7 +223,7 @@ environments, not the computer's own. Behind an institute proxy or mirror that r
 an in-house certificate, they therefore fail with `SSL certificate problem` or
 `CERTIFICATE_VERIFY_FAILED`.
 
-`curl`, in the seven download steps that use it, and Medaka read `CURL_CA_BUNDLE`, while BUSCO and
+`curl`, in the eight download steps that use it, and Medaka read `CURL_CA_BUNDLE`, while BUSCO and
 antiSMASH read `SSL_CERT_FILE`. Point both variables at the computer's list before you start
 Snakemake:
 
@@ -300,7 +301,7 @@ install them. Two kinds of rule take commands from outside a tool environment:
 | Command | Used for |
 |---|---|
 | `bash` | every rule: Snakemake runs the shell lines of each rule with bash |
-| `sha256sum`, `md5sum` | checking the downloads: the funannotate database, the Tiberius model, the telomere repeat database, UniVec and ChroQueTas (`sha256sum`), UNITE (`md5sum`) |
+| `sha256sum`, `md5sum` | checking the downloads: the funannotate database, the Tiberius model, the telomere repeat database, UniVec, ChroQueTas and MITOS2's reference data (`sha256sum`), UNITE (`md5sum`) |
 | `awk`, `grep`, `sed`, `find`, and basic commands such as `head`, `cat`, `cp`, `ln`, `mkdir`, `rm` | the contig filter, copies, links to local databases, and the shell lines around the tool in most rules (`awk` and `grep` in `its_windows` and `signalp6_annotation`, `grep` in `genemark_check`, `sed` in `eggnog_annotation`, `find` in `completeness` and `iprscan_annotation`; in the read-based modes `awk` turns hifiasm's graph into FASTA and cuts the Polypolish headers, `grep` counts the SPAdes contigs the filter kept, `cat` reads the Medaka model file) |
 | `grep` with `-P` (GNU grep), `sed`, and basic commands such as `cut`, `paste`, `tr` | ChroQueTas (rule `amr_chroquetas`, AMR screen on), a bash script that runs inside the chroquetas environment; the environment holds the tools it calls, not these commands |
 
@@ -309,7 +310,7 @@ These commands come from conda instead, so the machine does not need them:
 | Command | Comes from |
 |---|---|
 | `python` | the pinned Python of each rule's environment ([Which Python runs the helper scripts](../architecture.md#which-python-runs-the-helper-scripts)) |
-| `curl`, `tar`, `gzip` | the `download` environment of the seven download steps that use them (`download_phix`, `funannotate_db`, `unite_db`, `telomere_db`, `univec_illumina`, `tiberius_model`, `chroquetas_db`) |
+| `curl`, `tar`, `gzip` | the `download` environment of seven download steps (`download_phix`, `funannotate_db`, `unite_db`, `telomere_db`, `univec_illumina`, `tiberius_model`, `chroquetas_db`); `curl` also comes from the `mitochondrion` environment, for `mitochondrion_reference_data` |
 | `perl` | the `interproscan` environment, for InterProScan's SUPERFAMILY analysis and PROSITE patterns; the `funannotate` environment for GeneMark-ES, once its scripts start the first `perl` on the `PATH` ([GeneMark-ES](external-tools.md#genemark-es)) |
 
 Check the machine's commands with no conda environment active:
@@ -363,13 +364,13 @@ The table lists each environment, the tools in it and the runs that build it.
 | `vsearch` | VSEARCH 2.30.0, Python 3.12.15 | always |
 | `tidk` | tidk 0.3.0, Python 3.12 | always |
 | `download` | curl 8.22.0, tar 1.35, gzip 1.14, for the download steps; 120 MB | always |
-| `python` | Python 3.12.15 and nothing else, for the FunFlux scripts whose rule has no tool environment: the contig selector, the mitochondrion screen and split, the assembler's evidence table, the repair of the funannotate database paths, the AUGUSTUS model check, the ONT adapter scan and the adapter screen report | always |
+| `python` | Python 3.12.15 and nothing else, for the FunFlux scripts whose rule has no tool environment: the contig selector, the mitochondrion screen and split, the look-up of the mitochondrial genetic code, the assembler's evidence table, the repair of the funannotate database paths, the AUGUSTUS model check, the ONT adapter scan and the adapter screen report | always |
 | `repeatmasking` | tantan 51, RepeatModeler 2.0.8, RepeatMasker 4.2.3 | always |
 | `multiqc` | MultiQC 1.33 | always |
 | `blast` | BLAST+ 2.16.0 | always (the contig adapter screen; also the contamination screen) |
 | `blobtools` | BlobTools 1.1.1 | the screen |
 | `minimap` | minimap2 2.30, samtools 1.21 | the screen in `contigs`, `longread` and `hybrid` mode (`illumina` maps with bowtie2); in `longread` and `hybrid` its samtools also measures the read depth for the contig summary (`contig_depth`) and collects the reads of the mitochondrion for its second assembly |
-| `mitochondrion` | BLAST+ 2.16.0 and Python 3.12.16, for the cut of the mitochondrial contigs to one copy and, in `longread` and `hybrid`, the choice between the cut and the second assembly of the mitochondrion; the environment also holds miniprot 0.14, tRNAscan-SE 2.0.13, Infernal 1.1.5, HMMER 3.4, EMBOSS 6.6.0 and Biopython 1.87, which FunFlux does not use at present; about 2.4 GB | the screen, whatever `parameters.mitochondria.mode` says |
+| `mitochondrion` | BLAST+ 2.16.0 and Python 3.12.16, for the cut of the mitochondrial contigs to one copy and, in `longread` and `hybrid`, the choice between the cut and the second assembly of the mitochondrion; curl 8.23.0 and HMMER 3.4, for the download of MITOS2's reference data; miniprot 0.14, tRNAscan-SE 2.0.13, Infernal 1.1.5, HMMER, EMBOSS 6.6.0 and Biopython 1.87, for the annotation of the mitochondrial genome; about 2.4 GB | the screen, whatever `parameters.mitochondria.mode` says |
 | `signalp6` | Python 3.10, PyTorch 1.13.1 (CPU); SignalP 6 itself comes from your archive | `parameters.signalp6.mode` not `off` |
 | `tiberius` | Tiberius 1.1.8, TensorFlow 2.17.0 (CPU build), Python 3.12.15; about 2 GB | `parameters.tiberius.mode` `on`, the default |
 | `bowtie` | bowtie2 2.5.4, samtools 1.21, Python 3.14.6 | `illumina`, `hybrid` (PhiX removal, read mapping, read selection; in `illumina` also the read depth for the contig summary, `contig_depth`) |

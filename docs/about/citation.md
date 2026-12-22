@@ -71,61 +71,67 @@ point to the list under [References](#references).
 
 | Stage | Tool or database | References |
 |---|---|---|
-| Workflow | Snakemake (9.14.6) | 54 |
-| Reads and assembly, `illumina` | Bowtie 2 (2.5.4) for PhiX removal and read mapping, with SAMtools (1.21) | 41, 42, 24 |
-| | fastp (1.0.1) | 18, 19, 20 |
-| | SPAdes (4.2.0) | 60 |
-| | Qualimap (2.3) | 56 |
-| Reads and assembly, `longread` | fastplong (0.7.1), ONT adapter trimming; its author asks users to cite fastp until fastplong has a paper of its own | 18 |
-| | Filtlong (0.3.1) | 77 |
-| | NanoPlot (1.46.2) | 25 |
-| | hifiasm (0.25.0), the default assembler | 21, 22, 23 |
-| | Flye (2.9.6), the alternative assembler, and the second assembly of the mitochondrion (also in `hybrid`) | 38 |
-| | minimap2 (2.30) and SAMtools (1.21) for read mapping, Qualimap (2.3) | 45, 46, 24, 56 |
-| | Medaka (2.2.2), ONT samples only | 57 |
+| Workflow | Snakemake (9.14.6) | 57 |
+| Reads and assembly, `illumina` | Bowtie 2 (2.5.4) for PhiX removal and read mapping, with SAMtools (1.21) | 44, 45, 25 |
+| | fastp (1.0.1) | 19, 20, 21 |
+| | SPAdes (4.2.0) | 65 |
+| | Qualimap (2.3) | 60 |
+| Reads and assembly, `longread` | fastplong (0.7.1), ONT adapter trimming; its author asks users to cite fastp until fastplong has a paper of its own | 19 |
+| | Filtlong (0.3.1) | 83 |
+| | NanoPlot (1.46.2) | 26 |
+| | hifiasm (0.25.0), the default assembler | 22, 23, 24 |
+| | Flye (2.9.6), the alternative assembler, and the second assembly of the mitochondrion (also in `hybrid`) | 41 |
+| | minimap2 (2.30) and SAMtools (1.21) for read mapping, Qualimap (2.3) | 48, 49, 25, 60 |
+| | Medaka (2.2.2), ONT samples only | 62 |
 | Reads and assembly, `hybrid` | the `illumina` and `longread` tools above | as above |
-| | Polypolish (0.6.1) with BWA (0.7.19) | 78, 9, 44 |
-| Contig self-mapping, `contigs` with the screen | minimap2 (2.30) and SAMtools (1.21) | 45, 46, 24 |
-| Contamination screen | BLAST+ (2.16.0), megablast against NCBI core_nt | 14, 55, 80 |
-| | BlobTools (1.1.1) | 40 |
-| Adapter screen | BLAST+ (2.16.0), blastn-short, against the adapters and barcodes of the Oxford Nanopore Chemistry Technical Document (CHTD_500_v1_revAV_24July2026), the PacBio and MGI records of NCBI UniVec (the file of 21 August 2024) and the Illumina records of UniVec build 10.1 | 14 |
-| Assembly QC | QUAST (5.3.0) | 53 |
-| | BUSCO (6.0.0) with the odb12 lineage datasets, finding the genes with miniprot (0.18) | 72, 47 |
-| Contig summary | tidk (0.3.0): `tidk explore` lists the tandem repeat units of the contig ends, `tidk ends` calls the arrays of every candidate unit | 12 |
-| | the tidk telomere repeat database (`telo_database_v2.tsv`, downloaded from the address in `links.telomere_db_link`) | 12 |
-| | FunFlux's own scripts; the telomere repeat units of the fungal groups | 49, 71, 16, 52, 65, 11, 27, 43, 10 |
-| | the two databases that list a species' repeat: TeloBase and the Telomerase Database | 50, 59 |
-| ITS taxonomy | nhmmer from HMMER (3.4), with the 5.8S profiles of ITSx | 76 |
+| | Polypolish (0.6.1) with BWA (0.7.19) | 84, 10, 47 |
+| Contig self-mapping, `contigs` with the screen | minimap2 (2.30) and SAMtools (1.21) | 48, 49, 25 |
+| Contamination screen | BLAST+ (2.16.0), megablast against NCBI core_nt | 15, 58, 86 |
+| | BlobTools (1.1.1) | 43 |
+| Adapter screen | BLAST+ (2.16.0), blastn-short, against the adapters and barcodes of the Oxford Nanopore Chemistry Technical Document (CHTD_500_v1_revAV_24July2026), the PacBio and MGI records of NCBI UniVec (the file of 21 August 2024) and the Illumina records of UniVec build 10.1 | 15 |
+| Assembly QC | QUAST (5.3.0) | 56 |
+| | BUSCO (6.0.0) with the odb12 lineage datasets, finding the genes with miniprot (0.18) | 77, 50 |
+| Contig summary | tidk (0.3.0): `tidk explore` lists the tandem repeat units of the contig ends, `tidk ends` calls the arrays of every candidate unit | 13 |
+| | the tidk telomere repeat database (`telo_database_v2.tsv`, downloaded from the address in `links.telomere_db_link`) | 13 |
+| | FunFlux's own scripts; the telomere repeat units of the fungal groups | 52, 76, 17, 55, 70, 12, 30, 46, 11 |
+| | the two databases that list a species' repeat: TeloBase and the Telomerase Database | 53, 64 |
+| ITS taxonomy | nhmmer from HMMER (3.4), with the 5.8S profiles of ITSx | 82 |
 | | ITSx (1.1.3) | 6 |
-| | SINTAX in VSEARCH (2.30.0) | 26, 64 |
+| | SINTAX in VSEARCH (2.30.0) | 29, 69 |
 | | UNITE release for eukaryotes 19.02.2025 | 2, 1 |
-| Repeat masking | tantan (51), the default | 30 |
-| | RepeatModeler (2.0.8) and RepeatMasker (4.2.3) | 29, 68 |
-| Gene prediction | funannotate (1.8.17): `clean`, `sort`, `predict`; `clean` finds duplicated contigs with minimap2 (2.31) | 58, 45, 46 |
-| | AUGUSTUS (3.5.0) | 69, 70 |
-| | SNAP (2017_03_01) | 39 |
-| | GlimmerHMM (3.0.4) | 51 |
-| | Tiberius (1.1.8), on by default, with its authors' fungi model | 31 |
+| Repeat masking | tantan (51), the default | 33 |
+| | RepeatModeler (2.0.8) and RepeatMasker (4.2.3) | 32, 73 |
+| Gene prediction | funannotate (1.8.17): `clean`, `sort`, `predict`; `clean` finds duplicated contigs with minimap2 (2.31) | 63, 48, 49 |
+| | AUGUSTUS (3.5.0) | 74, 75 |
+| | SNAP (2017_03_01) | 42 |
+| | GlimmerHMM (3.0.4) | 54 |
+| | Tiberius (1.1.8), on by default, with its authors' fungi model | 34 |
 | | BUSCO `dikarya_odb9` set of the funannotate database, on which SNAP and GlimmerHMM are trained | none: the BUSCO site names a paper only for odb10 and odb12 datasets |
-| | EVidenceModeler (1.1.1) | 34 |
-| | tRNAscan-SE (2.0.13) | 17 |
-| | DIAMOND (2.2.4) and Exonerate (2.4.0), aligning your protein FASTA and UniProtKB/Swiss-Prot to the genome | 13, 67, 75 |
-| | GeneMark-ES (optional) | 48, 73 |
-| Functional annotation | InterProScan (5.78-109.0), with InterPro and Pfam | 36, 8 |
-| | eggNOG-mapper (2.1.13) with DIAMOND (2.0.15), against eggNOG 5.0.2 | 15, 13, 35 |
-| | antiSMASH (8.0.4) | 7 |
-| | SignalP 6.0 (optional) | 74 |
-| | funannotate `annotate` (1.8.17) with the databases held in the funannotate database: UniProtKB/Swiss-Prot 2026_03, Pfam 38.2, MEROPS 12.5, dbCAN (HMMdb V11), Gene Ontology, MIBiG 1.4 | 58, 75, 8, 62, 81, 3, 32, 79 |
-| AMR screen (optional, off by default) | ChroQueTas (1.0.1) with its FungAMR database (`db-v20250811`) | 5, 61 |
-| | miniprot (0.14), BLAST+ (2.16.0) `blastp`, MAFFT (7.525), SeqKit (2.1.0) and EMBOSS (6.6.0) `seqret`: the tools ChroQueTas runs | 47, 14, 37, 66, 63 |
-| | the intron after codon 143 of cytochrome b, in the worked example on B05.10 | 4, 33 |
-| Report | MultiQC (1.33) | 28 |
+| | EVidenceModeler (1.1.1) | 37 |
+| | tRNAscan-SE (2.0.13) | 18 |
+| | DIAMOND (2.2.4) and Exonerate (2.4.0), aligning your protein FASTA and UniProtKB/Swiss-Prot to the genome | 14, 72, 80 |
+| | GeneMark-ES (optional) | 51, 78 |
+| Functional annotation | InterProScan (5.78-109.0), with InterPro and Pfam | 39, 9 |
+| | eggNOG-mapper (2.1.13) with DIAMOND (2.0.15), against eggNOG 5.0.2 | 16, 14, 38 |
+| | antiSMASH (8.0.4) | 8 |
+| | SignalP 6.0 (optional) | 79 |
+| | funannotate `annotate` (1.8.17) with the databases held in the funannotate database: UniProtKB/Swiss-Prot 2026_03, Pfam 38.2, MEROPS 12.5, dbCAN (HMMdb V11), Gene Ontology, MIBiG 1.4 | 63, 80, 9, 67, 87, 3, 35, 85 |
+| Mitochondrion annotation | MITOS2's reference data for fungi, set refseq89f: the reference proteins of the 15 protein genes and the two rRNA models | 7, 27 |
+| | miniprot (0.14), the protein genes | 50 |
+| | tRNAscan-SE (2.0.13), in its mode for organelles | 18 |
+| | cmsearch from Infernal (1.1.5), with the rRNA models and Rfam's models of the group I and group II intron (RF00028, RF00029; Rfam 15.1) | 59, 61 |
+| | getorf from EMBOSS (6.6.0), and hmmsearch from HMMER (3.4) with 15 Pfam families of the funannotate database (Pfam 38.2) | 68, 28, 9 |
+| | the intron after codon 143 of cytochrome b, which the note of the annotation refers to | 36, 81 |
+| AMR screen (optional, off by default) | ChroQueTas (1.0.1) with its FungAMR database (`db-v20250811`) | 5, 66 |
+| | miniprot (0.14), BLAST+ (2.16.0) `blastp`, MAFFT (7.525), SeqKit (2.1.0) and EMBOSS (6.6.0) `seqret`: the tools ChroQueTas runs | 50, 15, 40, 71, 68 |
+| | the intron after codon 143 of cytochrome b, in the worked example on B05.10 | 4, 36 |
+| Report | MultiQC (1.33) | 31 |
 
 !!! note "The DOI of the funannotate database fixes the versions of the databases in it"
 
     The funannotate database, `funannotate_db_1.8.17_2026-10-08`, has the DOI
     [10.5281/zenodo.23265189](https://doi.org/10.5281/zenodo.23265189), which fixes the versions
-    of the databases in it. It holds MIBiG 1.4 data, while reference 79 is the current MIBiG
+    of the databases in it. It holds MIBiG 1.4 data, while reference 85 is the current MIBiG
     paper. See [Reference databases](../getting-started/databases.md#funannotate-db).
 
 ## Acknowledgements
@@ -147,81 +153,87 @@ the v2 rewrite would not have been realistic without it.
 4. Banno, S., Yamashita, K., Fukumori, F., Okada, K., Uekusa, H., Takagaki, M., Kimura, M., & Fujimura, M. (2009). Characterization of QoI resistance in *Botrytis cinerea* and identification of two types of mitochondrial cytochrome *b* gene. *Plant Pathology*, 58(1), 120–129. <https://doi.org/10.1111/j.1365-3059.2008.01909.x>
 5. Bédard, C., et al. (2025). FungAMR: a comprehensive database for investigating fungal mutations associated with antimicrobial resistance. *Nature Microbiology*, 10(9), 2338–2352. <https://doi.org/10.1038/s41564-025-02084-7>
 6. Bengtsson-Palme, J., et al. (2013). Improved software detection and extraction of ITS1 and ITS2 from ribosomal ITS sequences of fungi and other eukaryotes for analysis of environmental sequencing data. *Methods in Ecology and Evolution*, 4(10), 914–919. <https://doi.org/10.1111/2041-210X.12073>
-7. Blin, K., et al. (2025). antiSMASH 8.0: extended gene cluster detection capabilities and analyses of chemistry, enzymology, and regulation. *Nucleic Acids Research*, 53(W1), W32–W38. <https://doi.org/10.1093/nar/gkaf334>
-8. Blum, M., et al. (2021). The InterPro protein families and domains database: 20 years on. *Nucleic Acids Research*, 49(D1), D344–D354. <https://doi.org/10.1093/nar/gkaa977>
-9. Bouras, G., et al. (2024). How low can you go? Short-read polishing of Oxford Nanopore bacterial genome assemblies. *Microbial Genomics*, 10(6). <https://doi.org/10.1099/mgen.0.001254>
-10. Bowyer, P., Currin, A., Delneri, D., & Fraczek, M. G. (2022). Telomere-to-telomere genome sequence of the model mould pathogen *Aspergillus fumigatus*. *Nature Communications*, 13, 5394. <https://doi.org/10.1038/s41467-022-32924-7>
-11. Brejová, B., Hodorová, V., Lichancová, H., Gafurov, A., Bujna, D., Brázdovič, F., et al. (2026). Noncanonical chromosomal-end-specific telomeric repeat arrays in naturally telomerase-negative yeasts. *Nucleic Acids Research*, 54(10), gkag566. <https://doi.org/10.1093/nar/gkag566>
-12. Brown, M. R., Gonzalez de la Rosa, P. M., & Blaxter, M. (2025). tidk: a toolkit to rapidly identify telomeric repeats from genomic datasets. *Bioinformatics*, 41(2), btaf049. <https://doi.org/10.1093/bioinformatics/btaf049>
-13. Buchfink, B., et al. (2021). Sensitive protein alignments at tree-of-life scale using DIAMOND. *Nature Methods*, 18(4), 366–368. <https://doi.org/10.1038/s41592-021-01101-x>
-14. Camacho, C., et al. (2009). BLAST+: architecture and applications. *BMC Bioinformatics*, 10, 421. <https://doi.org/10.1186/1471-2105-10-421>
-15. Cantalapiedra, C. P., et al. (2021). eggNOG-mapper v2: functional annotation, orthology assignments, and domain prediction at the metagenomic scale. *Molecular Biology and Evolution*, 38(12), 5825–5829. <https://doi.org/10.1093/molbev/msab293>
-16. Červenák, F., Sepšiová, R., Nosek, J., & Tomáška, Ľ. (2021). Step-by-step evolution of telomeres: lessons from yeasts. *Genome Biology and Evolution*, 13(2), evaa268. <https://doi.org/10.1093/gbe/evaa268>
-17. Chan, P. P., et al. (2021). tRNAscan-SE 2.0: improved detection and functional classification of transfer RNA genes. *Nucleic Acids Research*, 49(16), 9077–9096. <https://doi.org/10.1093/nar/gkab688>
-18. Chen, S. (2023). Ultrafast one-pass FASTQ data preprocessing, quality control, and deduplication using fastp. *iMeta*, 2(2), e107. <https://doi.org/10.1002/imt2.107>
-19. Chen, S. (2025). fastp 1.0: an ultra-fast all-round tool for FASTQ data quality control and preprocessing. *iMeta*, 4(5), e70078. <https://doi.org/10.1002/imt2.70078>
-20. Chen, S., et al. (2018). fastp: an ultra-fast all-in-one FASTQ preprocessor. *Bioinformatics*, 34(17), i884–i890. <https://doi.org/10.1093/bioinformatics/bty560>
-21. Cheng, H., et al. (2021). Haplotype-resolved de novo assembly using phased assembly graphs with hifiasm. *Nature Methods*, 18(2), 170–175. <https://doi.org/10.1038/s41592-020-01056-5>
-22. Cheng, H., et al. (2022). Haplotype-resolved assembly of diploid genomes without parental data. *Nature Biotechnology*, 40(9), 1332–1335. <https://doi.org/10.1038/s41587-022-01261-x>
-23. Cheng, H., et al. (2024). Scalable telomere-to-telomere assembly for diploid and polyploid genomes with double graph. *Nature Methods*, 21(6), 967–970. <https://doi.org/10.1038/s41592-024-02269-8>
-24. Danecek, P., et al. (2021). Twelve years of SAMtools and BCFtools. *GigaScience*, 10(2), giab008. <https://doi.org/10.1093/gigascience/giab008>
-25. De Coster, W., & Rademakers, R. (2023). NanoPack2: population-scale evaluation of long-read sequencing data. *Bioinformatics*, 39(5), btad311. <https://doi.org/10.1093/bioinformatics/btad311>
-26. Edgar, R. C. (2016). SINTAX: a simple non-Bayesian taxonomy classifier for 16S and ITS sequences. *bioRxiv*, 074161. <https://doi.org/10.1101/074161>
-27. Edman, J. C. (1992). Isolation of telomerelike sequences from *Cryptococcus neoformans* and their use in high-efficiency transformation. *Molecular and Cellular Biology*, 12(6), 2777–2783. <https://doi.org/10.1128/mcb.12.6.2777-2783.1992>
-28. Ewels, P., et al. (2016). MultiQC: summarize analysis results for multiple tools and samples in a single report. *Bioinformatics*, 32(19), 3047–3048. <https://doi.org/10.1093/bioinformatics/btw354>
-29. Flynn, J. M., et al. (2020). RepeatModeler2 for automated genomic discovery of transposable element families. *Proceedings of the National Academy of Sciences*, 117(17), 9451–9457. <https://doi.org/10.1073/pnas.1921046117>
-30. Frith, M. C. (2011). A new repeat-masking method enables specific detection of homologous sequences. *Nucleic Acids Research*, 39(4), e23. <https://doi.org/10.1093/nar/gkq1212>
-31. Gabriel, L., Becker, F., Hoff, K. J., & Stanke, M. (2024). Tiberius: end-to-end deep learning with an HMM for gene prediction. *Bioinformatics*, 40(12), btae685. <https://doi.org/10.1093/bioinformatics/btae685>
-32. The Gene Ontology Consortium. (2026). The Gene Ontology knowledgebase in 2026. *Nucleic Acids Research*, 54(D1), D1779–D1792. <https://doi.org/10.1093/nar/gkaf1292>
-33. Grasso, V., Palermo, S., Sierotzki, H., Garibaldi, A., & Gisi, U. (2006). Cytochrome *b* gene structure and consequences for resistance to Qo inhibitor fungicides in plant pathogens. *Pest Management Science*, 62(6), 465–472. <https://doi.org/10.1002/ps.1236>
-34. Haas, B. J., et al. (2008). Automated eukaryotic gene structure annotation using EVidenceModeler and the Program to Assemble Spliced Alignments. *Genome Biology*, 9(1), R7. <https://doi.org/10.1186/gb-2008-9-1-r7>
-35. Huerta-Cepas, J., et al. (2019). eggNOG 5.0: a hierarchical, functionally and phylogenetically annotated orthology resource based on 5090 organisms and 2502 viruses. *Nucleic Acids Research*, 47(D1), D309–D314. <https://doi.org/10.1093/nar/gky1085>
-36. Jones, P., et al. (2014). InterProScan 5: genome-scale protein function classification. *Bioinformatics*, 30(9), 1236–1240. <https://doi.org/10.1093/bioinformatics/btu031>
-37. Katoh, K., & Standley, D. M. (2013). MAFFT multiple sequence alignment software version 7: improvements in performance and usability. *Molecular Biology and Evolution*, 30(4), 772–780. <https://doi.org/10.1093/molbev/mst010>
-38. Kolmogorov, M., et al. (2019). Assembly of long, error-prone reads using repeat graphs. *Nature Biotechnology*, 37(5), 540–546. <https://doi.org/10.1038/s41587-019-0072-8>
-39. Korf, I. (2004). Gene finding in novel genomes. *BMC Bioinformatics*, 5, 59. <https://doi.org/10.1186/1471-2105-5-59>
-40. Laetsch, D. R., & Blaxter, M. L. (2017). BlobTools: interrogation of genome assemblies. *F1000Research*, 6, 1287. <https://doi.org/10.12688/f1000research.12232.1>
-41. Langmead, B., & Salzberg, S. L. (2012). Fast gapped-read alignment with Bowtie 2. *Nature Methods*, 9(4), 357–359. <https://doi.org/10.1038/nmeth.1923>
-42. Langmead, B., et al. (2019). Scaling read aligners to hundreds of threads on general-purpose processors. *Bioinformatics*, 35(3), 421–432. <https://doi.org/10.1093/bioinformatics/bty648>
-43. Levis, C., Giraud, T., Dutertre, M., Fortini, D., & Brygoo, Y. (1997). Telomeric DNA of *Botrytis cinerea*: a useful tool for strain identification. *FEMS Microbiology Letters*, 157(2), 267–272. <https://doi.org/10.1111/j.1574-6968.1997.tb12783.x>
-44. Li, H. (2013). Aligning sequence reads, clone sequences and assembly contigs with BWA-MEM. *arXiv*, 1303.3997. <https://doi.org/10.48550/arXiv.1303.3997>
-45. Li, H. (2018). Minimap2: pairwise alignment for nucleotide sequences. *Bioinformatics*, 34(18), 3094–3100. <https://doi.org/10.1093/bioinformatics/bty191>
-46. Li, H. (2021). New strategies to improve minimap2 alignment accuracy. *Bioinformatics*, 37(23), 4572–4574. <https://doi.org/10.1093/bioinformatics/btab705>
-47. Li, H. (2023). Protein-to-genome alignment with miniprot. *Bioinformatics*, 39(1), btad014. <https://doi.org/10.1093/bioinformatics/btad014>
-48. Lomsadze, A., et al. (2005). Gene identification in novel eukaryotic genomes by self-training algorithm. *Nucleic Acids Research*, 33(20), 6494–6506. <https://doi.org/10.1093/nar/gki937>
-49. Lue, N. F. (2021). Duplex telomere-binding proteins in fungi with canonical telomere repeats: new lessons in the rapid evolution of telomere proteins. *Frontiers in Genetics*, 12, 638790. <https://doi.org/10.3389/fgene.2021.638790>
-50. Lyčka, M., Bubeník, M., Závodník, M., Peska, V., Fajkus, P., Demko, M., Fajkus, J., & Fojtová, M. (2024). TeloBase: a community-curated database of telomere sequences across the tree of life. *Nucleic Acids Research*, 52(D1), D311–D321. <https://doi.org/10.1093/nar/gkad672>
-51. Majoros, W. H., et al. (2004). TigrScan and GlimmerHMM: two open source ab initio eukaryotic gene-finders. *Bioinformatics*, 20(16), 2878–2879. <https://doi.org/10.1093/bioinformatics/bth315>
-52. McEachern, M. J., & Blackburn, E. H. (1994). A conserved sequence motif within the exceptionally diverse telomeric sequences of budding yeasts. *Proceedings of the National Academy of Sciences USA*, 91(8), 3453–3457. <https://doi.org/10.1073/pnas.91.8.3453>
-53. Mikheenko, A., et al. (2018). Versatile genome assembly evaluation with QUAST-LG. *Bioinformatics*, 34(13), i142–i150. <https://doi.org/10.1093/bioinformatics/bty266>
-54. Mölder, F., et al. (2021). Sustainable data analysis with Snakemake. *F1000Research*, 10, 33. <https://doi.org/10.12688/f1000research.29032.2>
-55. Morgulis, A., et al. (2008). Database indexing for production MegaBLAST searches. *Bioinformatics*, 24(16), 1757–1764. <https://doi.org/10.1093/bioinformatics/btn322>
-56. Okonechnikov, K., et al. (2016). Qualimap 2: advanced multi-sample quality control for high-throughput sequencing data. *Bioinformatics*, 32(2), 292–294. <https://doi.org/10.1093/bioinformatics/btv566>
-57. Oxford Nanopore Technologies. *Medaka*. <https://github.com/nanoporetech/medaka>
-58. Palmer, J. M., & Stajich, J. (2020). *Funannotate v1.8.1: eukaryotic genome annotation*. Zenodo. <https://doi.org/10.5281/zenodo.1134477>
-59. Podlevsky, J. D., Bley, C. J., Omana, R. V., Qi, X., & Chen, J. J.-L. (2008). The Telomerase Database. *Nucleic Acids Research*, 36(Database issue), D339–D343. <https://doi.org/10.1093/nar/gkm700>
-60. Prjibelski, A., et al. (2020). Using SPAdes de novo assembler. *Current Protocols in Bioinformatics*, 70(1), e102. <https://doi.org/10.1002/cpbi.102>
-61. Quijada, N. M., et al. (2026). *ChroQueTas* (version 1.0.1). <https://github.com/nmquijada/ChroQueTas>
-62. Rawlings, N. D., et al. (2014). MEROPS: the database of proteolytic enzymes, their substrates and inhibitors. *Nucleic Acids Research*, 42(D1), D503–D509. <https://doi.org/10.1093/nar/gkt953>
-63. Rice, P., Longden, I., & Bleasby, A. (2000). EMBOSS: the European Molecular Biology Open Software Suite. *Trends in Genetics*, 16(6), 276–277. <https://doi.org/10.1016/S0168-9525(00)02024-2>
-64. Rognes, T., et al. (2016). VSEARCH: a versatile open source tool for metagenomics. *PeerJ*, 4, e2584. <https://doi.org/10.7717/peerj.2584>
-65. Sepsiova, R., Necasova, I., Willcox, S., Prochazkova, K., Gorilak, P., Nosek, J., Griffith, J. D., & Tomaska, L. (2016). Evolution of telomeres in *Schizosaccharomyces pombe* and its possible relationship to the diversification of telomere binding proteins. *PLoS ONE*, 11(4), e0154225. <https://doi.org/10.1371/journal.pone.0154225>
-66. Shen, W., Le, S., Li, Y., & Hu, F. (2016). SeqKit: a cross-platform and ultrafast toolkit for FASTA/Q file manipulation. *PLOS ONE*, 11(10), e0163962. <https://doi.org/10.1371/journal.pone.0163962>
-67. Slater, G. S. C., & Birney, E. (2005). Automated generation of heuristics for biological sequence comparison. *BMC Bioinformatics*, 6, 31. <https://doi.org/10.1186/1471-2105-6-31> (Exonerate)
-68. Smit, A. F. A., Hubley, R., & Green, P. *RepeatMasker*. <http://www.repeatmasker.org>
-69. Stanke, M., et al. (2006). AUGUSTUS: ab initio prediction of alternative transcripts. *Nucleic Acids Research*, 34(Web Server issue), W435–W439. <https://doi.org/10.1093/nar/gkl200>
-70. Stanke, M., et al. (2008). Using native and syntenically mapped cDNA alignments to improve de novo gene finding. *Bioinformatics*, 24(5), 637–644. <https://doi.org/10.1093/bioinformatics/btn013>
-71. Sun, Q., Wang, H., Tao, S., & Xi, X. (2023). Large-scale detection of telomeric motif sequences in genomic data using TelFinder. *Microbiology Spectrum*, 11(2), e03928-22. <https://doi.org/10.1128/spectrum.03928-22>
-72. Tegenfeldt, F., et al. (2025). OrthoDB and BUSCO update: annotation of orthologs with wider sampling of genomes. *Nucleic Acids Research*, 53(D1), D516–D522. <https://doi.org/10.1093/nar/gkae987>
-73. Ter-Hovhannisyan, V., et al. (2008). Gene prediction in novel fungal genomes using an ab initio algorithm with unsupervised training. *Genome Research*, 18(12), 1979–1990. <https://doi.org/10.1101/gr.081612.108>
-74. Teufel, F., et al. (2022). SignalP 6.0 predicts all five types of signal peptides using protein language models. *Nature Biotechnology*, 40(7), 1023–1025. <https://doi.org/10.1038/s41587-021-01156-3>
-75. The UniProt Consortium. (2025). UniProt: the Universal Protein Knowledgebase in 2025. *Nucleic Acids Research*, 53(D1), D609–D617. <https://doi.org/10.1093/nar/gkae1010>
-76. Wheeler, T. J., & Eddy, S. R. (2013). nhmmer: DNA homology search with profile HMMs. *Bioinformatics*, 29(19), 2487–2489. <https://doi.org/10.1093/bioinformatics/btt403>
-77. Wick, R. R. *Filtlong*. <https://github.com/rrwick/Filtlong>
-78. Wick, R. R., & Holt, K. E. (2022). Polypolish: short-read polishing of long-read bacterial genome assemblies. *PLOS Computational Biology*, 18(1), e1009802. <https://doi.org/10.1371/journal.pcbi.1009802>
-79. Zdouc, M. M., et al. (2025). MIBiG 4.0: advancing biosynthetic gene cluster curation through global collaboration. *Nucleic Acids Research*, 53(D1), D678–D690. <https://doi.org/10.1093/nar/gkae1115>
-80. Zhang, Z., et al. (2000). A greedy algorithm for aligning DNA sequences. *Journal of Computational Biology*, 7(1–2), 203–214. <https://doi.org/10.1089/10665270050081478>
-81. Zheng, J., et al. (2023). dbCAN3: automated carbohydrate-active enzyme and substrate annotation. *Nucleic Acids Research*, 51(W1), W115–W121. <https://doi.org/10.1093/nar/gkad328>
+7. Bernt, M., Jühling, F., Donath, A., Sahyoun, A. H., Marz, M., Stadler, P. F., & Middendorf, M. (2020). *Reference data for MITOS2* (version 0.3). Zenodo. <https://doi.org/10.5281/zenodo.4284483> (FunFlux uses its set refseq89f)
+8. Blin, K., et al. (2025). antiSMASH 8.0: extended gene cluster detection capabilities and analyses of chemistry, enzymology, and regulation. *Nucleic Acids Research*, 53(W1), W32–W38. <https://doi.org/10.1093/nar/gkaf334>
+9. Blum, M., et al. (2021). The InterPro protein families and domains database: 20 years on. *Nucleic Acids Research*, 49(D1), D344–D354. <https://doi.org/10.1093/nar/gkaa977>
+10. Bouras, G., et al. (2024). How low can you go? Short-read polishing of Oxford Nanopore bacterial genome assemblies. *Microbial Genomics*, 10(6). <https://doi.org/10.1099/mgen.0.001254>
+11. Bowyer, P., Currin, A., Delneri, D., & Fraczek, M. G. (2022). Telomere-to-telomere genome sequence of the model mould pathogen *Aspergillus fumigatus*. *Nature Communications*, 13, 5394. <https://doi.org/10.1038/s41467-022-32924-7>
+12. Brejová, B., Hodorová, V., Lichancová, H., Gafurov, A., Bujna, D., Brázdovič, F., et al. (2026). Noncanonical chromosomal-end-specific telomeric repeat arrays in naturally telomerase-negative yeasts. *Nucleic Acids Research*, 54(10), gkag566. <https://doi.org/10.1093/nar/gkag566>
+13. Brown, M. R., Gonzalez de la Rosa, P. M., & Blaxter, M. (2025). tidk: a toolkit to rapidly identify telomeric repeats from genomic datasets. *Bioinformatics*, 41(2), btaf049. <https://doi.org/10.1093/bioinformatics/btaf049>
+14. Buchfink, B., et al. (2021). Sensitive protein alignments at tree-of-life scale using DIAMOND. *Nature Methods*, 18(4), 366–368. <https://doi.org/10.1038/s41592-021-01101-x>
+15. Camacho, C., et al. (2009). BLAST+: architecture and applications. *BMC Bioinformatics*, 10, 421. <https://doi.org/10.1186/1471-2105-10-421>
+16. Cantalapiedra, C. P., et al. (2021). eggNOG-mapper v2: functional annotation, orthology assignments, and domain prediction at the metagenomic scale. *Molecular Biology and Evolution*, 38(12), 5825–5829. <https://doi.org/10.1093/molbev/msab293>
+17. Červenák, F., Sepšiová, R., Nosek, J., & Tomáška, Ľ. (2021). Step-by-step evolution of telomeres: lessons from yeasts. *Genome Biology and Evolution*, 13(2), evaa268. <https://doi.org/10.1093/gbe/evaa268>
+18. Chan, P. P., et al. (2021). tRNAscan-SE 2.0: improved detection and functional classification of transfer RNA genes. *Nucleic Acids Research*, 49(16), 9077–9096. <https://doi.org/10.1093/nar/gkab688>
+19. Chen, S. (2023). Ultrafast one-pass FASTQ data preprocessing, quality control, and deduplication using fastp. *iMeta*, 2(2), e107. <https://doi.org/10.1002/imt2.107>
+20. Chen, S. (2025). fastp 1.0: an ultra-fast all-round tool for FASTQ data quality control and preprocessing. *iMeta*, 4(5), e70078. <https://doi.org/10.1002/imt2.70078>
+21. Chen, S., et al. (2018). fastp: an ultra-fast all-in-one FASTQ preprocessor. *Bioinformatics*, 34(17), i884–i890. <https://doi.org/10.1093/bioinformatics/bty560>
+22. Cheng, H., et al. (2021). Haplotype-resolved de novo assembly using phased assembly graphs with hifiasm. *Nature Methods*, 18(2), 170–175. <https://doi.org/10.1038/s41592-020-01056-5>
+23. Cheng, H., et al. (2022). Haplotype-resolved assembly of diploid genomes without parental data. *Nature Biotechnology*, 40(9), 1332–1335. <https://doi.org/10.1038/s41587-022-01261-x>
+24. Cheng, H., et al. (2024). Scalable telomere-to-telomere assembly for diploid and polyploid genomes with double graph. *Nature Methods*, 21(6), 967–970. <https://doi.org/10.1038/s41592-024-02269-8>
+25. Danecek, P., et al. (2021). Twelve years of SAMtools and BCFtools. *GigaScience*, 10(2), giab008. <https://doi.org/10.1093/gigascience/giab008>
+26. De Coster, W., & Rademakers, R. (2023). NanoPack2: population-scale evaluation of long-read sequencing data. *Bioinformatics*, 39(5), btad311. <https://doi.org/10.1093/bioinformatics/btad311>
+27. Donath, A., Jühling, F., Al-Arab, M., Bernhart, S. H., Reinhardt, F., Stadler, P. F., Middendorf, M., & Bernt, M. (2019). Improved annotation of protein-coding genes boundaries in metazoan mitochondrial genomes. *Nucleic Acids Research*, 47(20), 10543–10552. <https://doi.org/10.1093/nar/gkz833> (MITOS2)
+28. Eddy, S. R. (2011). Accelerated profile HMM searches. *PLOS Computational Biology*, 7(10), e1002195. <https://doi.org/10.1371/journal.pcbi.1002195>
+29. Edgar, R. C. (2016). SINTAX: a simple non-Bayesian taxonomy classifier for 16S and ITS sequences. *bioRxiv*, 074161. <https://doi.org/10.1101/074161>
+30. Edman, J. C. (1992). Isolation of telomerelike sequences from *Cryptococcus neoformans* and their use in high-efficiency transformation. *Molecular and Cellular Biology*, 12(6), 2777–2783. <https://doi.org/10.1128/mcb.12.6.2777-2783.1992>
+31. Ewels, P., et al. (2016). MultiQC: summarize analysis results for multiple tools and samples in a single report. *Bioinformatics*, 32(19), 3047–3048. <https://doi.org/10.1093/bioinformatics/btw354>
+32. Flynn, J. M., et al. (2020). RepeatModeler2 for automated genomic discovery of transposable element families. *Proceedings of the National Academy of Sciences*, 117(17), 9451–9457. <https://doi.org/10.1073/pnas.1921046117>
+33. Frith, M. C. (2011). A new repeat-masking method enables specific detection of homologous sequences. *Nucleic Acids Research*, 39(4), e23. <https://doi.org/10.1093/nar/gkq1212>
+34. Gabriel, L., Becker, F., Hoff, K. J., & Stanke, M. (2024). Tiberius: end-to-end deep learning with an HMM for gene prediction. *Bioinformatics*, 40(12), btae685. <https://doi.org/10.1093/bioinformatics/btae685>
+35. The Gene Ontology Consortium. (2026). The Gene Ontology knowledgebase in 2026. *Nucleic Acids Research*, 54(D1), D1779–D1792. <https://doi.org/10.1093/nar/gkaf1292>
+36. Grasso, V., Palermo, S., Sierotzki, H., Garibaldi, A., & Gisi, U. (2006). Cytochrome *b* gene structure and consequences for resistance to Qo inhibitor fungicides in plant pathogens. *Pest Management Science*, 62(6), 465–472. <https://doi.org/10.1002/ps.1236>
+37. Haas, B. J., et al. (2008). Automated eukaryotic gene structure annotation using EVidenceModeler and the Program to Assemble Spliced Alignments. *Genome Biology*, 9(1), R7. <https://doi.org/10.1186/gb-2008-9-1-r7>
+38. Huerta-Cepas, J., et al. (2019). eggNOG 5.0: a hierarchical, functionally and phylogenetically annotated orthology resource based on 5090 organisms and 2502 viruses. *Nucleic Acids Research*, 47(D1), D309–D314. <https://doi.org/10.1093/nar/gky1085>
+39. Jones, P., et al. (2014). InterProScan 5: genome-scale protein function classification. *Bioinformatics*, 30(9), 1236–1240. <https://doi.org/10.1093/bioinformatics/btu031>
+40. Katoh, K., & Standley, D. M. (2013). MAFFT multiple sequence alignment software version 7: improvements in performance and usability. *Molecular Biology and Evolution*, 30(4), 772–780. <https://doi.org/10.1093/molbev/mst010>
+41. Kolmogorov, M., et al. (2019). Assembly of long, error-prone reads using repeat graphs. *Nature Biotechnology*, 37(5), 540–546. <https://doi.org/10.1038/s41587-019-0072-8>
+42. Korf, I. (2004). Gene finding in novel genomes. *BMC Bioinformatics*, 5, 59. <https://doi.org/10.1186/1471-2105-5-59>
+43. Laetsch, D. R., & Blaxter, M. L. (2017). BlobTools: interrogation of genome assemblies. *F1000Research*, 6, 1287. <https://doi.org/10.12688/f1000research.12232.1>
+44. Langmead, B., & Salzberg, S. L. (2012). Fast gapped-read alignment with Bowtie 2. *Nature Methods*, 9(4), 357–359. <https://doi.org/10.1038/nmeth.1923>
+45. Langmead, B., et al. (2019). Scaling read aligners to hundreds of threads on general-purpose processors. *Bioinformatics*, 35(3), 421–432. <https://doi.org/10.1093/bioinformatics/bty648>
+46. Levis, C., Giraud, T., Dutertre, M., Fortini, D., & Brygoo, Y. (1997). Telomeric DNA of *Botrytis cinerea*: a useful tool for strain identification. *FEMS Microbiology Letters*, 157(2), 267–272. <https://doi.org/10.1111/j.1574-6968.1997.tb12783.x>
+47. Li, H. (2013). Aligning sequence reads, clone sequences and assembly contigs with BWA-MEM. *arXiv*, 1303.3997. <https://doi.org/10.48550/arXiv.1303.3997>
+48. Li, H. (2018). Minimap2: pairwise alignment for nucleotide sequences. *Bioinformatics*, 34(18), 3094–3100. <https://doi.org/10.1093/bioinformatics/bty191>
+49. Li, H. (2021). New strategies to improve minimap2 alignment accuracy. *Bioinformatics*, 37(23), 4572–4574. <https://doi.org/10.1093/bioinformatics/btab705>
+50. Li, H. (2023). Protein-to-genome alignment with miniprot. *Bioinformatics*, 39(1), btad014. <https://doi.org/10.1093/bioinformatics/btad014>
+51. Lomsadze, A., et al. (2005). Gene identification in novel eukaryotic genomes by self-training algorithm. *Nucleic Acids Research*, 33(20), 6494–6506. <https://doi.org/10.1093/nar/gki937>
+52. Lue, N. F. (2021). Duplex telomere-binding proteins in fungi with canonical telomere repeats: new lessons in the rapid evolution of telomere proteins. *Frontiers in Genetics*, 12, 638790. <https://doi.org/10.3389/fgene.2021.638790>
+53. Lyčka, M., Bubeník, M., Závodník, M., Peska, V., Fajkus, P., Demko, M., Fajkus, J., & Fojtová, M. (2024). TeloBase: a community-curated database of telomere sequences across the tree of life. *Nucleic Acids Research*, 52(D1), D311–D321. <https://doi.org/10.1093/nar/gkad672>
+54. Majoros, W. H., et al. (2004). TigrScan and GlimmerHMM: two open source ab initio eukaryotic gene-finders. *Bioinformatics*, 20(16), 2878–2879. <https://doi.org/10.1093/bioinformatics/bth315>
+55. McEachern, M. J., & Blackburn, E. H. (1994). A conserved sequence motif within the exceptionally diverse telomeric sequences of budding yeasts. *Proceedings of the National Academy of Sciences USA*, 91(8), 3453–3457. <https://doi.org/10.1073/pnas.91.8.3453>
+56. Mikheenko, A., et al. (2018). Versatile genome assembly evaluation with QUAST-LG. *Bioinformatics*, 34(13), i142–i150. <https://doi.org/10.1093/bioinformatics/bty266>
+57. Mölder, F., et al. (2021). Sustainable data analysis with Snakemake. *F1000Research*, 10, 33. <https://doi.org/10.12688/f1000research.29032.2>
+58. Morgulis, A., et al. (2008). Database indexing for production MegaBLAST searches. *Bioinformatics*, 24(16), 1757–1764. <https://doi.org/10.1093/bioinformatics/btn322>
+59. Nawrocki, E. P., & Eddy, S. R. (2013). Infernal 1.1: 100-fold faster RNA homology searches. *Bioinformatics*, 29(22), 2933–2935. <https://doi.org/10.1093/bioinformatics/btt509>
+60. Okonechnikov, K., et al. (2016). Qualimap 2: advanced multi-sample quality control for high-throughput sequencing data. *Bioinformatics*, 32(2), 292–294. <https://doi.org/10.1093/bioinformatics/btv566>
+61. Ontiveros-Palacios, N., et al. (2025). Rfam 15: RNA families database in 2025. *Nucleic Acids Research*, 53(D1), D258–D267. <https://doi.org/10.1093/nar/gkae1023>
+62. Oxford Nanopore Technologies. *Medaka*. <https://github.com/nanoporetech/medaka>
+63. Palmer, J. M., & Stajich, J. (2020). *Funannotate v1.8.1: eukaryotic genome annotation*. Zenodo. <https://doi.org/10.5281/zenodo.1134477>
+64. Podlevsky, J. D., Bley, C. J., Omana, R. V., Qi, X., & Chen, J. J.-L. (2008). The Telomerase Database. *Nucleic Acids Research*, 36(Database issue), D339–D343. <https://doi.org/10.1093/nar/gkm700>
+65. Prjibelski, A., et al. (2020). Using SPAdes de novo assembler. *Current Protocols in Bioinformatics*, 70(1), e102. <https://doi.org/10.1002/cpbi.102>
+66. Quijada, N. M., et al. (2026). *ChroQueTas* (version 1.0.1). <https://github.com/nmquijada/ChroQueTas>
+67. Rawlings, N. D., et al. (2014). MEROPS: the database of proteolytic enzymes, their substrates and inhibitors. *Nucleic Acids Research*, 42(D1), D503–D509. <https://doi.org/10.1093/nar/gkt953>
+68. Rice, P., Longden, I., & Bleasby, A. (2000). EMBOSS: the European Molecular Biology Open Software Suite. *Trends in Genetics*, 16(6), 276–277. <https://doi.org/10.1016/S0168-9525(00)02024-2>
+69. Rognes, T., et al. (2016). VSEARCH: a versatile open source tool for metagenomics. *PeerJ*, 4, e2584. <https://doi.org/10.7717/peerj.2584>
+70. Sepsiova, R., Necasova, I., Willcox, S., Prochazkova, K., Gorilak, P., Nosek, J., Griffith, J. D., & Tomaska, L. (2016). Evolution of telomeres in *Schizosaccharomyces pombe* and its possible relationship to the diversification of telomere binding proteins. *PLoS ONE*, 11(4), e0154225. <https://doi.org/10.1371/journal.pone.0154225>
+71. Shen, W., Le, S., Li, Y., & Hu, F. (2016). SeqKit: a cross-platform and ultrafast toolkit for FASTA/Q file manipulation. *PLOS ONE*, 11(10), e0163962. <https://doi.org/10.1371/journal.pone.0163962>
+72. Slater, G. S. C., & Birney, E. (2005). Automated generation of heuristics for biological sequence comparison. *BMC Bioinformatics*, 6, 31. <https://doi.org/10.1186/1471-2105-6-31> (Exonerate)
+73. Smit, A. F. A., Hubley, R., & Green, P. *RepeatMasker*. <http://www.repeatmasker.org>
+74. Stanke, M., et al. (2006). AUGUSTUS: ab initio prediction of alternative transcripts. *Nucleic Acids Research*, 34(Web Server issue), W435–W439. <https://doi.org/10.1093/nar/gkl200>
+75. Stanke, M., et al. (2008). Using native and syntenically mapped cDNA alignments to improve de novo gene finding. *Bioinformatics*, 24(5), 637–644. <https://doi.org/10.1093/bioinformatics/btn013>
+76. Sun, Q., Wang, H., Tao, S., & Xi, X. (2023). Large-scale detection of telomeric motif sequences in genomic data using TelFinder. *Microbiology Spectrum*, 11(2), e03928-22. <https://doi.org/10.1128/spectrum.03928-22>
+77. Tegenfeldt, F., et al. (2025). OrthoDB and BUSCO update: annotation of orthologs with wider sampling of genomes. *Nucleic Acids Research*, 53(D1), D516–D522. <https://doi.org/10.1093/nar/gkae987>
+78. Ter-Hovhannisyan, V., et al. (2008). Gene prediction in novel fungal genomes using an ab initio algorithm with unsupervised training. *Genome Research*, 18(12), 1979–1990. <https://doi.org/10.1101/gr.081612.108>
+79. Teufel, F., et al. (2022). SignalP 6.0 predicts all five types of signal peptides using protein language models. *Nature Biotechnology*, 40(7), 1023–1025. <https://doi.org/10.1038/s41587-021-01156-3>
+80. The UniProt Consortium. (2025). UniProt: the Universal Protein Knowledgebase in 2025. *Nucleic Acids Research*, 53(D1), D609–D617. <https://doi.org/10.1093/nar/gkae1010>
+81. Vallières, C., Trouillard, M., Dujardin, G., & Meunier, B. (2011). Deleterious effect of the Qo inhibitor compound resistance-conferring mutation G143A in the intron-containing cytochrome *b* gene and mechanisms for bypassing it. *Applied and Environmental Microbiology*, 77(6), 2088–2093. <https://doi.org/10.1128/AEM.02548-10>
+82. Wheeler, T. J., & Eddy, S. R. (2013). nhmmer: DNA homology search with profile HMMs. *Bioinformatics*, 29(19), 2487–2489. <https://doi.org/10.1093/bioinformatics/btt403>
+83. Wick, R. R. *Filtlong*. <https://github.com/rrwick/Filtlong>
+84. Wick, R. R., & Holt, K. E. (2022). Polypolish: short-read polishing of long-read bacterial genome assemblies. *PLOS Computational Biology*, 18(1), e1009802. <https://doi.org/10.1371/journal.pcbi.1009802>
+85. Zdouc, M. M., et al. (2025). MIBiG 4.0: advancing biosynthetic gene cluster curation through global collaboration. *Nucleic Acids Research*, 53(D1), D678–D690. <https://doi.org/10.1093/nar/gkae1115>
+86. Zhang, Z., et al. (2000). A greedy algorithm for aligning DNA sequences. *Journal of Computational Biology*, 7(1–2), 203–214. <https://doi.org/10.1089/10665270050081478>
+87. Zheng, J., et al. (2023). dbCAN3: automated carbohydrate-active enzyme and substrate annotation. *Nucleic Acids Research*, 51(W1), W115–W121. <https://doi.org/10.1093/nar/gkad328>
 
 ## References of the validation and benchmark pages { #validation-references }
 

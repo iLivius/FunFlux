@@ -188,7 +188,8 @@ def test_the_known_download_rules_are_found():
     # changed layout), the test above would pass on nothing. These rules download in
     # every FunFlux release and must be seen as downloading and local.
     expected = {"download_phix", "funannotate_db", "unite_db", "telomere_db", "tiberius_model",
-                "chroquetas_db", "antismash_db", "busco_data", "check_medaka_model"}
+                "chroquetas_db", "antismash_db", "busco_data", "check_medaka_model",
+                "mitochondrion_reference_data"}
     seen_local_downloaders = set()
     for smk_path in all_rule_files():
         file_local_names = local_names_of_file(smk_path)

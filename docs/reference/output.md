@@ -44,6 +44,7 @@ modes that write it.
 | `03.taxonomy/{sample}/{sample}_ITS_copies.txt` | How many rDNA units were found, and which records the length guard rejected. | all |
 | `04.annotation/{sample}/funannotate/annotate_results/` | The annotated genome: GenBank, GFF3, proteins, transcripts, and `.annotations.txt`, the functional annotation with one row per transcript. | all |
 | `04.annotation/{sample}/contigs_sort.fasta` | The genome as annotated. | all |
+| `04.annotation/{sample}/mitochondrion/{sample}_mito_summary.txt` | The annotation of the mitochondrial genome in plain sentences: the genes found and missing, the introns and what they hold, the tRNA and rRNA genes, and what to check. The tables beside it give the details. | screen |
 | `05.amr/{sample}/amr_summary.tsv` | The FungAMR mutations found in the genome, one row per target protein of the species, with a verdict on resistance and the drugs with evidence for and against it. | AMR |
 | `06.report/multiqc_report.html` | QUAST and BUSCO of every sample of the run on one page; in the read-based modes also the read QC (fastp, NanoPlot) and the mapping QC (Qualimap). | all |
 
@@ -66,7 +67,7 @@ label covers only `qualimap/`. A line without a label is written in every mode, 
 
 ```text
 <output_dir>/
-├── 00.resources/                        run-level material: databases, Tiberius model, SignalP 6 installation, ChroQueTas, a named BUSCO lineage
+├── 00.resources/                        run-level material: databases, Tiberius model, SignalP 6 installation, ChroQueTas, a named BUSCO lineage, the reference data of the mitochondrion annotation
 ├── 01.reads/{sample}/                   [illumina, longread, hybrid]
 ├── 02.assembly/{sample}/
 │   ├── contigs_final.fasta              nuclear genome
@@ -82,6 +83,7 @@ label covers only `qualimap/`. A line without a label is written in every mode, 
 │   └── eval/                            quast/, busco/, telomere_*, adapter_*, contig_summary*.tsv; qualimap/ [illumina, longread, hybrid]
 ├── 03.taxonomy/{sample}/                ITS windows, ITS sequences, UNITE classification
 ├── 04.annotation/{sample}/              masking, gene prediction, functional annotation
+│   └── mitochondrion/                   annotation of the mitochondrial genome   [screen]
 ├── 05.amr/{sample}/                     antifungal resistance mutations (ChroQueTas)   [AMR]
 ├── 06.report/                           MultiQC
 └── logs/                                one log per rule and sample; run_outcome.tsv, how each run ended; benchmarks/, time and memory of the main heavy steps
@@ -105,6 +107,7 @@ While the sample's genes are predicted, funannotate's temporary files take about
 | `00.resources/` | the BUSCO lineage data, when `parameters.busco.lineage` names a lineage | a few hundred MB |
 | `00.resources/` | ChroQueTas with its FungAMR database (AMR screen on) | 3 MB |
 | `00.resources/` | the telomere repeat database | 0.6 MB |
+| `00.resources/` | the reference data of the mitochondrion annotation | 5.2 MB |
 
 In the long-read modes, the kept long reads are the largest single item. Apart from them, the
 annotation and the assembly folder take most of a sample's space. The first keeps the
@@ -205,6 +208,11 @@ behind it change.
 | `chroquetas/LICENSE` | the licence of ChroQueTas and its database, CC BY-NC-ND 4.0 | `chroquetas_db` | deliverable | AMR |
 | `chroquetas/PROVENANCE.txt` | the three source addresses, the UTC date, the checksums, the species count and the licence | `chroquetas_db` | deliverable | AMR |
 | `chroquetas/ChroQueTas.sh.failed`, `chroquetas/db-v20250811.tgz.failed` | a download whose checksum did not match; absent otherwise | `chroquetas_db` | scratch | AMR |
+| `mitochondrion/proteins.faa` | the 3,891 reference proteins of the 15 mitochondrial protein genes from 295 fungal mitochondrial genomes, taken from MITOS2's reference data, set refseq89f, downloaded from `links.mitos2_refdata_link` after its SHA-256 matched `parameters.mitochondria.reference_data_sha256` (1.4 MB) | `mitochondrion_reference_data` | intermediate | screen |
+| `mitochondrion/rrna.cm` | the two rRNA models of the same data (2.9 MB) | `mitochondrion_reference_data` | intermediate | screen |
+| `mitochondrion/orf_families.hmm` | the 15 Pfam families of homing endonucleases, maturases and plasmid polymerases, copied from the Pfam file of the funannotate database (1.0 MB) | `mitochondrion_reference_data` | intermediate | screen |
+| `mitochondrion/PROVENANCE.txt` | source URL, UTC date, SHA-256, licence, number of proteins, Pfam release and the families copied | `mitochondrion_reference_data` | deliverable | screen |
+| `mitochondrion/refseq89f.download.tar.bz2` | the downloaded archive, MITOS2's `refseq89f.tar.bz2` under a name of its own; deleted once the files above are taken out of it, kept with `.failed` added to its name when its checksum does not match | `mitochondrion_reference_data` | scratch | screen |
 | `phix/` | `phix.fna.gz`, the PhiX genome from `links.phix_link`, still compressed, and its six bowtie2 index files `phix.*.bt2` | `download_phix`, `build_phix` | intermediate | illumina, hybrid |
 | `busco/lineages/<lineage>/` | the BUSCO dataset named in `parameters.busco.lineage`, downloaded once and read by every BUSCO job with `--offline` (a few hundred MB); later runs into the folder use the same release | `busco_data` | intermediate | all, with a named lineage |
 | `busco/file_versions.tsv` | BUSCO's list of the dataset versions it downloaded | `busco_data` | deliverable | all, with a named lineage |
@@ -212,7 +220,8 @@ behind it change.
 The folders named in `directories.unite_db` and `directories.antismash_db` are only read.
 `signalp6/package/` is licensed DTU material, so remove it from any copy of the output folder you
 share, as explained on [Licensing](../about/licensing.md). `chroquetas/` is CC BY-NC-ND 4.0
-material: it may be passed on unchanged, for non-commercial purposes and with credit.
+material: it may be passed on unchanged, for non-commercial purposes and with credit. The MITOS2
+files in `mitochondrion/` are CC BY 4.0: credit their authors when you pass them on.
 
 ## 01.reads
 
@@ -286,7 +295,7 @@ contig summary.
 | `contigs.list` | IDs of the kept contigs | `select_contigs` | deliverable |
 | `contigs_decontam.fasta` | the kept contigs | `select_contigs` | intermediate |
 | `{sample}_map.bam`, `{sample}_map.bam.bai` | the coverage track: the trimmed Illumina pairs (`illumina`, bowtie2) or the filtered long reads (`longread`, `hybrid`, minimap2) aligned to the draft; in `contigs` mode the contigs mapped to themselves, only because BlobTools needs a BAM, and the coverage BlobTools derives from it means nothing | `map_contigs` | kept in the read-based modes (Qualimap and `contig_depth` read it too); temporary in `contigs` mode |
-| `{sample}_depth.tsv` | the read depth of every contig, measured by `samtools coverage` from `{sample}_map.bam`: `#rname` (the contig), `startpos`, `endpos`, `numreads`, `covbases`, `coverage` (the percentage of the contig covered), `meandepth` (the mean read depth), `meanbaseq`, `meanmapq`. The depth in the contig summary is `meandepth`; FunFlux 2.0.0 took it from the coverage column of the BlobTools table, an estimate that can be several times too low with long reads. Not made in `contigs` mode, where no depth is measured | `contig_depth` | intermediate; `contig_summary` reads it |
+| `{sample}_depth.tsv` | the read depth of every contig, measured by `samtools coverage` from `{sample}_map.bam`: `#rname` (the contig), `startpos`, `endpos`, `numreads`, `covbases`, `coverage` (the percentage of the contig covered), `meandepth` (the mean read depth), `meanbaseq`, `meanmapq`. The depth in the contig summary is `meandepth`; FunFlux 2.0.0 took it from the coverage column of the BlobTools table, an estimate that can be several times too low with long reads. Not made in `contigs` mode, where no depth is measured | `contig_depth` | intermediate; `contig_summary` and `annotate_mitochondrion` read it |
 | `contigs.*.bt2` (six files) | the bowtie2 index of the draft | `index_contigs` | temporary (`illumina`) |
 | `blob.blobDB.json`, `blob.{sample}_map.bam.cov` | BlobTools database and coverage file | `blob_json` | temporary |
 
@@ -388,10 +397,12 @@ the logs, and the run continues.
 ## 04.annotation
 
 `04.annotation/` holds the annotation, in one folder per sample: the cleaned and renamed genome,
-the repeat masking, the gene prediction and the functional annotation. The methods are described
-on [Repeat masking](../analysis/repeat-masking.md),
-[Gene prediction](../analysis/gene-prediction.md) and
-[Functional annotation](../analysis/functional-annotation.md).
+the repeat masking, the gene prediction and the functional annotation and, where the screen runs,
+the annotation of the mitochondrial genome. The methods are described on
+[Repeat masking](../analysis/repeat-masking.md),
+[Gene prediction](../analysis/gene-prediction.md),
+[Functional annotation](../analysis/functional-annotation.md) and
+[The annotation of the mitochondrial genome](../analysis/mitochondria.md#annotation).
 
 | Path | Content | Written by | Status | Modes |
 |---|---|---|---|---|
@@ -416,6 +427,10 @@ on [Repeat masking](../analysis/repeat-masking.md),
 | `antismash/` | `index.html` (the cluster report), `antismash.gbk` (read by funannotate annotate when it holds a gene cluster), `antismash.json`, `antismash.zip`, `regions.js`, one `<scaffold>.regionNNN.gbk` per region; with no cluster there is no region file and `index.html` says `No results found on input.` | `antismash_annotation` | deliverable | all |
 | `signalp6/` | `prediction_results.txt` (read by funannotate annotate), `output.gff3`, `output.json`, `region_output.gff3`, `processed_entries.fasta`, `proteins.for_signalp.faa`, `.matplotlib/` | `signalp6_annotation` | deliverable | SignalP |
 | `.signalp6-{sample}.XXXXXX/` | SignalP working folder; it replaces `signalp6/` only after the result passed its checks | `signalp6_annotation` | scratch | SignalP |
+| `mitochondrion/{sample}_mito_summary.txt` | the annotation of the mitochondrial genome in plain sentences, with what to check; with no mitochondrial contig, why there is nothing | `annotate_mitochondrion` | deliverable | screen |
+| `mitochondrion/{sample}_mito_genes.tsv`, `_mito_introns.tsv`, `_mito_orfs.tsv`, `_mito_trnas.tsv`, `_mito_rrnas.tsv` | the protein genes, the introns, the ORFs with a domain of a homing endonuclease, maturase or polymerase, the tRNA genes and the rRNA genes, one row each; header lines only with no mitochondrial contig, or, for most tools, for the part whose tool failed ([The files](../analysis/mitochondria.md#annotation-files), [Messages](../analysis/mitochondria.md#annotation-messages)) | `annotate_mitochondrion` | deliverable | screen |
+| `mitochondrion/{sample}_mito_composition.tsv`, `_mito_codon_usage.tsv`, `_mito_gene_order.txt` | the base composition of the genome and its parts, the codon usage of the complete protein genes, and the order of the genes along each contig | `annotate_mitochondrion` | deliverable | screen |
+| `mitochondrion/tools/` | the tools' own outputs: the search sequences, miniprot's two alignment files (most of the folder's 17 MB), the tables of tRNAscan-SE and cmsearch, the file of the intron search (the search sequences, then each intron on its own), the ORFs and their domains, one log per tool run | `annotate_mitochondrion` | intermediate | screen |
 | `.annotation_complete.txt`, `.cleanup_complete.txt` | empty markers: funannotate annotate finished; the cleanup finished | `funannotate_annotation`, `cleanup` | intermediate | all |
 | `clean_*/`, `*.log`, `genome.fixedproducts` directly in this folder | funannotate scratch files, if any are left; listed in `logs/cleanup_{sample}.log` | | cleanup | all |
 
@@ -473,6 +488,7 @@ and memory the main heavy steps needed.
 | `telomere_db.log` | `telomere_db`: the download of the telomere repeat database and its checksum |
 | `univec_illumina.log` | `univec_illumina`: the download of UniVec, its checksum and the Illumina records kept |
 | `chroquetas_db.log` | `chroquetas_db`: the download of ChroQueTas and its database, the two checksums, the unpacking (AMR screen on) |
+| `mitochondrion_reference_data.log` | `mitochondrion_reference_data`: the download of MITOS2's reference data, its checksum, the NOTE line on the proteins taken out of it, and a WARNING for each Pfam family not found; `00.resources/mitochondrion/PROVENANCE.txt` lists the families copied (screen) |
 | `tiberius_model.log` | `tiberius_model`: the download of the Tiberius `fungi` model, its checksum and the unpacking (Tiberius on) |
 | `antismash_db.log` or `antismash_db_local.log` | the antiSMASH database rule of the run |
 | `install_signalp6.log` | the SignalP 6 installation |

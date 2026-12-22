@@ -218,11 +218,12 @@ links:
   tiberius_model_link: https://bioinf.uni-greifswald.de/bioinf/tiberius/models/fungi.tar.gz
   telomere_db_link: https://raw.githubusercontent.com/tolkit/a-telomeric-repeat-database/73c635c7b80e5ab369b4c7ec67d23db32dcaa1b8/data/telo_database_v2.tsv
   univec_link: https://ftp.ncbi.nlm.nih.gov/pub/UniVec/archive/10.1/UniVec
+  mitos2_refdata_link: https://zenodo.org/records/4284483/files/refseq89f.tar.bz2?download=1
   chroquetas_link: https://raw.githubusercontent.com/nmquijada/ChroQueTas/1aad051d6ad48f5e403636699d19095e655764f7
 ```
 
-The run stops when a link that the mode needs is missing. `univec_link` is the one exception: left
-out, it takes the address shown above.
+The run stops when a link that the mode needs is missing. `univec_link` and `mitos2_refdata_link`
+are the two exceptions: left out, each takes the address shown above.
 
 | Key | Default | Allowed values | Modes | What it does |
 |---|---|---|---|---|
@@ -232,6 +233,7 @@ out, it takes the address shown above.
 | `tiberius_model_link` | template URL | a URL of a `.tar.gz` archive holding one folder with the model files | all, and required unless `parameters.tiberius.mode` is `off` | The `fungi` model of the Tiberius gene finder, from its authors' server (about 30 MB). It is downloaded once per output folder, checked against [`parameters.tiberius.model_sha256`](#tiberius) and unpacked into `00.resources/tiberius/model/`. A mismatch stops the run before anything is unpacked. |
 | `telomere_db_link` | template URL | the URL of the tab-separated database file | all, and required | The telomere repeat database of tidk, `telo_database_v2.tsv` (0.6 MB), with the known telomere repeat units that the contig summary checks its candidates against. It is downloaded once per output folder into `00.resources/telomeres/` and checked against [`parameters.contig_summary.telomere_db_sha256`](#contig_summary), and a mismatch stops the run. The template address names one commit of the repository `tolkit/a-telomeric-repeat-database`, so the file behind it does not change ([Reference databases](../getting-started/databases.md#telomere-db)). |
 | `univec_link` | the address above | a URL of a UniVec FASTA file | all | NCBI's UniVec, build 10.1 in NCBI's archive (1.7 MB). Rule `univec_illumina` downloads it once per output folder into `00.resources/adapters/`, checks it against [`parameters.contig_summary.univec_sha256`](#contig_summary) and keeps the 151 Illumina adapter and primer records for the contig adapter screen; a mismatch stops the run ([Adapter trimming and the adapter screen](../methods/adapter-trimming.md#the-contig-adapter-screen)). |
+| `mitos2_refdata_link` | the address above | a URL of MITOS2's archive `refseq89f.tar.bz2`, such as another copy of it; a copy on this computer is written `file:///full/path/refseq89f.tar.bz2`, with any space in the path written `%20`, and is only read | every mode, where the screen runs | MITOS2's reference data for fungal mitochondrial genomes, set refseq89f (Zenodo record 4284483, about 2 MB, licence CC BY 4.0), with which the mitochondrial genome is annotated. Rule `mitochondrion_reference_data` downloads it once per output folder, checks it against [`parameters.mitochondria.reference_data_sha256`](#mitochondria), takes the proteins of the 15 protein genes and the two rRNA models out of it into `00.resources/mitochondrion/`, and deletes it. A mismatch stops the run ([The reference data](../analysis/mitochondria.md#annotation-reference-data)). FunFlux reads no other MITOS2 set. |
 | `chroquetas_link` | template URL | the raw-file address of one commit of the ChroQueTas repository on GitHub, without a file name | all, required when [`parameters.amr.chroquetas`](#amr) is `on` and not read when it is `off` | ChroQueTas 1.0.1 and its FungAMR database. Rule `chroquetas_db` downloads `bin/ChroQueTas.sh`, `FungAMR_db/db-v20250811.tgz` and `LICENSE` from this address once per output folder into `00.resources/chroquetas/`. It checks the script and the archive against `parameters.amr.chroquetas_script_sha256` and `chroquetas_db_sha256`, and a mismatch stops the run before anything runs or is unpacked ([Reference databases](../getting-started/databases.md#chroquetas)). |
 
 ## `resources`
@@ -405,6 +407,7 @@ parameters:
     min_assembler_coverage_ratio: 3.0
     very_strong_qcov: 70
     genetic_code: auto         # auto, or the number of an NCBI genetic code
+    reference_data_sha256: 4264d4933e6ddc754e30a5283a5ccc1733423b35c4ad70b1c5854a9941f739f6
 ```
 
 A direct hit is a BLAST hit whose title names a mitochondrial genome, and `qcovs` is the
@@ -416,7 +419,8 @@ percentage of the contig that its best direct hit covers.
 | `min_direct_blast_qcov` | 35 | a number above 0 and at most 100 | screen | Without assembler evidence (`illumina` and `contigs` mode, and the `hybrid` guide), a direct hit with `qcovs` at or above this value confirms the contig, and a weaker one makes it a `mitochondrial_candidate`. With assembler evidence, it is the minimum that depth or circularity must back up. |
 | `min_assembler_coverage_ratio` | 3.0 | a number above 0 | `longread`, `hybrid` | Contig depth divided by the median contig depth, as reported by the assembler (Flye depth, hifiasm `rd:i`). A direct hit at or above `min_direct_blast_qcov`, plus a ratio at or above this value or a clean circle (circular, not a repeat, not an alternative copy), confirms the contig. Another name, `min_flye_coverage_ratio`, is also accepted, with a NOTE. When both are set, `min_assembler_coverage_ratio` wins and the other is ignored without a message. |
 | `very_strong_qcov` | 70 | a number above 0 and at most 100 | `longread`, `hybrid` | A direct hit at or above this value confirms the contig without depth or circularity. |
-| `genetic_code` | `auto` | `auto` (any case, or an empty value), or the number of an NCBI genetic code, 1-6, 9-16 or 21-33 (7, 8 and 17-20 are not NCBI codes, and the programs that translate refuse them) | all | The genetic code of the mitochondrion. In FunFlux 2.2.0 one step reads it: the mitochondrial run of the AMR screen. With `auto` and the screen, rule `mitochondrial_genetic_code` looks the code up in the NCBI taxonomy for each sample: from the organism of the best direct hit, else from the species of the annotation table or its genus, else code 4, the code of most fungi, with a WARNING. Without the screen, `auto` gives code 3 to the four Saccharomycetaceae of the AMR database and code 4 to every other species. A number sets that code for every sample. See [The genetic code](../analysis/mitochondria.md#genetic-code). |
+| `genetic_code` | `auto` | `auto` (any case, or an empty value), or the number of an NCBI genetic code, 1-6, 9-16 or 21-33 (7, 8 and 17-20 are not NCBI codes, and the programs that translate refuse them) | all | The genetic code of the mitochondrion. In FunFlux 2.2.0 two steps read it: the annotation of the mitochondrial genome and the mitochondrial run of the AMR screen. With `auto` and the screen, rule `mitochondrial_genetic_code` looks the code up in the NCBI taxonomy for each sample: from the organism of the best direct hit, else from the species of the annotation table or its genus, else code 4, the code of most fungi, with a WARNING. Without the screen, `auto` gives code 3 to the four Saccharomycetaceae of the AMR database and code 4 to every other species. A number sets that code for every sample. See [The genetic code](../analysis/mitochondria.md#genetic-code). |
+| `reference_data_sha256` | the checksum of MITOS2's archive `refseq89f.tar.bz2` | 64 hexadecimal characters (capitals are accepted) | screen | The SHA-256 that the file downloaded from [`links.mitos2_refdata_link`](#links) must have, checked by rule `mitochondrion_reference_data` before it is used. A mismatch stops the run, and the file is kept with `.failed` added to its name, for you to look at; the next run downloads it again. The default address names a Zenodo record, whose files never change, and a copy of the archive at another address has the same checksum, so this stays as it is. FunFlux reads no MITOS2 set other than refseq89f. |
 
 The assembler evidence comes from the hifiasm or Flye assembly of `longread` and `hybrid` mode.
 `illumina` and `contigs` mode, and the guide screen of `hybrid`, give the screen none, so the last
@@ -444,8 +448,15 @@ When both keys give a number and the numbers differ, the run stops with
 
 A value of `genetic_code` that is not allowed stops the run with
 `[FunFlux] ERROR parameters.mitochondria.genetic_code: must be auto or the number of an NCBI genetic code: 1-6, 9-16 or 21-33 (got: <value>)`.
-A changed `genetic_code` re-runs `mitochondrial_genetic_code` and, when the AMR screen is on,
-`amr_chroquetas` and MultiQC; nothing else.
+A value of `reference_data_sha256` that is not 64 hexadecimal characters stops the run with
+`[FunFlux] ERROR parameters.mitochondria.reference_data_sha256: must be the SHA-256 checksum of MITOS2's refseq89f archive, 64 hexadecimal characters (got: <value>)`.
+
+A changed genetic code, reference data address or checksum re-runs only these steps:
+
+| Change | Re-runs |
+|---|---|
+| `genetic_code` | `mitochondrial_genetic_code`, then `annotate_mitochondrion` and, when the AMR screen is on, `amr_chroquetas` and MultiQC |
+| `links.mitos2_refdata_link` or `reference_data_sha256` | `mitochondrion_reference_data`, then `annotate_mitochondrion` of every sample |
 
 ### `busco`
 
@@ -708,9 +719,9 @@ A change re-runs the following steps:
 
 | Change | Re-runs |
 |---|---|
-| `mitochondria.genetic_code` (or the older `mito_genetic_code`) | with the contamination and mitochondrion screen, `mitochondrial_genetic_code`; then `amr_chroquetas` and MultiQC |
+| `mitochondria.genetic_code` (or the older `mito_genetic_code`) | with the contamination and mitochondrion screen, `mitochondrial_genetic_code` and `annotate_mitochondrion`; then `amr_chroquetas` and MultiQC |
 | `links.chroquetas_link`, `chroquetas_script_sha256` or `chroquetas_db_sha256` | `chroquetas_db`, then `amr_chroquetas` of every sample |
-| the species, column 2 of the annotation table | `amr_chroquetas` of that sample and, with the contamination and mitochondrion screen, its `mitochondrial_genetic_code`; also the gene prediction and everything after it, because funannotate reads the species too |
+| the species, column 2 of the annotation table | `amr_chroquetas` of that sample and, with the contamination and mitochondrion screen, its `mitochondrial_genetic_code` and `annotate_mitochondrion`; also the gene prediction and everything after it, because funannotate reads the species too |
 
 The `amr` keys and the link re-run only the AMR steps and the report, while a new species
 re-runs the whole annotation.

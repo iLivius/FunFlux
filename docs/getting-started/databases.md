@@ -22,6 +22,7 @@ provides the data, its version and its size.
 | [Tiberius model](#tiberius-model) | `links.tiberius_model_link`, `parameters.tiberius.model_sha256` | the link, unless `parameters.tiberius.mode` is `off` | the workflow, once per output folder | the `fungi` model of 8 February 2026 | 30 MB download, 31 MB unpacked |
 | [Telomere repeat database](#telomere-db) | `links.telomere_db_link`, `parameters.contig_summary.telomere_db_sha256` | yes | the workflow, once per output folder | `telo_database_v2.tsv` of tidk, at the commit the template link names | 0.6 MB |
 | [UniVec, for the adapter screen](#univec) | `links.univec_link`, `parameters.contig_summary.univec_sha256` | no (the template address is used when the key is missing) | the workflow, once per output folder | NCBI UniVec build 10.1; the 151 Illumina records are kept | 1.7 MB download, about 31 kB kept |
+| [MITOS2 reference data, for the mitochondrion annotation](#mitos2-refdata) | `links.mitos2_refdata_link`, `parameters.mitochondria.reference_data_sha256` | no (the template address and checksum are used when the keys are missing); read only where the screen runs | the workflow, once per output folder | MITOS2's set refseq89f for fungi (Zenodo record 4284483, version 0.3) | 2.0 MB download; 5.2 MB kept, with 15 Pfam families from the funannotate database |
 | [ChroQueTas and the FungAMR database](#chroquetas) | `links.chroquetas_link`, `parameters.amr.chroquetas_script_sha256`, `parameters.amr.chroquetas_db_sha256` | only with `parameters.amr.chroquetas: on` (off by default) | the workflow, once per output folder | ChroQueTas 1.0.1 and its database `db-v20250811` (57 species) | 29 kB script, 137 kB archive; 2.5 MB unpacked |
 | [BUSCO lineage datasets](#busco) | `parameters.busco.lineage` | no (default `auto`) | BUSCO, in every BUSCO job with `auto`; the workflow, once per output folder, for a named lineage | odb12 | per archive, e.g. eukaryota_odb12 29 MB, hypocreales_odb12 275 MB |
 | [PhiX genome](#phix) | `links.phix_link` | in `illumina` and `hybrid` | the workflow, once per output folder (`download_phix`) | GCF_000819615.1 | 2 kB |
@@ -510,6 +511,50 @@ whose description names Illumina as `00.resources/adapters/univec_illumina.fasta
 address points into NCBI's archive, so the file behind it does not change. A file that does not
 match the checksum stops the run with `[FunFlux] ERROR univec_illumina: ...`, and the download is
 kept with the suffix `.failed`.
+
+## MITOS2 reference data, for the mitochondrion annotation { #mitos2-refdata }
+
+The annotation of the mitochondrial genome finds the protein genes by aligning the proteins of the
+same genes from other fungi, and the rRNA genes with two models of their sequence and structure
+([The annotation of the mitochondrial genome](../analysis/mitochondria.md#annotation)). Both come
+from the reference data of MITOS2 (Donath et al. 2019), a program and web server that annotates
+mitochondrial genomes; FunFlux uses the data, not the program. Its set for fungi, refseq89f, holds
+3,891 proteins of the 15 protein genes from 295 fungal mitochondrial genomes, and the two rRNA
+models. It is published on Zenodo, record 4284483 (version 0.3 of 22 November 2020), under the
+licence CC BY 4.0.
+
+Rule `mitochondrion_reference_data` downloads the archive (2.0 MB) with `curl` from
+`links.mitos2_refdata_link`, once per output folder and only where the screen runs, and checks it
+against `parameters.mitochondria.reference_data_sha256` with `sha256sum -c`. It takes the proteins
+and the two models out of it into `00.resources/mitochondrion/`, and then deletes it. A Zenodo
+record never changes, so the check fails only on a download that was cut off or an address that
+points to other data. The run then stops with `[FunFlux] ERROR mitochondrion_reference_data: ...`,
+and the download is kept with the suffix `.failed`, for you to look at; the next run downloads the
+file again. Both keys may be left out of the configuration, and the template address and its
+checksum are then used. FunFlux reads only the set refseq89f: to fetch the same archive from
+another address, change only the link.
+
+The same rule copies the 15 Pfam families of homing endonucleases, maturases and plasmid
+polymerases from the Pfam file of the [funannotate database](#funannotate-db) (Pfam 38.2) with
+`hmmfetch`, so nothing is downloaded for them. The models of the group I and the
+group II intron, two models of Rfam 15.1 (RF00028 and RF00029, 0.2 MB, CC0), ship with FunFlux in
+`workflow/data/mitochondrion/`, because rfam.org serves only the models of its current release.
+
+There is no separate key for a local copy, because the link itself can name one. By default a
+run needs network access to `zenodo.org` once per output folder; `download_all` fetches the data
+in advance ([Preparation, on a computer with internet](../reference/running.md#cluster-preparation)).
+On a computer that never has internet, download `refseq89f.tar.bz2` from the Zenodo record
+elsewhere, copy it onto the computer that runs Snakemake, and point the link at the copy, with
+three slashes after `file:`, the full path, and any space in it written `%20`:
+
+```yaml
+links:
+  mitos2_refdata_link: file:///data/refseq89f.tar.bz2
+```
+
+The checksum stays as it is, and your copy is only read, never changed or deleted. Keep it with
+your other databases: every new output folder reads it again. Cite MITOS2's data as listed on
+[Citation and references](../about/citation.md).
 
 ## ChroQueTas and the FungAMR database { #chroquetas }
 

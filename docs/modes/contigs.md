@@ -174,7 +174,7 @@ what the run costs:
 |---|---|---|
 | A mitochondrial genome in your FASTA | goes through the nuclear gene predictor, although fungal mitochondria use a different genetic code (code 4 in most fungi, code 3 in *Saccharomyces cerevisiae* and related yeasts) | confirmed by BLAST and, with the default `separate_confirmed`, split off into `contigs_mitochondrial.fasta` |
 | Contaminants | not looked for | every contig gets a keep or remove decision; contigs are removed only when `parameters.decontamination.mode` is not `off` |
-| Jobs added per sample | none | 8 |
+| Jobs added | none | 11 per sample, and one per output folder |
 | Time added | none | nearly all of it BLAST, which took 33 to 51 minutes on 24 threads for the 42.6 Mb genome of the [validation runs](../about/validation.md); the self-mapping takes seconds |
 | `directories.blast_db` | not needed | required |
 
@@ -185,8 +185,8 @@ what the run costs:
     hour for a genome of about 40 Mb on 24 threads.
 
 `parameters.contigs.screen: true` runs the screen of the read-based modes on the supplied FASTA.
-`filter_contigs` then writes `contigs_filt.fasta` instead of `contigs_final.fasta`, and ten jobs
-per sample are added:
+`filter_contigs` then writes `contigs_filt.fasta` instead of `contigs_final.fasta`, and eleven
+jobs per sample are added, and one per output folder:
 
 | Rule | Does |
 |---|---|
@@ -199,6 +199,8 @@ per sample are added:
 | `separate_mitochondria` | splits `contigs_all.fasta` into `contigs_final.fasta` (nuclear) and `mitochondria/contigs_mitochondrial_uncut.fasta` |
 | `cut_mitochondria_to_one_copy` | compares each mitochondrial contig with itself and cuts it down to one copy of its genome where the evidence is clear, as in the long-read modes; writes `contigs_mitochondrial.fasta` and `mitochondria/mitochondrial_copies.tsv` ([One copy per contig](../analysis/mitochondria.md#one-copy)) |
 | `mitochondrial_genetic_code` | looks up the genetic code of the mitochondrion in the NCBI taxonomy, from the best BLAST hit of the confirmed contig or from the species; writes `mitochondria/mitochondrial_genetic_code.tsv` ([The genetic code](../analysis/mitochondria.md#genetic-code)) |
+| `mitochondrion_reference_data` | once per output folder: downloads MITOS2's reference data and takes the reference proteins and rRNA models out of it into `00.resources/mitochondrion/` |
+| `annotate_mitochondrion` | annotates the mitochondrial genome: its protein genes, introns, tRNA and rRNA genes, in `04.annotation/{sample}/mitochondrion/` ([The annotation of the mitochondrial genome](../analysis/mitochondria.md#annotation)) |
 
 In this mode BLAST therefore decides both the genus of each contig and whether it is
 mitochondrial.

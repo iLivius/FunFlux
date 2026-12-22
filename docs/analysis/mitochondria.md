@@ -4,10 +4,11 @@ A fungal mitochondrial genome, usually some tens of kb and present in many copie
 assembles as one more contig, or sometimes as two or more. This page describes how FunFlux
 recognises these contigs, sets them apart from the nuclear genome, cuts a contig that holds the
 genome more than once down to one copy, assembles the mitochondrion a second time from its own
-reads in the long-read modes, works out its genetic code, and reports each call. Read it to
-interpret `mitochondria/mitochondrial_screen.tsv`, `mitochondria/mitochondrial_copies.tsv`,
-`mitochondria/mitochondrial_choice.tsv` and `mitochondria/mitochondrial_genetic_code.tsv`, or to
-find out why no mitochondrion was split off.
+reads in the long-read modes, works out its genetic code, annotates its genes, and reports each
+call. Read it to interpret `mitochondria/mitochondrial_screen.tsv`,
+`mitochondria/mitochondrial_copies.tsv`, `mitochondria/mitochondrial_choice.tsv`,
+`mitochondria/mitochondrial_genetic_code.tsv` and the annotation in
+`04.annotation/{sample}/mitochondrion/`, or to find out why no mitochondrion was split off.
 
 With the default `parameters.mitochondria.mode: separate_confirmed`, FunFlux finds the
 mitochondrial contig with BLAST, protects it from removal by the contig selector, cuts it down to
@@ -15,15 +16,17 @@ one copy of the genome when it holds more and the evidence is clear, and writes 
 `contigs_mitochondrial.fasta`. In `longread` and `hybrid` mode, FunFlux also assembles the reads
 of the mitochondrion again, on their own, and writes that assembly instead when it is one
 closed circle of the same genome. QUAST, BUSCO, the ITS search and funannotate then read only the
-nuclear genome, `contigs_final.fasta`.
+nuclear genome, `contigs_final.fasta`, and the mitochondrial genome gets an annotation of its own
+([The annotation of the mitochondrial genome](#annotation)).
 
 The mitochondrion is kept apart because of the genetic code. The mitochondria of most fungi use
 genetic code 4, in which UGA codes for tryptophan. The mitochondria of *Saccharomyces cerevisiae*
 and related yeasts use code 3, which changes AUA and CUN too. The nuclear gene predictor reads UGA
 as a stop codon and calls false genes on a mitochondrial contig. Wherever the screen runs, FunFlux
-also looks up in the NCBI taxonomy which code the sample's mitochondrion uses, and the optional AMR
-screen translates the mitochondrial gene for cytochrome *b* with that code
-([The genetic code](#genetic-code)).
+also looks up in the NCBI taxonomy which code the sample's mitochondrion uses
+([The genetic code](#genetic-code)). The annotation of the mitochondrial genome translates its
+genes with that code, and so does the optional AMR screen for the mitochondrial gene for
+cytochrome *b*.
 
 !!! abstract "Terms used on this page"
 
@@ -45,6 +48,7 @@ screen translates the mitochondrial gene for cytochrome *b* with that code
     | **the choice** | rule `choose_mitochondrion`, after the second assembly: it keeps the second assembly when it passes five checks, and the cut otherwise |
     | **flag** | a word in the `flags` column of `mitochondrial_copies.tsv` or `mitochondrial_choice.tsv` that marks a finding to check by eye; each flag also prints a `[FunFlux] WARNING` line |
     | **genetic code** | the table that says which amino acid each codon stands for; NCBI numbers the codes in use, code 1 being the standard code, which the nuclear genes of most fungi use |
+    | **the annotation** | rule `annotate_mitochondrion`, and the files it writes in `04.annotation/{sample}/mitochondrion/`: the genes of the mitochondrial genome, found by comparison with the same genes of other fungi ([The annotation of the mitochondrial genome](#annotation)) |
     | **AMR screen** | the optional screen for mutations that make a fungus resistant to antifungal drugs, off by default: ChroQueTas translates the target genes, among them the mitochondrial gene for cytochrome *b*, and looks for known resistance mutations ([Antifungal resistance mutations](amr.md)) |
 
 ## Where it runs
@@ -64,7 +68,8 @@ The mitochondrion screen decides on the draft, before the contig selector runs, 
 filter cannot remove the mitochondrion before it is set apart. The split and the cut come last,
 after polishing, and in the long-read modes the second assembly and the choice follow them. The
 genetic code needs only the screen table, so it is worked out any time after
-`screen_mitochondria`. The steps, in order:
+`screen_mitochondria`. The annotation comes last, once the mitochondrial genome and its genetic
+code are ready. The steps, in order:
 
 | Step | Rule | Reads | Writes, in `02.assembly/{sample}/` |
 |---|---|---|---|
@@ -76,6 +81,8 @@ genetic code needs only the screen table, so it is worked out any time after
 | 6 | `cut_mitochondria_to_one_copy` | `mitochondria/contigs_mitochondrial_uncut.fasta`; `contigs_final.fasta`, to look for nuclear DNA in the mitochondrial contigs; `mitochondria/mitochondrial_screen.tsv`, for the assembler's mark of a circle | `contigs_mitochondrial.fasta` (in `longread` and `hybrid`: `mitochondria/contigs_mitochondrial_cut.fasta`), `mitochondria/mitochondrial_copies.tsv`, `mitochondria/mitochondrial_self_hits.tsv`, `mitochondria/mitochondrial_nuclear_hits.tsv` |
 | 7 | `longread` and `hybrid` only: `collect_mitochondrial_reads`, `subsample_mitochondrial_reads`, `assemble_mitochondrion`, the polishing of the second assembly where it runs, `choose_mitochondrion` | the long reads aligned to the draft, `contaminants/{sample}_map.bam` (the screen's [coverage track](decontamination.md#coverage-track)); the confirmed IDs; the cut's FASTA and table | `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_choice.tsv`, `mitochondria/reassembly/` ([A second assembly from the reads](#reassembly)) |
 | any time after 2 | `mitochondrial_genetic_code` | `mitochondria/mitochondrial_screen.tsv`; the NCBI taxonomy files `nodes.dmp` and `names.dmp` of the BLAST database folder; the species in the annotation table | `mitochondria/mitochondrial_genetic_code.tsv` ([The genetic code](#genetic-code)) |
+| once per output folder | `mitochondrion_reference_data` | MITOS2's reference data for fungi, downloaded; the Pfam file of the funannotate database | none here: `00.resources/mitochondrion/` ([The reference data](#annotation-reference-data)) |
+| 8 | `annotate_mitochondrion` | `contigs_mitochondrial.fasta`; the copy table, in `longread` and `hybrid` the choice table, and the genetic code table; in the modes with reads, the read depth of each draft contig, `contaminants/{sample}_depth.tsv`; the reference data | none here: `04.annotation/{sample}/mitochondrion/` ([The annotation of the mitochondrial genome](#annotation)) |
 
 In the long-read modes, `longread` and `hybrid`, Medaka (ONT samples, unless
 `medaka_model: false`) and Polypolish (`hybrid`) polish the kept contigs before
@@ -203,7 +210,9 @@ confirmed as before.
 
 The mitochondrion screen has four settings, under `parameters.mitochondria`. Two act wherever the
 screen runs, and two only where the assembler reports depth and circularity. A fifth,
-`genetic_code`, sets the genetic code of the mitochondrion ([The genetic code](#genetic-code)).
+`genetic_code`, sets the genetic code of the mitochondrion ([The genetic code](#genetic-code)), and
+a sixth, `reference_data_sha256`, is the checksum of the reference data of the annotation
+([The reference data](#annotation-reference-data)), which stays as it is.
 
 ```yaml
 parameters:
@@ -213,6 +222,7 @@ parameters:
     min_assembler_coverage_ratio: 3.0
     very_strong_qcov: 70
     genetic_code: auto                # auto, or the number of an NCBI genetic code
+    reference_data_sha256: 4264d4933e6ddc754e30a5283a5ccc1733423b35c4ad70b1c5854a9941f739f6
 ```
 
 | Key | Default | Allowed | Used in |
@@ -222,6 +232,7 @@ parameters:
 | `min_assembler_coverage_ratio` | 3.0 | number > 0 | `longread`, `hybrid` |
 | `very_strong_qcov` | 70 | number > 0 and ≤ 100 | `longread`, `hybrid` |
 | `genetic_code` | `auto` | `auto` (any case; an empty value too), or the number of an NCBI genetic code: 1-6, 9-16 or 21-33 | every mode: with the screen, rule `mitochondrial_genetic_code` reads it; without the screen, only the AMR screen does |
+| `reference_data_sha256` | the checksum of MITOS2's archive `refseq89f.tar.bz2` | 64 hexadecimal characters | every mode with the screen: rule `mitochondrion_reference_data` checks the download against it |
 
 With the screen on, the dry run prints the settings in use:
 
@@ -827,10 +838,11 @@ fourth it has two gap openings more. The second assembly is not yet tested on Pa
 ## The genetic code { #genetic-code }
 
 Rule `mitochondrial_genetic_code` works out which genetic code the sample's mitochondrion uses,
-and writes it to `mitochondria/mitochondrial_genetic_code.tsv`. In FunFlux 2.2.0 one step reads
-that table: the AMR screen, which translates the mitochondrial gene for cytochrome *b* with the
-code ([Two runs](amr.md#two-runs)). FunFlux does not annotate the mitochondrial genome, so with
-the AMR screen off, the default, the code is only recorded.
+and writes it to `mitochondria/mitochondrial_genetic_code.tsv`. Two steps read that table: the
+annotation of the mitochondrial genome, which finds and translates its genes with the code
+([The annotation of the mitochondrial genome](#annotation)), and, when it is on, the AMR screen,
+which translates the mitochondrial gene for cytochrome *b* with it
+([Two runs](amr.md#two-runs)).
 
 The rule runs only where the screen runs, because it reads the screen table
 ([Where it runs](#where-it-runs)). Without the screen, as in `contigs` mode by default, there is
@@ -884,8 +896,9 @@ A number in `genetic_code` is used as it is, for every sample of the run, and `s
 `setting`. The look-up still runs, and the console line and the `note` column say what it found,
 so that a slip in the number shows ([Messages](#genetic-code-messages)). With `auto`, each sample
 gets its own code, but a number cannot be set per sample: to give one sample of a mixed batch a
-number of its own, run it on its own, with its own configuration and output folder. A changed `genetic_code` runs the look-up again and, when the
-AMR screen is on, `amr_chroquetas` and the MultiQC report; nothing else.
+number of its own, run it on its own, with its own configuration and output folder. A changed
+`genetic_code` runs the look-up again, then `annotate_mitochondrion` and, when the AMR screen is
+on, `amr_chroquetas` and the MultiQC report; nothing else.
 
 The look-up reads `nodes.dmp` and `names.dmp`, the NCBI taxonomy files beside `core_nt`
 ([NCBI core_nt and taxonomy files](../getting-started/databases.md#core-nt)), so it needs nothing
@@ -984,10 +997,600 @@ NCBI taxonomy of July 2026, the look-up gives:
 
 Each look-up took 5 s, or 7 s for a synonym.
 
+## The annotation of the mitochondrial genome { #annotation }
+
+The nuclear gene predictors cannot annotate a mitochondrial genome: they know neither its genetic
+code nor its introns, which belong to group I or group II and splice by rules of their own. A
+fungal mitochondrial genome carries a well-known set of genes, though: up to 15 protein genes, the
+two rRNA genes and about 25 tRNA genes. FunFlux therefore finds them by comparison with the same
+genes of other fungi, with tools made to search for known genes, and writes the result to
+`04.annotation/{sample}/mitochondrion/`, next to the annotation of the nuclear genome but made
+apart from it.
+
+The result is an automatic draft. It shows what the genome holds, how its genes are split by
+introns and in which order they lie, but check it by hand before you publish it or submit it to a
+database; the summary file says so too. The annotation runs wherever the screen runs
+([Where it runs](#where-it-runs)), and no setting switches it off.
+
+!!! abstract "Terms used in this section"
+
+    | | |
+    |---|---|
+    | **protein genes** | the 15 genes the annotation looks for: `atp6`, `atp8` and `atp9` (subunits of ATP synthase), `cob` (cytochrome *b*), `cox1`, `cox2` and `cox3` (cytochrome *c* oxidase), `nad1` to `nad6` and `nad4l` (NADH dehydrogenase) and `rps3` (a protein of the ribosome) |
+    | **group I and group II introns** | the two kinds of intron in fungal mitochondrial genes. Both splice themselves out of the RNA, by rules unlike those of nuclear introns (GT…AG): before a group I intron the exon ends in T, and the intron ends in G; a group II intron starts with GTG, and its last two bases are AC or AT |
+    | **MITOS2** | a program and web server that annotates mitochondrial genomes ([Donath et al. 2019](../about/citation.md)). FunFlux uses only its reference data for fungi, the set called refseq89f, made from the fungal mitochondrial genomes of NCBI RefSeq release 89 |
+    | **Rfam, Pfam** | the databases of RNA families and of protein families. A model of a family describes what its members share, and cmsearch (for RNA) and hmmsearch (for proteins) find the members in a sequence |
+    | **ORF** | open reading frame: here, a stretch of at least 240 bases (80 codons) between two stop codons, in any of the six frames |
+    | **homing endonuclease, maturase** | proteins that many introns encode in an ORF of their own. A homing endonuclease cuts a copy of the gene that lacks the intron, so that the intron spreads into it; a maturase helps the intron to splice |
+    | **reference proteins** | the proteins of the 15 genes from 295 fungal mitochondrial genomes, from MITOS2's reference data ([The reference data](#annotation-reference-data)) |
+    | **gene model** | the exons of one protein gene, from its start codon to its stop codon, as the annotation places them |
+    | **mini-exon** | an exon of at most 30 bp, too short for the alignment of a protein to find on its own |
+    | **search sequence** | a circular contig followed by a copy of its first 50 kb, which the tools read so that a gene across position 1 is found whole ([Circular contigs](#annotation-circular)) |
+
+### What is found, and how { #annotation-how }
+
+| What | Tool | How |
+|---|---|---|
+| the protein genes, with their exons and introns | miniprot 0.14 | aligns the reference proteins to the contigs with the sample's genetic code. Its splice model, made for nuclear introns, is switched off; it is told instead where the group I and group II rules allow an intron to start or end, and to look for introns of up to 5 kb. A longer intron can still be found: the longest intron of the test genomes, 5.8 kb in `cob` of *Agaricus bitorquis*, was found whole. The best alignment of each gene becomes a gene model: the intron borders are moved to a nearby place that fits a splice rule, the start to a start codon and the end to a stop codon ([What to check](#annotation-checks)). miniprot runs twice. The first run gives the gene models, but folds a mini-exon into one long intron with the introns on either side of it. The second run, with a smaller penalty for an intron, finds these mini-exons, and only they are taken from it |
+| the tRNA genes | tRNAscan-SE 2.0.13, in its mode for organelles | each tRNA is named after the amino acid its anticodon stands for in the sample's genetic code: in code 4, `trnW(uca)` reads UGA, which stands for tryptophan |
+| the rRNA genes, `rns` and `rnl` (the RNAs of the small and the large subunit of the ribosome) | cmsearch (Infernal 1.1.5), with MITOS2's two rRNA models | a gene split by introns is found as several matches, one per piece. The matches of one model on one strand that lie at most 6 kb apart are joined into one gene; matches less than 150 bp apart count as one piece, and the gaps between the pieces are listed as the gene's introns |
+| the group of each intron | cmsearch, with Rfam's models of the group I intron (RF00028) and the group II intron (RF00029) | one cmsearch run searches both the contigs and each intron as a sequence of its own, read on the strand of its gene ([Circular contigs](#annotation-circular) says why it searches both). An intron is group I or group II when that model matches it with an E-value of 0.01 or less: in its own sequence, or in the contig on its strand with at least half of the match inside it. Of several such matches, the one with the lowest E-value counts. Without one, the intron is `unknown`. The models find the conserved core of an intron, so `unknown` does not mean that the intron belongs to neither group |
+| the ORFs of homing endonucleases, maturases and plasmid polymerases | getorf (EMBOSS 6.6.0), then hmmsearch (HMMER 3.4) | getorf lists every ORF, and hmmsearch looks in them for the domains of 15 Pfam families, with Pfam's own thresholds. Only the ORFs with such a domain are reported, each with the intron that holds it |
+
+From these, the annotation works out after which codon each intron of a protein gene lies, what
+each intron holds, the base composition, the codon usage and the order of the genes and, in the
+modes with reads, the copy number of the genome ([Copy number](#annotation-copy-number)). The
+tools run one after the other, each with up to 4 threads.
+
+### The reference data { #annotation-reference-data }
+
+Rule `mitochondrion_reference_data` prepares the reference data once per output folder, in
+`00.resources/mitochondrion/`; later runs into the same folder use them again.
+
+| File | Content | Comes from |
+|---|---|---|
+| `proteins.faa` | 3,891 proteins of the 15 protein genes from 295 fungal mitochondrial genomes, each named by gene, record and species: `>atp6|NC_037773:atp6-1-10784-11554|Russula_compacta` | MITOS2's reference data for fungi, set refseq89f ([Donath et al. 2019](../about/citation.md)): an archive of about 2 MB, downloaded from Zenodo (`links.mitos2_refdata_link`), checked against `parameters.mitochondria.reference_data_sha256` and deleted once the files are taken out |
+| `rrna.cm` | the two rRNA models, `rrnS-bact` and `rrnL-bact` | the same archive |
+| `orf_families.hmm` | the 15 Pfam families of homing endonucleases, maturases and plasmid polymerases | the Pfam file of the funannotate database, `Pfam-A.hmm`, from which hmmfetch copies them: nothing is downloaded for them |
+| `PROVENANCE.txt` | the address, the date of the download, the checksum, the licence, the number of proteins, the Pfam release and the families copied | written last, so it marks the data as complete |
+
+The 15 Pfam families are those of the homing endonucleases (LAGLIDADG_1, LAGLIDADG_2,
+LAGLIDADG_3, GIY-YIG, HNH, HNH_3 and Hom_end, with NUMOD1 and NUMOD3, DNA-binding parts that come
+with them), of the reverse transcriptases and maturases of group II introns (RVT_1, RVT_N, GIIM and
+Intron_maturas2) and of the DNA and RNA polymerases of mitochondrial plasmids that have joined the
+genome (DNA_pol_B_2 and RNA_pol). Rfam's two intron models are small and ship with FunFlux, in
+`workflow/data/mitochondrion/` (Rfam 15.1). FunFlux uses MITOS2's reference data, not the MITOS2
+program.
+
+The download needs internet once per output folder; `download_all` fetches it with the other
+downloads ([Preparation, on a computer with internet](../reference/running.md#cluster-preparation)).
+On a computer that never has internet, download `refseq89f.tar.bz2` elsewhere from
+[Zenodo record 4284483](https://doi.org/10.5281/zenodo.4284483), copy it onto the computer, and
+point the link at the copy, with three slashes after `file:`, the full path, and any space in it
+written `%20`: `links.mitos2_refdata_link: file:///data/refseq89f.tar.bz2`. The checksum stays as
+it is, and your copy is only read, never changed or deleted.
+When the data are ready, one line on the console says what they hold:
+
+```text
+[FunFlux] NOTE mitochondrion_reference_data: 3891 reference proteins of 15 genes from 295 fungal mitochondrial genomes, and the rRNA models rrnS-bact and rrnL-bact, taken from MITOS2's refseq89f data.
+```
+
+A download that does not match the checksum stops the run, and the file is kept, renamed with
+`.failed`:
+
+```text
+[FunFlux] ERROR mitochondrion_reference_data: the file downloaded from <address> does not match parameters.mitochondria.reference_data_sha256, so it was NOT used (details in <log>; the file is kept as <archive>.failed). The checksum is that of MITOS2's refseq89f archive, a Zenodo record whose files never change, so a mismatch means a cut-off download or an address that serves other data (an error page, another file). Run again to download it again; if it fails the same way, look at the kept file and at links.mitos2_refdata_link.
+```
+
+After a failed check, the next run downloads the file afresh; the `.failed` file is only kept for
+you to look at. FunFlux reads no MITOS2 set other than refseq89f: another archive stops the run
+with an ERROR line that asks whether it is MITOS2's refseq89f.
+
+A Pfam family that the funannotate database's Pfam file lacks, as a later Pfam release could
+rename one, gives a WARNING, and the ORFs with only that family's domain go unreported:
+`[FunFlux] WARNING mitochondrion_reference_data: the Pfam family <name> is not in <Pfam file>, so ORFs with only its domain will not be reported.`
+When none of the 15 is found, these 15 WARNING lines are followed by an ERROR line, and the run
+stops.
+
+### Circular contigs { #annotation-circular }
+
+Position 1 of a circular contig is only where the assembler opened the circle, and a gene can run
+across it. The tools read a contig as a straight line and would see such a gene as two pieces,
+one at each end. Each circular contig is therefore searched as its sequence followed by a copy of
+its first 50 kb, or of the whole contig when it is shorter: the search sequence. Every gene up to
+50 kb long lies whole somewhere in it; the longest gene of the test genomes, the `cox1` of
+*Agaricus bitorquis* with 19 introns, spans 30.2 kb. Then:
+
+- a gene that starts in the copy repeats one at the start of the contig, and is left out;
+- a gene that starts before the contig's end and runs into the copy crosses position 1. It is
+  reported once, with the positions beyond the end written as the positions they copy: its `end`
+  is smaller than its `start`, its exons or pieces are listed as stretches at both ends of the
+  contig, and its `check` or `note` column says `crosses position 1 of the circular contig`.
+
+Each intron is searched for Rfam's intron models twice, in one cmsearch run: within the search
+sequence, and as a sequence of its own. cmsearch first screens a sequence with quick filters, and
+whether a moderate match passes them depends on the sequence around it. In the tests, a group I
+match in an intron of `cox1` of B05.10 (E = 5e-08) was missed in the genome as the `hybrid` run
+assembled it ([below](#annotation-test-runs)), but found when that circle was opened elsewhere
+and in the intron on its own: an intron's own sequence is the same wherever the circle was
+opened. Searched on its own, on the other hand, an intron can lose a match that lies near one of
+its ends or that the filters let through only within the genome. On the 11
+[test genomes](#annotation-test-genomes), 19 introns had a match only within the genome, 9 only
+on their own, and 123 both ways, always to the same model, so each intron takes the best match of
+the two searches.
+
+The E-values of cmsearch grow with the length of the sequence searched, and those of hmmsearch
+with the number of ORFs. cmsearch is told the total length of the contigs, and hmmsearch the
+number of ORFs that start in them, so neither the copy added to a circular contig nor the introns
+added to the search as sequences of their own change the scale: the same score always gives the
+same E-value. A match at either end of an intron can still score lower when the intron is
+searched on its own, as the exon bases next to it are missing.
+
+Which contigs are circular comes from the earlier steps:
+
+| Contig | Read as circular when |
+|---|---|
+| the second assembly, kept by the choice (`kept` is `reassembly` in the [choice table](#the-choice-table)) | always: Flye closed it ([check 2](#reassembly-checks)) |
+| any other contig | its `circle` column in the [copy table](#the-copy-table) says `closed_by_assembler` or `shown_by_repeat`, and the cut left no extra copy, reversed piece or overlap of the ends in it: none of the flags `extra_copy_not_removed`, `reversed_piece_not_removed` and `end_overlap_not_removed` |
+
+Every other contig is read as linear: nothing is added to it, and a gene model that may be cut by
+one of its ends gets the status `partial` ([What to check](#annotation-checks)). A contig with one
+of these three flags, which the cut left holding more than one copy of part of the genome, is read
+as linear too. Its tRNA genes, rRNA matches and ORFs may then be listed twice, while each protein
+gene is listed once, at its best copy, and the summary says so in a note. The summary gives each
+contig's reading in a sentence, such as
+`ptg000027l (82375 bp): circular: it is the new assembly of the mitochondrial reads, which Flye closed into a circle.`
+
+A circular contig shorter than about 10 kb, such as a small plasmid, is a case the annotation does
+not handle well: two matches of an rRNA model up to 6 kb apart are joined into one gene, so a match
+near the contig's end can be joined to the copy of a match near its start.
+
+### The files { #annotation-files }
+
+| File, in `04.annotation/{sample}/mitochondrion/` | Content |
+|---|---|
+| `{sample}_mito_summary.txt` | the annotation in plain sentences: the genome, its copy number and genetic code, the genes found and those missing, the introns, ORFs, tRNA and rRNA genes, notes and warnings. Read it first |
+| `{sample}_mito_genes.tsv` | the 15 protein genes, one row each, found or not, with their exons and what to check |
+| `{sample}_mito_introns.tsv` | the introns of the protein genes and of the rRNA genes: where each lies, its group and what it holds |
+| `{sample}_mito_orfs.tsv` | the ORFs with a domain of the 15 Pfam families |
+| `{sample}_mito_trnas.tsv` | the tRNA genes |
+| `{sample}_mito_rrnas.tsv` | the rRNA genes |
+| `{sample}_mito_composition.tsv` | the GC content and the strand skews of the whole genome and of its parts |
+| `{sample}_mito_codon_usage.tsv` | how often each codon is used in the complete protein genes |
+| `{sample}_mito_gene_order.txt` | the order of the genes along each contig |
+| `tools/` | the tools' own files: the search sequences (`search.fasta`), miniprot's alignments (`miniprot_base.gff`, `miniprot_sensitive.gff`), tRNAscan-SE's table and the structures of the tRNAs (`trnascan.txt`, `trnascan.ss`) and the file that tells it which codons the genetic code reads differently from the standard code (`trnascan_code.txt`; none for code 1), cmsearch's tables (`rrna.tbl`, `introns.tbl`) and the file of the intron search, the search sequences followed by each intron on its gene's strand (`introns.fasta`), the ORFs (`orfs.faa`) and their domains (`orfs.domtbl`), and one log per tool run |
+
+Positions count from 1, on the + strand of the contig, and `start` is the smaller of the two,
+except for a feature that crosses position 1 of a circular contig. With no mitochondrial contig,
+because none was confirmed or `parameters.mitochondria.mode` is `off` or `report`, the tables hold
+their header line only, and the summary says why.
+
+The summary of the B05.10 `hybrid` run described [below](#annotation-test-runs):
+
+```text
+Mitochondrial genome of B0510: automatic annotation by FunFlux.
+This is a draft, made by comparison with the genes of other fungi: check it by hand before you publish it or submit it to a database.
+
+Genome: 1 contig, 82375 bp in total, GC 29.9 %.
+  ptg000027l (82375 bp): circular: it is the new assembly of the mitochondrial reads, which Flye closed into a circle.
+Copy number: about 6 copies per nuclear genome (read depth 759x on the mitochondrial genome, against 117x, the median of the other contigs of the draft). A rough figure: the library preparation and, for long reads, the selection of long fragments change it.
+Genetic code: 4 (Mold Mitochondrial; Protozoan Mitochondrial; Coelenterate Mitochondrial; Mycoplasma; Spiroplasma), source: species (Botrytis cinerea).
+
+Protein genes: 15 of the 15 looked for (atp6, atp8, atp9, cob, cox1, cox2, cox3, nad1, nad2, nad3, nad4, nad4l, nad5, nad6 and rps3).
+  With something to check (column check of the genes table): cob, cox1, nad5 and rps3.
+Introns: 22 in 9 protein genes (atp6, atp9, cob, cox1, cox2, cox3, nad1, nad2 and nad4l), and 1 in the rRNA genes (borders approximate). Group I: 18; group II: 0; unknown: 5 (no Rfam match inside them).
+ORFs with a homing-endonuclease, maturase or polymerase domain: 25 (16 LAGLIDADG endonuclease and 9 GIY-YIG endonuclease); 20 of them inside introns.
+tRNA genes: 30, for 19 of the 20 amino acids (none for Cys).
+rRNA genes: rns and rnl found. Their ends are approximate.
+
+Notes:
+  cob intron 3 (after codon 143): right after codon 143 (glycine): the G143A change, which gives resistance to QoI fungicides (strobilurins), is not expected, as it would disrupt the splicing of this intron.
+```
+
+The columns of the tables:
+
+=== "Genes"
+
+    | Column | Content |
+    |---|---|
+    | `gene`, `product` | the gene's name and what it encodes |
+    | `status` | `complete`, a model that no contig end cuts and that is not a weak match: it can still lack a start or a stop codon, or hold a stop codon inside, as the `check` column then says; `partial`, a model that may be cut by the end of a linear contig; `weak_match`, a model that is probably not a gene and is not counted as one; `not_found`, no reference protein of the gene aligned, and the other columns are empty ([What to check](#annotation-checks)) |
+    | `contig`, `strand`, `start`, `end` | where the gene lies, from its first base to its last, introns included |
+    | `exons`, `introns` | how many |
+    | `exon_coordinates` | the exons as start-end, in the order of the + strand, separated by commas |
+    | `cds_length` | the coding sequence, the exons joined, in bases, with the stop codon |
+    | `protein_length` | in amino acids, without the stop |
+    | `start_codon`, `stop_codon` | the first and the last codon of the coding sequence |
+    | `closest_reference`, `reference_record` | the species and the GenBank record of the reference protein that aligned best |
+    | `identity_percent` | the share of identical amino acids in that alignment (%) |
+    | `reference_aligned` | the part of the reference protein that aligned: `1-256 of 256 aa (100 %)` |
+    | `check` | what was changed or found on the model, in phrases separated by semicolons, or `ok` ([What to check](#annotation-checks)) |
+
+=== "Introns"
+
+    | Column | Content |
+    |---|---|
+    | `gene`, `intron` | the gene that holds it, and its number in that gene, counted from the gene's start |
+    | `contig`, `strand`, `start`, `end`, `length` | where it lies |
+    | `position_in_gene` | for a protein gene, the codon the intron follows, `after codon 143`, with `(+1)` or `(+2)` when it falls one or two bases into the next codon; for an rRNA gene, the pieces it lies between, `between pieces 1 and 2` |
+    | `group` | `group I`, `group II` or `unknown`; `not searched` when cmsearch failed ([Messages](#annotation-messages)) |
+    | `group_evidence` | the Rfam match that gave the group, the best of the two searches, with its E-value: `Rfam RF00028 (group I intron), E = 6.5e-11`, or `-` |
+    | `borders_fit` | for a protein gene, the splice rule its borders fit: `group I rule`, `group II rule`, `both rules` or `neither rule: check by hand`; `-` for an rRNA gene |
+    | `contents` | the ORFs with a domain that lie mostly inside it on its strand, and the protein genes that lie mostly inside it on either strand, one on the other strand marked `(on the other strand)`; `none found`; `ORFs not searched` is added when getorf or hmmsearch failed, and `protein genes not searched` when miniprot's main run failed |
+    | `note` | for an rRNA gene, that its borders are approximate; for an intron of `cob` right after codon 143, a note on QoI fungicides ([What to check](#annotation-checks)); otherwise `-` |
+
+=== "ORFs"
+
+    | Column | Content |
+    |---|---|
+    | `orf` | its name, `ORF1`, `ORF2` and so on, in the order of the contigs and of the positions |
+    | `contig`, `strand`, `start`, `end` | where it lies, between its two stop codons |
+    | `length_aa` | its length in amino acids |
+    | `family` | one name, from its domains: `LAGLIDADG endonuclease`, `GIY-YIG endonuclease`, `reverse transcriptase or maturase`, `HNH endonuclease`, `homing endonuclease`, `endonuclease DNA-binding domain (NUMOD)`, `DNA polymerase (plasmid type)` or `RNA polymerase (plasmid type)` |
+    | `pfam_domains` | each Pfam family found in it, with the best E-value of its domains |
+    | `location` | the intron that holds it, `cox1 intron 3`, or `outside the introns of the genes found`; when the search for the protein or the rRNA genes failed, `not in an intron found (protein genes not searched)`, `not in an intron found (rRNA genes not searched)` or, when both failed, `not in an intron found (protein genes and rRNA genes not searched)`, as the ORF may lie in an intron of the genes not searched |
+
+    An ORF runs from stop codon to stop codon, so it is not a gene model. Many intron ORFs are read
+    in frame with the exon before the intron, from the gene's own start codon, and then the ORF
+    starts before the intron: in B05.10, the ORF in the intron of `nad2` starts 204 bases before
+    the gene.
+
+=== "tRNAs"
+
+    | Column | Content |
+    |---|---|
+    | `gene` | `trn`, the one-letter code of the amino acid and the anticodon in RNA letters: `trnW(uca)`; `X` in place of the letter when the amino acid is not known |
+    | `amino_acid` | as tRNAscan-SE gives it: `Trp`, `Leu` and so on; `Ile2`, an isoleucine tRNA with the anticodon CAU; `Undet` when tRNAscan-SE could not tell; `Sup` when the anticodon reads a stop codon of the genetic code |
+    | `anticodon` | as tRNAscan-SE writes it, in DNA letters |
+    | `contig`, `strand`, `start`, `end`, `length` | where it lies |
+    | `intron` | start-end of an intron inside the tRNA, or `-` |
+    | `score` | tRNAscan-SE's score |
+    | `note` | `tRNAscan-SE could not tell which amino acid it carries`, `its anticodon reads a stop codon of this genetic code`, `possibly a pseudogene (tRNAscan-SE)`, `crosses position 1 of the circular contig`, or `-` |
+
+=== "rRNAs"
+
+    | Column | Content |
+    |---|---|
+    | `gene`, `product` | `rns` (small subunit ribosomal RNA) or `rnl` (large subunit ribosomal RNA) |
+    | `status` | `gene`, the best set of matches of the model; `extra_match`, another set of matches of the same model elsewhere: a second copy, a piece, or a false match, to check by hand; `not_found`, no match with an E-value of 0.01 or less |
+    | `contig`, `strand`, `start`, `end` | where it lies, from its first piece to its last |
+    | `pieces`, `piece_coordinates` | how many pieces the gene was found in (matches less than 150 bp apart count as one), and where each lies; for a `gene` row, the gaps between the pieces are in the introns table |
+    | `score`, `evalue` | cmsearch's score, added up over the pieces, and the best E-value among them |
+    | `model_positions` | the part of the rRNA model the pieces cover, `1-1531` for the whole small subunit model |
+    | `note` | that the ends are approximate, how many pieces there are, and `crosses position 1 of the circular contig` where it applies |
+
+=== "Composition"
+
+    | Column | Content |
+    |---|---|
+    | `part` | `whole genome`, `protein-coding exons`, `introns`, `rRNA genes`, `tRNA genes`, `between the genes` and, with more than one contig, `contig <name>` for each |
+    | `length` | in bases |
+    | `gc_percent` | the GC content (%) |
+    | `at_skew`, `gc_skew` | (A − T) / (A + T) and (G − C) / (G + C): above 0, the strand read holds more A than T, or more G than C |
+
+    The whole genome and the stretches between the genes are read on the + strand of the
+    contigs; each gene, exon and intron on its own strand, as it is transcribed. An intron that
+    holds a gene, such as `rps3` in an intron of `rnl`, counts in both parts. When the search for
+    some genes failed, their part is left out; so is `introns` when the protein or the rRNA genes
+    were not searched, as it would hold only some of the introns, and so is `between the genes`,
+    which would then hold the genes not searched for.
+
+=== "Codon usage"
+
+    | Column | Content |
+    |---|---|
+    | `codon` | the codon |
+    | `amino_acid` | what it stands for in the sample's genetic code: `Trp` for TGA in code 4; `Stop` for the stop codons |
+    | `count` | how often it is used |
+    | `per_thousand` | per thousand codons; `-` for the stop codons |
+    | `rscu` | relative synonymous codon usage: the count divided by the count expected if every codon of the amino acid were used equally; 1 means no preference, above 1 a codon used more than its synonyms |
+
+    Only the genes with the status `complete` that end in a stop codon and hold no stop codon
+    inside are counted. Their start codons are left out, because an alternative start codon such
+    as TTG stands for methionine there, and their stop codons are counted apart. With no such
+    gene, the table holds its header line only.
+
+=== "Gene order"
+
+    One line per contig, with the protein, rRNA and tRNA genes in their order along it; a minus
+    sign marks a gene on the other strand. On a circular contig that holds `cox1`, the line starts
+    at `cox1` and follows the strand `cox1` lies on, so that genomes opened at different places,
+    or assembled on the other strand, give the same line. On any other contig it runs from the
+    contig's start along its + strand. When the search for some genes failed, a line at the top of
+    the file says which were not searched. B05.10:
+
+    ```text
+    ptg000027l (circular, 82375 bp; from cox1, on the strand of cox1):
+    cox1 nad4 cob atp9 trnR(ucu) nad1 atp8 atp6 trnK(uuu) trnG(ucc) trnD(guc) trnS(gcu) trnW(uca) nad2 nad3 cox2 nad4l nad5 rns trnY(gua) trnN(guu) trnR(ucg) nad6 trnV(uac) cox3 trnR(ucu) trnK(uuu) trnG(ucc) trnD(guc) trnS(gcu) trnW(uca) trnI(gau) trnS(uga) trnP(ugg) rnl rps3 trnT(ugu) trnE(uuc) trnM(cau) trnM(cau) trnL(uaa) trnA(ugc) trnF(gaa) trnL(uag) trnQ(uug) trnH(gug) trnM(cau)
+    ```
+
+### What to check { #annotation-checks }
+
+The `check` column of the genes table lists what was changed or found on each gene model. Some
+phrases only report what FunFlux did; others ask for a look.
+
+| Phrase in `check` | Meaning | What to do |
+|---|---|---|
+| `ok` | none of the phrases below applies: the model starts with a start codon and ends with a stop codon, with no stop codon in between. Two changes leave no phrase: an intron border moved to a nearby place that fits a splice rule, and a model shortened to its first stop codon in frame, when that stop lay in its last fifth | nothing |
+| `weak match only (identity <x>, <y> % of the reference aligned): probably not a real gene, or a poor model of a divergent one` | the identity times the share of the reference that aligned is below 0.25. The status is `weak_match`: the summary does not count the model as a gene, and its introns are not listed | check whether the fungus has the gene. *Saccharomyces* and its close relatives and the fission yeasts have no `nad` genes; on the test genomes, the matches miniprot found for them scored 0.14 to 0.19, and the real genes 0.29 or more, except the `rps3` of *Agaricus bitorquis*, which scored 0.20, as only the second half of the reference protein aligned |
+| `may be cut by the contig end (partial gene): ...` | linear contigs only: the model reaches within 100 bp of an end of the contig, or more than 10 % of the reference protein is missing at the side of the model that faces a contig end less than 5 kb away. The status is `partial`, and the phrase gives the reason | the rest of the gene may lie on another contig. A circle closed by the assembler, or by the second assembly in the long-read modes, avoids this |
+| `start moved to a start codon`, `end extended to the next stop codon` | the model did not start with ATG, or did not end with a stop codon. For the start, FunFlux looks for ATG up to 30 codons upstream, never past a stop codon, because nearly every fungal mitochondrial gene starts with ATG. When there is none and the model's first codon is no start codon of the genetic code at all, it looks there for another start codon, and failing that for ATG up to 10 codons downstream, within the first exon. For the end, it extends the model to the next stop codon, up to 100 codons downstream | usually right, because the reference proteins differ in length at their ends. Where the start matters, compare it with a close relative |
+| `no start codon at the start of the model`, `no stop codon at the end of the model` | none was found within that reach | check the start or the end by hand: a sequencing error that shifts the frame, a missed exon, or a gene with an unusual start |
+| `stop codon inside the gene (a frameshift, a missed exon, or a pseudogene)` | a stop codon in frame within the model | check by hand. A frameshift from a sequencing error is likelier in an assembly polished with long reads only |
+| `<N> bp gap between two exons joined (too short for an intron)` | the alignment left a gap of less than 150 bp between two exons, and joining them keeps the reading frame and adds no stop codon | nothing |
+| `<N> bp gap between two exons kept: check by hand` | a gap of less than 150 bp that could not be joined without breaking the frame or adding a stop codon | most likely a frameshift; check the bases there |
+| `first exon <start>-<end> dropped (inside <gene>)`, `last exon ... dropped (inside <gene>)` | a first or last exon shorter than 60 bp that lay mostly inside an exon of another gene (at least half of its bases), so the alignment had borrowed it from that gene; an exon that only touches another gene is kept (the stop codon of `nad4l`, for example, often shares a base with the start codon of `nad5`). When two genes each have such an exon mostly inside the other's, only the shorter of the two is dropped, and neither when both have the same length | nothing, unless the two genes really overlap |
+| `first exon ... dropped (its intron fits no splice rule)`, `last exon ...` | a first or last exon shorter than 100 bp, cut off from the rest of the model by an intron of 150 bp or more that fits neither splice rule, so the alignment had added it | nothing, as a rule: on the test genomes, every real end exon shorter than 100 bp had an intron that fits a rule |
+| `exon <start>-<end> dropped with it (<N> bp, part of a codon begun in the dropped exon)` | follows a `first exon ... dropped` phrase of the two rows above: the next exon had only 1 or 2 bases, all part of a codon begun in the dropped exon, so it was dropped too, and the model starts at the exon after it | nothing |
+| `<N> mini-exon(s) of at most 30 bp added from the sensitive alignment` | the second miniprot run found one or two mini-exons inside an intron of the model; the new introns fit a splice rule, and the reading frame is kept | nothing |
+| `crosses position 1 of the circular contig` | the gene runs across the point where the circle was opened | nothing: it is reported whole |
+| `no reference protein of this gene aligned` | status `not_found` | see below |
+
+A missing gene is not always an error. Some filamentous fungi carry `atp9` in the nucleus instead,
+*Podospora anserina* for example; *Saccharomyces*, its close relatives and the fission yeasts have
+no `nad` genes; and `rps3` is missing in some lineages. The summary repeats this under the genes
+not found.
+
+In the introns table:
+
+- **`borders_fit` is `neither rule: check by hand`**: the borders of the intron fit neither the
+  group I nor the group II rule, so one of them may be off by a few bases.
+- **`group` is `unknown`**: neither search found a significant Rfam match in the intron, in its
+  own sequence or in the contig. It may still be a group I or II intron: Rfam's models find the
+  conserved core, which an intron that has lost parts of it no longer matches.
+- **The introns of the rRNA genes** are the gaps between the pieces cmsearch found. Their borders
+  are approximate, and a gap can also be a part of the gene that cmsearch did not match.
+- **An intron of `cob` right after codon 143** gets a note. The G143A change in cytochrome *b*
+  makes plant pathogens resistant to the QoI fungicides (strobilurins). Where an intron follows
+  codon 143 directly, the change would hinder the splicing of the intron, and it has not been
+  found in fungi with such an intron (Grasso et al. 2006; Vallières et al. 2011 showed the effect
+  on splicing in *Saccharomyces cerevisiae*). B05.10 carries such an intron, as the
+  [worked example of the AMR page](amr.md#worked-example) explains. When codon 143 of the model is
+  not glycine, the note says that the codon numbering may be off.
+
+In the rRNA and tRNA tables:
+
+- **The ends of the rRNA genes are approximate.** On the test genomes most lay within 100 bp of
+  the recorded ends, a few several hundred bp off, and one 2.35 kb off, where cmsearch missed the
+  end of a gene in 10 pieces ([below](#annotation-test-genomes)).
+- **A tRNA with the anticodon CAU** can carry methionine or, after a change to its anticodon,
+  isoleucine. tRNAscan-SE calls the second `Ile2`, but sometimes `Met`: it did so for one tRNA
+  in each of *P. anserina* and *Schizosaccharomyces pombe*.
+- **In *Saccharomyces* and its relatives**, the tRNA that reads the CUN codons as threonine has an
+  anticodon loop of 8 bases instead of 7. tRNAscan-SE misreads its anticodon and calls it `Sup`.
+
+### Copy number { #annotation-copy-number }
+
+In the modes with reads, the summary gives the copy number of the mitochondrial genome: about
+how many copies of it there are per copy of the nuclear genome. It comes from the read depth that
+`contig_depth` measured on the draft ([Coverage track](decontamination.md#coverage-track)):
+
+- the depth of the mitochondrial genome is the number of read bases that fell on its contigs in
+  the draft, divided by the length of one copy of the genome, `contigs_mitochondrial.fasta`.
+  Dividing by one copy matters: a draft contig that holds the genome twice gets each read on one
+  of its two copies, so its own mean depth is half the genome's;
+- the depth of the nuclear genome is the median depth of the other contigs of the draft, weighted
+  by their length, so that a few short contigs of contaminants or repeats hardly move it.
+
+It is a rough figure: the library preparation changes it and, for long reads, so does the
+selection of long fragments. In `contigs` mode there are no reads, and the summary says
+`Copy number: not worked out (...)`.
+
+### Messages { #annotation-messages }
+
+The log, `logs/annotate_mitochondrion_{sample}.log`, ends with one NOTE line, and the rule copies
+it to the console. For the B05.10 `hybrid` run:
+
+```text
+[FunFlux] NOTE annotate_mitochondrion B0510: 15 of 15 protein genes, 23 introns, 25 ORFs with a domain, 30 tRNAs, rRNA genes: rns and rnl (genetic code 4; <output folder>/04.annotation/B0510/mitochondrion).
+```
+
+A sample without a mitochondrial contig gets
+`[FunFlux] NOTE annotate_mitochondrion <sample>: no mitochondrial contig, so nothing was annotated.`
+
+A tool that fails does not stop the run, because no other step reads the annotation. A WARNING
+line names the tool and its log in `tools/`, and says what is missing; the summary repeats it
+under `Warnings:`. What the tool would have found is left out, so that a search that failed is
+not mistaken for one that found nothing. When miniprot's main run, tRNAscan-SE, the rRNA search,
+getorf or hmmsearch fails:
+
+- a table that only this tool fills holds its header line only; in a table it shares with other
+  tools, its rows are left out or a column says so (the table below gives each case);
+- the summary says `not searched` for that part, and so does the NOTE line, as in
+  `protein genes not searched`;
+- when genes were not searched, the composition table leaves out their part (and `introns` when
+  they are the protein or the rRNA genes) and `between the genes`, and the gene order file says
+  at its top which genes were not searched; a failed ORF search changes neither file.
+
+When the sensitive miniprot run or the intron search fails, only what its row below says is
+missing.
+
+| Line | What is missing |
+|---|---|
+| `[FunFlux] WARNING annotate_mitochondrion <sample>: miniprot_base failed (exit status <N>); its messages are in <log>. The genes and codon usage tables keep their header line only, and the introns table lacks the introns of the protein genes.` | the protein genes, their introns and the codon usage; the `contents` of each rRNA intron add `protein genes not searched`, and the ORFs outside the rRNA introns read `not in an intron found (protein genes not searched)` |
+| `... miniprot_sensitive failed ... The protein genes lack the very short exons that only this run finds.` | the mini-exons. The introns on either side of a mini-exon are then listed as one longer intron, whose borders may fit no splice rule; so that gene has fewer introns, and its later introns get lower numbers, also in the `location` of the ORFs they hold |
+| `... trnascan failed ... The tRNA table keeps its header line only.` | the tRNA genes |
+| `... rrna failed ... The rRNA table keeps its header line only, and the introns table lacks the introns of the rRNA genes.` | the rRNA genes and their introns; the ORFs outside the protein-gene introns read `not in an intron found (rRNA genes not searched)` |
+| `... introns failed ... The group of every intron reads 'not searched'.` | the groups of the introns |
+| `... getorf failed ... The ORF table keeps its header line only.` | the ORFs; the `contents` of each intron add `ORFs not searched` |
+| `... hmmsearch failed ... The ORF table keeps its header line only.` | the same |
+| `... getorf does not know genetic code <N>, so no ORF was searched for; the ORF table keeps its header line only.` | the same. getorf knows the codes 1 to 6, 9 to 16 and 21 to 23, which include every code of fungal mitochondria |
+| `[FunFlux] WARNING annotate_mitochondrion <sample>: <N> ORF(s) in <output folder>/04.annotation/<sample>/mitochondrion/tools/orfs.faa name no known contig (the first: <name>), so they were left out.` | those ORFs and their domains. It should not happen, as getorf is told to keep the contig names as written: report it, with the log and `tools/orfs.faa` |
+
+`could not be started` takes the place of `failed (exit status <N>)` when the program is missing
+from the environment. Then delete the folder of the mitochondrion environment, which
+`--list-conda-envs` shows, so that Snakemake builds it again from its
+[pin file](../getting-started/installation.md#sdm-conda), the list of exact package versions.
+Otherwise read the tool's log and fix the cause. Either way, run the workflow again with
+`--forcerun annotate_mitochondrion`: the job ended without an error, so Snakemake does not repeat
+it on its own.
+
+A table of an earlier step that cannot be read stops the job with one line,
+`[FunFlux] ERROR annotate_mitochondrion <sample>: <file>: <problem>`, for example
+`the column(s) circle, flags are missing`. It means a table cut short, for example on a full disk,
+or changed by hand ([Troubleshooting](../troubleshooting.md#other-stops-in-the-shared-stages)).
+
+### Time, memory and disk { #annotation-resources }
+
+| Step | Time | Memory | Disk |
+|---|---|---|---|
+| `mitochondrion_reference_data`, once per output folder | 15 to 20 seconds in the tests, most of it the download of about 2 MB | small | 5.2 MB in `00.resources/mitochondrion/` |
+| `annotate_mitochondrion`, per sample | about 5 minutes for the 82 kb genome of B05.10 and 3.5 minutes for a 25 kb genome, with 4 threads | at most about 5 GB, nearly all of it for cmsearch with the rRNA models | about 17 MB per sample, nearly all of it miniprot's two alignment files in `tools/` |
+
+On a cluster, `annotate_mitochondrion` is a light step: it asks for no memory, and
+`--default-resources mem_mb=8000` covers it
+([How the settings reach Slurm](../reference/running.md#cluster-resources)).
+
+### On the public test data { #annotation-test-data }
+
+The annotation was tested in two ways: on 11 published mitochondrial genomes, against their
+published annotations, and within two runs of the whole workflow on public reads.
+
+#### The test genomes { #annotation-test-genomes }
+
+The 11 genomes come from four phyla and use four genetic codes, 1, 3, 4 and 16:
+
+| Species | Record | Length | Group | Code |
+|---|---|---|---|---|
+| *Podospora anserina* | NC_001329 | 100,314 bp | Ascomycota, Sordariomycetes | 4 |
+| *Fusarium graminearum* | NC_009493 | 95,676 bp | Ascomycota, Sordariomycetes | 4 |
+| *Neurospora crassa* | NC_026614 | 64,840 bp | Ascomycota, Sordariomycetes | 4 |
+| *Botrytis cinerea* B05.10 | KC832409 | 82,212 bp | Ascomycota, Leotiomycetes | 4 |
+| *Saccharomyces cerevisiae* | NC_001224 | 85,779 bp | Ascomycota, budding yeasts | 3 |
+| *Naumovozyma castellii* | NC_003920 | 25,753 bp | Ascomycota, budding yeasts | 3 |
+| *Schizosaccharomyces pombe* | NC_001326 | 19,431 bp | Ascomycota, fission yeasts | 4 |
+| *Agaricus bitorquis* | NC_077556 | 153,897 bp | Basidiomycota | 4 |
+| *Ganoderma lucidum* | NC_021750 | 60,635 bp | Basidiomycota | 4 |
+| *Rhizopus arrhizus* | NC_006836 | 54,178 bp | Mucoromycota | 1 |
+| *Rhizophydium* sp. 136 | NC_003053 | 68,834 bp | Chytridiomycota | 16 |
+
+Each genome was annotated as a closed circle, with the code of its record, and B05.10's genome
+also as 5 linear pieces of 1.8 to 42 kb, as a fragmented assembly would give it. The reference
+proteins of each genome were left out, so that no gene could be found by its own protein, and
+for *P. anserina*, *F. graminearum*, *N. crassa*, *S. cerevisiae* and *S. pombe* also those of
+the other genomes of the same family. *A. bitorquis* and B05.10 are not in MITOS2's data. The
+genes and introns were compared with the records, except the introns of B05.10, which were
+compared with an annotation of the same sequence by
+[MFannot](https://doi.org/10.3389/fpls.2023.1222186), a program made for the genomes of
+organelles: for the introns of B05.10, "the record" below means MFannot's annotation. In
+B05.10's GenBank record, 19 of the 20 introns start with GT and end with AG, the rule of nuclear
+introns, and only 4 fit the group I or II rule; in MFannot's annotation of the same sequence, 17
+of its 18 introns fit the group I or II rule.
+
+![Horizontal bars, one per test genome, splitting the introns of its protein genes in the record into those FunFlux placed exactly (blue), within 6 bases (aqua), further off (amber) and missed (grey), with the number of introns in the record, and of extra introns that the record lacks, after each bar. Most introns are placed exactly in every genome. The introns placed further off gather in Fusarium graminearum and Agaricus bitorquis, and the one missed intron is in B05.10 in 5 pieces.](../assets/benchmark/mito_introns_light.svg#only-light)
+![Horizontal bars, one per test genome, splitting the introns of its protein genes in the record into those FunFlux placed exactly (blue), within 6 bases (aqua), further off (amber) and missed (grey), with the number of introns in the record, and of extra introns that the record lacks, after each bar. Most introns are placed exactly in every genome. The introns placed further off gather in Fusarium graminearum and Agaricus bitorquis, and the one missed intron is in B05.10 in 5 pieces.](../assets/benchmark/mito_introns_dark.svg#only-dark)
+
+| Genome | Protein genes in the record | Found | Introns in the record | Placed exactly | Within 6 bases | Further off | Missed | Extra |
+|---|---|---|---|---|---|---|---|---|
+| *P. anserina* | 14 | 14 | 33 | 26 | 4 | 3 | 0 | 1 |
+| *F. graminearum* | 15 | 15 | 33 | 23 | 1 | 9 | 0 | 0 |
+| *N. crassa* | 14 | 14, and `rps3` | 9 | 7 | 1 | 1 | 0 | 1 |
+| *S. cerevisiae* | 8 | 8 | 12 | 9 | 3 | 0 | 0 | 0 |
+| *S. pombe* | 6 | 5, and `cox3` | 3 | 2 | 1 | 0 | 0 | 0 |
+| *A. bitorquis* | 15 | 14 | 47 | 31 | 7 | 9 | 0 | 0 |
+| *G. lucidum* | 15 | 15 | 11 | 8 | 3 | 0 | 0 | 0 |
+| *N. castellii* | 8 | 8 | 2 | 2 | 0 | 0 | 0 | 0 |
+| *R. arrhizus* | 14 | 14 | 9 | 8 | 1 | 0 | 0 | 0 |
+| *Rhizophydium* sp. 136 | 14 | 13 | 28 | 26 | 2 | 0 | 0 | 3 |
+| B05.10 | 15 | 15 | 18 | 17 | 0 | 1 | 0 | 3 |
+| B05.10 in 5 pieces | 15 | 15 | 18 | 16 | 0 | 1 | 1 | 3 |
+| **All** | **153** | **150** | **223** | **175** | **23** | **24** | **1** | **11** |
+
+- **Genes.** The three genes not found are `atp8` of *S. pombe*, `nad4l` of *Rhizophydium*, and
+  `rps3` of *A. bitorquis*, which got only a weak match. Two genes were found that the records
+  lack: `cox3` of *S. pombe*, which its record does not annotate (FunFlux's model is complete,
+  269 amino acids), and `rps3` of *N. crassa*, which its record calls a ribosomal protein S5.
+  The weak matches, which the tables do not count as genes, are left out: `nad2` and `nad5` in
+  *S. cerevisiae*, `nad5` in *N. castellii*, budding yeasts that have no `nad` genes, and that
+  `rps3`. Of the 150 genes found, 127 start at the recorded start codon and 140 end at the
+  recorded stop codon; 11 of the other 23 starts lie within 12 codons of the recorded one.
+- **Introns placed exactly.** Of the 198 recorded introns whose borders fit the group I or II
+  rule, 173 were placed exactly. FunFlux moves a border to a nearby place that fits a rule
+  whenever there is one, so it seldom matches a recorded border that fits neither: of the 25
+  such introns, it placed 2 exactly and 14 within 6 bases; these 14 are more than half of the 23
+  introns in the column `Within 6 bases`.
+- **Further off.** 13 of the 24 lie in the `cox1` genes of *F. graminearum* and
+  *A. bitorquis*, with 12 and 19 introns, where exons of 3 to 12 bp separate some of the introns.
+  An exon that short holds too few amino acids for the alignment to find, so the introns around
+  it are merged, or their borders are off. The one of B05.10 is MFannot's last `cox1` intron,
+  which FunFlux reads as two introns around an exon of 19 bp ([below](#annotation-test-runs)).
+- **Missed.** The one missed intron lies in `nad1` of B05.10 in 5 pieces, where a cut falls in
+  the intron and the gene is `partial`.
+- **Extra.** Introns that FunFlux found and the record lacks. 6 of the 11 are those of B05.10,
+  intact and in pieces: one in `nad2`, which the GenBank record has but MFannot's annotation
+  lacks; one in `nad4l`, at the same place as the recorded `nad4l` introns of *P. anserina*,
+  *F. graminearum* and *N. crassa*, with an ORF of a LAGLIDADG endonuclease; and one in `atp9`.
+- **Groups.** In the 11 genomes, with B05.10 intact, the records put 163 introns of protein genes
+  in group I or II. FunFlux gave 115 of them the record's group and 48 `unknown`; none got the
+  other group.
+
+The records list 270 tRNA genes; FunFlux found 268 of them and 2 that no record lists, in
+*G. lucidum* and *R. arrhizus*. The two not found are a feature of 5 bases in the record of
+*A. bitorquis*, too short for a tRNA gene, and one isoleucine tRNA of B05.10. For 260 of the 268
+the amino acid agrees. For 3 more, a tRNA with the anticodon UCA, the records give
+selenocysteine, where FunFlux gives tryptophan, which UGA stands for in code 4. The other 5 are
+the cases described under [What to check](#annotation-checks): two tRNAs with the anticodon CAU
+called `Met` instead of `Ile2`, the threonine tRNA of *S. cerevisiae* and *N. castellii* called
+`Sup`, and one tRNA of *A. bitorquis* that tRNAscan-SE called `Undet`.
+
+The rRNA genes are annotated in 9 of the records; those of *N. crassa* and B05.10 have none. Of
+their 36 ends, FunFlux placed 27 within 100 bp of the recorded end. The median distance was 9
+and 16 bp at the two ends of `rns`, and 30 and 77 bp at those of `rnl`. The largest distances
+were 304 bp at the start of the `rns` of *F. graminearum*, 226 bp at both ends of the `rns` of
+*A. bitorquis*, 525 bp at the start of its `rnl`, and 2,352 bp at the end of the `rnl` of
+*Rhizophydium*, which its record splits into 10 pieces: cmsearch did not find its last 2.35 kb.
+
+Each genome took 2 to 8 minutes with 2 threads, six genomes at a time, and at most about 5 GB of
+memory. The rules of the annotation were set on these genomes, so they may do better here than on
+genomes they have not seen.
+
+#### Two runs of the whole workflow { #annotation-test-runs }
+
+The annotation also ran at the end of two runs on public reads, and each result was compared with
+the published mitochondrial genome of the same strain:
+
+| | *Botrytis cinerea* B05.10, `hybrid` | *Cordyceps cateniannulata* GXU-8616, `longread` |
+|---|---|---|
+| Reads | the ONT and Illumina reads of the [validation page](../about/validation.md) | PacBio HiFi reads |
+| Mitochondrial genome | the second assembly: one circle of 82,375 bp | the second assembly: one circle of 24,597 bp |
+| Compared with | KC832409: its protein genes and introns as MFannot annotates them ([above](#annotation-test-genomes)), its tRNA genes as the GenBank record has them | PV936515, from the same isolate |
+| Protein genes | 15: the 14 of MFannot's annotation and `rps3` | 15, all in the record; 13 with exactly the record's exons |
+| Introns of the protein genes | 22: 17 of MFannot's 18 placed exactly; MFannot's last `cox1` intron read as two, around an exon of 19 bp; and 3 that MFannot's annotation lacks, in `nad2`, `nad4l` and `atp9` | none; the record has one, in `rps3` |
+| tRNA genes | 30 of the GenBank record's 31 | the record's 25, each within 2 bp |
+| Time | 5 minutes | 3.5 minutes |
+
+Both runs were made with a development version of FunFlux 2.2.0, whose screen table had no
+`best_mito_taxids` column, so the genetic code came from the species name (`source: species` in
+the summary [above](#annotation-files)). FunFlux 2.2.0 takes it from the best hit, which gives the
+same code 4 ([On the public test data](#genetic-code-test-data)).
+
+In B05.10, 13 of the 14 genes of MFannot's annotation start where MFannot's do: `cox1` starts 41
+codons earlier, at a codon that is not a start codon, and its `check` column says so. 10 of the 14
+end where MFannot's do. Three of the other four, `nad2`, `nad4l` and `atp9`, hold an intron that
+MFannot's annotation lacks, and MFannot's models end inside it; the fourth, `cox1`, ends 13 codons
+earlier. The last intron of MFannot's `cox1`, whose borders fit neither rule, FunFlux reads as two
+group I introns around an exon of 19 bp. These two and the introns of `nad2`, `nad4l` and `atp9`
+all match Rfam's group I model and have borders that fit the group I rule, and the GenBank record
+has the one of `nad2`. FunFlux's `nad4l`, 89 amino acids, has exons of the same lengths as the
+recorded `nad4l` of *P. anserina* and *N. crassa*, while MFannot's runs on into the intron as one
+exon of 143 amino acids. The tRNA gene not found is an isoleucine tRNA.
+
+In *C. cateniannulata*, `cox1` starts two codons earlier than in the record. `rps3` is one exon
+of 435 amino acids, which aligns with the whole `rps3` of *Cordyceps militaris* (86.7 % identity),
+where the record splits it into two exons with 224 amino acids in all. The record's two rRNA
+features are pieces of 121 and 112 bp. FunFlux finds `rns` whole, 1,490 bp, and `rnl` in three
+pieces, with an intron of 249 bp of unknown group and a group I intron of 1,485 bp that holds
+`rps3`. The comparison went by position, because several of the record's names do not fit the
+gene at that position: the product names of five protein genes and the gene names of two tRNAs.
+The record
+is 24,712 bp long because its last 115 bp repeat its first ones: the circle is 24,597 bp, as
+FunFlux has it.
+
 ## When no mitochondrion is confirmed
 
 `contigs_mitochondrial.fasta` is then empty, and a mitochondrion that was assembled stays in
-`contigs_final.fasta` and is annotated as nuclear. The screen table shows why:
+`contigs_final.fasta` and is annotated as nuclear. The annotation of the mitochondrial genome has
+nothing to annotate, and its tables hold their header line only. The screen table shows why:
 
 | Finding | Meaning | What to do |
 |---|---|---|
@@ -1028,6 +1631,11 @@ Each sample keeps these files after the run:
 | `logs/mitochondrial_genetic_code_{sample}.log` | yes | the line with the code, and the WARNING lines of the checks ([Messages](#genetic-code-messages)) |
 | `logs/collect_mitochondrial_reads_{sample}.log`, `logs/subsample_mitochondrial_reads_{sample}.log`, `logs/assemble_mitochondrion_{sample}.log`, `logs/polish_mitochondrion_medaka_{sample}.log`, `logs/polish_mitochondrion_polypolish_{sample}.log` | yes, in `longread` and `hybrid`, where the step runs | read counts, and the tools' own messages |
 | `logs/choose_mitochondrion_{sample}.log` | yes, in `longread` and `hybrid` | the NOTE line, and the WARNING line of the flag |
+| `04.annotation/{sample}/mitochondrion/` | yes | the annotation of the mitochondrial genome: the summary, seven tables, the gene order and the tools' own files ([The files](#annotation-files)) |
+| `logs/annotate_mitochondrion_{sample}.log` | yes | the NOTE line, and a WARNING line for each tool that failed ([Messages](#annotation-messages)) |
 
-Without the screen (`contigs` mode by default), only `contigs_final.fasta` exists of these. The
-full output tree is on [Output files](../reference/output.md).
+The reference data of the annotation are in `00.resources/mitochondrion/`, once per output
+folder ([The reference data](#annotation-reference-data)), and their log is
+`logs/mitochondrion_reference_data.log`. Without the screen (`contigs` mode by default), only
+`contigs_final.fasta` exists of these. The full output tree is on
+[Output files](../reference/output.md).

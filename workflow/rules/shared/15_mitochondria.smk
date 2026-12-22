@@ -3,7 +3,8 @@
 # each mitochondrial contig down to one copy where the assembler put the genome into it
 # more than once. In the long-read modes, also assemble the mitochondrion again from its
 # own reads, and keep that new assembly when it is one clean circle of the same genome.
-# In every mode with the screen, also work out the genetic code of the mitochondrion.
+# In every mode with the screen, also work out the genetic code of the mitochondrion, and
+# annotate the genes of the mitochondrial genome.
 #
 # Why. A fungal cell carries two genomes: the nuclear genome (the chromosomes, tens of
 # megabases) and a small mitochondrial genome (usually some tens of kb) that exists in many
@@ -40,7 +41,7 @@
 #                          in the NCBI taxonomy (code 4 in most fungi, 3 in Saccharomyces
 #                          and its relatives), unless parameters.mitochondria.genetic_code
 #                          gives a number, and writes it to a table (MITO_GENETIC_CODE_TSV)
-#                          that the AMR screen reads.
+#                          that the AMR screen and the annotation read.
 # Six more in the long-read modes (longread and hybrid), which assemble the mitochondrion
 # again from its own reads, as a second opinion on the cut (the section "The mitochondrion
 # assembled again from its own reads", below, says why):
@@ -55,6 +56,15 @@
 #                                    the new assembly when it passes five checks,
 #                                    otherwise the cut's file as it is, and a table that
 #                                    says which, and why (MITO_CHOICE_TSV)
+# Two more in every mode with the screen, at the end of this file, annotate the
+# mitochondrial genome once its file (MITO_CONTIGS) is final:
+#   mitochondrion_reference_data     once per output folder: downloads MITOS2's reference
+#                                    data and takes the proteins and rRNA models of the
+#                                    fungal mitochondrial genes out of it; copies 15 Pfam
+#                                    families from the funannotate database
+#   annotate_mitochondrion           once per sample: finds the protein, rRNA and tRNA
+#                                    genes, the introns and the ORFs inside them, and
+#                                    writes nine files for people (MITO_ANNOTATION_FILES)
 #
 # The order matters. The list is made on the draft, before the contig selector runs, because
 # the selector (select_contigs in shared/10_decontam.smk) has to read it: it keeps the listed
@@ -109,6 +119,19 @@
 #                                file against itself: versions of the genome, or pieces)
 #                                + MITO_CONTIGS (the new assembly, or the cut's file as it is)
 #                                + MITO_CHOICE_TSV (one row per sample: what was kept, and why)
+# Last, in every mode, once the mitochondrial genome file is final:
+#  11. mitochondrion_reference_data
+#                             the MITOS2 reference data (downloaded) + Pfam-A.hmm of the
+#                             funannotate database
+#                             -> MITO_REFERENCE_PROTEINS + MITO_RRNA_MODELS + MITO_ORF_MODELS
+#                                + MITO_REFERENCE_PROVENANCE (once per output folder)
+#  12. annotate_mitochondrion MITO_CONTIGS + MITO_COPIES_TSV (and MITO_CHOICE_TSV in the
+#                             long-read modes) + MITO_GENETIC_CODE_TSV (+ CONTIG_DEPTH in
+#                             the modes with reads) + the reference data of step 11 + Rfam's
+#                             intron models (MITO_INTRON_MODELS, shipped with FunFlux)
+#                             -> the nine files of MITO_ANNOTATION_FILES: the summary, the
+#                                tables of genes, introns, ORFs, tRNAs, rRNAs, composition
+#                                and codon usage, and the gene order
 #
 # How a contig is called mitochondrial. The script,
 # workflow/scripts/15_mitochondria/mitochondria.py, never uses circularity or read depth
@@ -166,8 +189,14 @@
 # folder that holds nodes.dmp and names.dmp), species_name() (the species of the annotation
 # table), the read files and settings the new assembly shares with the main one
 # (DECONTAM_BAM, SEL_R1, SEL_R2, FILTLONG_MIN_LENGTH, FILTLONG_LENGTH_WEIGHT,
-# MEDAKA_SAMPLES, MEDAKA_MODEL_RESOLVED, flye_read_flag(), capped_cpus(), FASTA_HEAD_CMD)
-# and LOGS.
+# MEDAKA_SAMPLES, MEDAKA_MODEL_RESOLVED, flye_read_flag(), capped_cpus(), FASTA_HEAD_CMD),
+# the paths and settings of the annotation (MITO_REFERENCE_ARCHIVE,
+# MITO_REFERENCE_PROTEINS, MITO_RRNA_MODELS, MITO_ORF_MODELS, MITO_REFERENCE_PROVENANCE,
+# MITO_INTRON_MODELS, MITO_ORF_FAMILY_LIST, MITOS2_REFDATA_URL, MITOS2_REFDATA_SHA256,
+# MITO_REFERENCE_SCRIPT, MITO_ANNOTATION_SCRIPT, MITO_ANNOTATION_CHOICE,
+# MITO_ANNOTATION_DEPTH, MITO_ANNOTATION_OPTIONAL_INPUTS, the nine output paths from
+# MITO_SUMMARY to MITO_GENE_ORDER, MITO_ANNOTATION_TOOLS_DIR), the funannotate database
+# (FUNANNOTATEDB, FUNANNOTATE_DB_MARKER), CONTIG_DEPTH and LOGS.
 #
 # conda: the path is written relative to THIS file (workflow/rules/shared/), so
 # "../../envs/python.yaml" climbs shared/ -> rules/ -> workflow/ and then goes into envs/.
@@ -178,7 +207,8 @@
 # `python3`, or an old Python, would stop the job).
 # The cut needs BLAST as well, so it runs in envs/mitochondrion.yaml, the environment of the
 # steps that work on the mitochondrial contigs after the split (BLAST+ and Python 3.12,
-# among others; the file lists them); so does choose_mitochondrion. The other rules of the
+# among others; the file lists them); so do choose_mitochondrion and the two rules of the
+# annotation. The other rules of the
 # new assembly use the environments of the same tools in the main chain: minimap.yaml (for
 # samtools), filtlong.yaml, flye.yaml, medaka.yaml and polypolish.yaml.
 
@@ -1153,3 +1183,271 @@ if SCREEN:
                 grep -F '[FunFlux]' {log} >&2 || true
                 exit "$status"
                 """
+
+
+    # ═══════════ The annotation of the mitochondrial genome (every mode with the screen) ═══════════
+    # Why. The rules above set the mitochondrial genome apart, so that funannotate never sees
+    # it: the nuclear gene predictors know neither the mitochondrial genetic code nor the
+    # group I and group II introns of mitochondrial genes. These two rules annotate it on its
+    # own. A fungal mitochondrial genome carries a well-known set of genes (up to 15 protein
+    # genes, the two rRNA genes and about 25 tRNA genes, often split by introns that hold
+    # genes of their own), so they are found by comparison with the same genes of other
+    # fungi rather than by gene prediction:
+    #   mitochondrion_reference_data  once per output folder: the reference proteins and rRNA
+    #                                 models from MITOS2's fungal reference data, and 15 Pfam
+    #                                 families from the funannotate database
+    #   annotate_mitochondrion        once per sample: the genes, the introns and their
+    #                                 groups, the ORFs with a protein domain of homing
+    #                                 endonucleases, maturases or plasmid polymerases,
+    #                                 and nine files for people
+    # MITOS2's software is not used, only its reference data. The result is an automatic
+    # draft, to be checked by hand before it is published; the summary says so.
+
+    # ───────────── mitochondrion_reference_data: the reference data of the annotation ─────────────
+    # Takes in:    the funannotate database, through FUNANNOTATE_DB_MARKER (written by rule
+    #              normalize_funannotate_db, 40_annotation.smk, once the database is ready):
+    #              its Pfam file, Pfam-A.hmm in the database folder (FUNANNOTATEDB), pressed by
+    #              hmmpress, so that single families can be fetched from it at once; the list
+    #              of 15 Pfam families shipped with FunFlux (MITO_ORF_FAMILY_LIST); the address
+    #              links.mitos2_refdata_link (MITOS2_REFDATA_URL) and the checksum
+    #              parameters.mitochondria.reference_data_sha256 (MITOS2_REFDATA_SHA256).
+    # Does:        four steps.
+    #              1. curl downloads MITOS2's fungal reference data, set refseq89f (a Zenodo
+    #                 record, about 2 MB), and sha256sum checks it. A file that fails the
+    #                 check is renamed with a .failed suffix and kept, and the run stops with
+    #                 a message, as in rule telomere_db (25_contig_summary.smk), which also
+    #                 explains curl's options and the check. The download is written as
+    #                 MITO_REFERENCE_ARCHIVE, a name of its own: links.mitos2_refdata_link can
+    #                 point at a copy of refseq89f.tar.bz2 on this computer (file://), even
+    #                 one in 00.resources/mitochondrion/ itself, and that copy is only read.
+    #              2. python mito_reference_data.py (MITO_REFERENCE_SCRIPT) takes the proteins
+    #                 of the 15 protein genes and the two rRNA models out of the archive,
+    #                 without unpacking it to disk; the archive is then deleted.
+    #              3. hmmfetch copies each of the 15 Pfam families from the Pfam file. A
+    #                 family that file lacks (a Pfam release can rename one) gives a WARNING
+    #                 and is skipped: ORFs with only that family's domain then go unreported.
+    #                 With none found, the run stops.
+    #              4. The PROVENANCE file is written last, so it marks the data as complete.
+    # Produces:    MITO_REFERENCE_PROTEINS (the proteins of the 15 genes from 295 genomes,
+    #              each named gene|record|species), MITO_RRNA_MODELS, MITO_ORF_MODELS and
+    #              MITO_REFERENCE_PROVENANCE (the address, the date in UTC, the checksum, the
+    #              licence, the number of proteins, the Pfam release and the families
+    #              copied), all in 00.resources/mitochondrion/. They stay, so a later run into
+    #              the same output folder does not download again.
+    # Consumed by: annotate_mitochondrion (below), for every sample.
+    #
+    # Environment: envs/mitochondrion.yaml, which holds curl, Python and HMMER (hmmfetch);
+    # sha256sum, date, grep, head, sed, tee and the basic file commands (mkdir, mv, rm,
+    # dirname) come from the computer (GNU coreutils, grep and sed, part of every Linux base
+    # system).
+    # Where it runs: on the computer that runs Snakemake itself (localrule: True), as every
+    # download does (rule telomere_db says why).
+    # The list of families ships with FunFlux, so it is wrapped in ancient(), Snakemake's mark
+    # for an input whose date must not count: a fresh copy of the workflow gives the file a new
+    # date, and without the mark the download and every sample's annotation would run again
+    # although nothing changed. Rule blast_adapters (25_contig_summary.smk) explains the mark
+    # and its cost.
+    rule mitochondrion_reference_data:
+        localrule: True
+        input:
+            funannotate_db = FUNANNOTATE_DB_MARKER,
+            families = ancient(MITO_ORF_FAMILY_LIST),
+        output:
+            proteins = MITO_REFERENCE_PROTEINS,
+            rrna_models = MITO_RRNA_MODELS,
+            orf_models = MITO_ORF_MODELS,
+            provenance = MITO_REFERENCE_PROVENANCE,
+        params:
+            url = MITOS2_REFDATA_URL,
+            sha256 = MITOS2_REFDATA_SHA256,
+            archive = MITO_REFERENCE_ARCHIVE,
+            pfam = os.path.join(FUNANNOTATEDB, "Pfam-A.hmm"),
+            pfam_version = os.path.join(FUNANNOTATEDB, "Pfam.version"),
+            script = MITO_REFERENCE_SCRIPT,
+        conda:
+            "../../envs/mitochondrion.yaml"
+        log:
+            LOGS + "/mitochondrion_reference_data.log"
+        shell:
+            """
+            set -euo pipefail
+            mkdir -p "$(dirname {output.proteins:q})"
+
+            # Step 1: the download and its check.
+            echo "[mitochondrion_reference_data] downloading {params.url}" > {log}
+            curl -L --fail -o {params.archive:q} "{params.url}" >> {log} 2>&1
+            echo "[mitochondrion_reference_data] checking the file against parameters.mitochondria.reference_data_sha256 ({params.sha256})" >> {log}
+            if ! echo "{params.sha256}  {params.archive}" | sha256sum -c - >> {log} 2>&1; then
+                mv {params.archive:q} {params.archive:q}.failed
+                echo "[FunFlux] ERROR mitochondrion_reference_data: the file downloaded from {params.url} does not match parameters.mitochondria.reference_data_sha256, so it was NOT used (details in {log}; the file is kept as {params.archive}.failed). The checksum is that of MITOS2's refseq89f archive, a Zenodo record whose files never change, so a mismatch means a cut-off download or an address that serves other data (an error page, another file). Run again to download it again; if it fails the same way, look at the kept file and at links.mitos2_refdata_link." | tee -a {log} >&2
+                exit 1
+            fi
+
+            # Step 2: the proteins and the rRNA models. The script's exit status is kept
+            # rather than letting a failure end the shell at once, so that the grep can copy
+            # its ERROR line to the console first (rule cut_mitochondria_to_one_copy above
+            # does the same).
+            status=0
+            python {params.script:q} \
+                --archive {params.archive:q} \
+                --proteins {output.proteins:q} \
+                --rrna-models {output.rrna_models:q} >> {log} 2>&1 || status=$?
+            grep -F '[FunFlux]' {log} >&2 || true
+            if [ "$status" -ne 0 ]; then
+                exit "$status"
+            fi
+            rm -f {params.archive:q}
+
+            # Step 3: the Pfam families, one at a time, so that a missing one does not
+            # stop the others. copied collects the names of those found.
+            : > {output.orf_models:q}
+            copied=""
+            while read -r family; do
+                if [ -z "$family" ]; then
+                    continue
+                fi
+                if hmmfetch {params.pfam:q} "$family" >> {output.orf_models:q} 2>> {log}; then
+                    copied="$copied $family"
+                else
+                    echo "[FunFlux] WARNING mitochondrion_reference_data: the Pfam family $family is not in {params.pfam}, so ORFs with only its domain will not be reported." | tee -a {log} >&2
+                fi
+            done < {input.families:q}
+            if [ -z "$copied" ]; then
+                echo "[FunFlux] ERROR mitochondrion_reference_data: none of the Pfam families of {input.families} could be fetched from {params.pfam} (details in {log}). Is the funannotate database complete?" | tee -a {log} >&2
+                exit 1
+            fi
+
+            # Step 4: the provenance file. Pfam.version, where the funannotate database has
+            # one, gives the Pfam release.
+            pfam_release=$(grep -i "release" {params.pfam_version:q} 2>/dev/null | head -n 1 | sed 's/.*: *//' || true)
+            {{
+                echo "source_url: {params.url}"
+                echo "downloaded_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+                echo "sha256: {params.sha256}"
+                echo "licence: CC BY 4.0 (MITOS2 reference data refseq89f, doi:10.5281/zenodo.4284483; cite Donath et al. 2019, Nucleic Acids Research 47: 10543)"
+                echo "proteins: $(grep -c '>' {output.proteins:q})"
+                echo "rrna_models: rrnS-bact, rrnL-bact"
+                echo "pfam_file: {params.pfam}"
+                echo "pfam_release: ${{pfam_release:-unknown}}"
+                echo "pfam_families:$copied"
+            }} > {output.provenance:q}
+            echo "[mitochondrion_reference_data] done" >> {log}
+            """
+
+
+    # ───────────── annotate_mitochondrion: the genes of the mitochondrial genome ─────────────
+    # Takes in:    MITO_CONTIGS, the mitochondrial genome (the cut's file or, in the long-read
+    #              modes, the file rule choose_mitochondrion wrote; empty when no contig was
+    #              confirmed); MITO_COPIES_TSV, the cut's table, and in the long-read modes
+    #              MITO_CHOICE_TSV, the choice's table, which together say which contigs are
+    #              closed circles; MITO_GENETIC_CODE_TSV, the code to translate with (rule
+    #              mitochondrial_genetic_code above); in the modes with reads CONTIG_DEPTH,
+    #              the read depth of every contig of the draft (rule contig_depth,
+    #              shared/10_decontam.smk), for the copy number of the genome; the reference
+    #              data of rule mitochondrion_reference_data above; and Rfam's two intron
+    #              models, shipped with FunFlux (MITO_INTRON_MODELS). Section 8b of
+    #              00_common.smk works out which of the two optional tables the mode has
+    #              (MITO_ANNOTATION_CHOICE, MITO_ANNOTATION_DEPTH: a path, or empty); the
+    #              files that exist are listed as inputs through
+    #              MITO_ANNOTATION_OPTIONAL_INPUTS, so the job waits for them.
+    # Does:        python mito_annotation.py (MITO_ANNOTATION_SCRIPT), which runs the tools
+    #              and writes the files: miniprot (twice) for the protein genes, which
+    #              mito_gene_models.py (next to it) turns into gene models; tRNAscan-SE for
+    #              the tRNA genes; cmsearch for the rRNA genes and for the group of each
+    #              intron; getorf and hmmsearch for the ORFs of homing endonucleases and
+    #              maturases. A circular contig is searched with a copy of its first 50 kb
+    #              added after its end, so that a gene across position 1 is found whole.
+    #              The script's opening text explains each step and the circle.
+    # Produces:    the nine files of MITO_ANNOTATION_FILES (00_common.smk lists them) in
+    #              04.annotation/{sample}/mitochondrion/, and the tools' own outputs in its
+    #              tools/ folder (MITO_ANNOTATION_TOOLS_DIR). With no mitochondrial contig,
+    #              the tables hold their header line only and the summary says why.
+    # Consumed by: no rule yet; the nine files are delivered, and rule all asks for them.
+    #
+    # A tool that fails does not stop the run: nothing else in the workflow reads these
+    # files, so the script prints a "[FunFlux] WARNING" line that says what is missing,
+    # leaves that part out of the tables (for most tools, their table keeps its header line
+    # only; the script's opening text lists each case), and says so in the summary. A table
+    # of an earlier step that it cannot read stops the job with a "[FunFlux] ERROR" line.
+    # The shell copies the NOTE, WARNING and ERROR lines from the log to the console, as the
+    # cut above does.
+    #
+    # Rfam's intron models ship with FunFlux, so they are wrapped in ancient(), as the
+    # family list of the rule above is (the reason is given there).
+    #
+    # Threads and memory: up to 4 threads, which miniprot, tRNAscan-SE, cmsearch and
+    # hmmsearch use (the tools run one after the other). Measured on an 82 kb mitochondrial
+    # genome: about 5 minutes and at most about 5 GB of memory, nearly all of it for
+    # cmsearch with the rRNA models (with 1 thread it needs half the memory but twice the
+    # time). That is a light step (see the resource policy in 00_common.smk): the rule
+    # declares no memory, and the default suggested there (--default-resources
+    # mem_mb=8000) covers it. Environment: envs/mitochondrion.yaml, which holds these tools
+    # and Biopython. Biopython loads numpy, whose maths library (OpenBLAS) would start one
+    # thread per CPU core; OPENBLAS_NUM_THREADS=1 keeps it to one.
+    rule annotate_mitochondrion:
+        input:
+            contigs = MITO_CONTIGS,
+            copies_table = MITO_COPIES_TSV,
+            genetic_code = MITO_GENETIC_CODE_TSV,
+            proteins = MITO_REFERENCE_PROTEINS,
+            rrna_models = MITO_RRNA_MODELS,
+            orf_models = MITO_ORF_MODELS,
+            intron_models = ancient(MITO_INTRON_MODELS),
+            optional_files = MITO_ANNOTATION_OPTIONAL_INPUTS,
+        output:
+            summary = MITO_SUMMARY,
+            genes = MITO_GENES_TSV,
+            introns = MITO_INTRONS_TSV,
+            orfs = MITO_ORFS_TSV,
+            trnas = MITO_TRNAS_TSV,
+            rrnas = MITO_RRNAS_TSV,
+            composition = MITO_COMPOSITION_TSV,
+            codon_usage = MITO_CODON_USAGE_TSV,
+            gene_order = MITO_GENE_ORDER,
+            tools = directory(MITO_ANNOTATION_TOOLS_DIR),
+        params:
+            script = MITO_ANNOTATION_SCRIPT,
+            choice_table = MITO_ANNOTATION_CHOICE,
+            depth_table = MITO_ANNOTATION_DEPTH,
+        threads: capped_cpus(4)
+        conda:
+            "../../envs/mitochondrion.yaml"
+        log:
+            LOGS + "/annotate_mitochondrion_{sample}.log"
+        shell:
+            """
+            set -euo pipefail
+            export OPENBLAS_NUM_THREADS=1
+
+            # Keep the script's exit status instead of letting a failure end the shell at
+            # once, so that the grep below still copies its ERROR line to the console (the
+            # cut above does the same).
+            status=0
+            python {params.script:q} \
+                --sample {wildcards.sample:q} \
+                --contigs {input.contigs:q} \
+                --copies-table {input.copies_table:q} \
+                --choice-table {params.choice_table:q} \
+                --genetic-code-table {input.genetic_code:q} \
+                --depth-table {params.depth_table:q} \
+                --proteins {input.proteins:q} \
+                --rrna-models {input.rrna_models:q} \
+                --intron-models {input.intron_models:q} \
+                --orf-families {input.orf_models:q} \
+                --threads {threads} \
+                --summary {output.summary:q} \
+                --genes {output.genes:q} \
+                --introns {output.introns:q} \
+                --orfs {output.orfs:q} \
+                --trnas {output.trnas:q} \
+                --rrnas {output.rrnas:q} \
+                --composition {output.composition:q} \
+                --codon-usage {output.codon_usage:q} \
+                --gene-order {output.gene_order:q} \
+                --tools-dir {output.tools:q} > {log} 2>&1 || status=$?
+
+            # Copy the NOTE and WARNING lines, or the ERROR line, to the console, then end
+            # the job with the script's own status.
+            grep -F '[FunFlux]' {log} >&2 || true
+            exit "$status"
+            """

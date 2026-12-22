@@ -1,0 +1,956 @@
+"""Tests for mito_annotation.py, which annotates the mitochondrial genome of a sample.
+
+Most tests feed the script's steps hand-written tool outputs (tRNAscan-SE, cmsearch,
+getorf and hmmsearch tables in their real layout) and made-up sequences, so they
+need no tool. The script needs Biopython (for the genetic codes), so the tests are
+skipped where Biopython is not installed. Two tests run real tools and are skipped
+where those are not installed: one runs cmsearch on a real intron, the last one
+runs every tool on a made-up circular genome. The tests are grouped like the
+script:
+
+  1. the circle          positions of the search sequence mapped back to the
+                         contig; what the copy at the end adds twice is left out
+  2. earlier tables      which contigs are circular (copy check, choice); the copy
+                         number from the read depth, with a draft contig that holds
+                         the genome twice
+  3. tRNA genes          tRNAscan-SE's table, the tRNA names, the genetic-code file
+  4. rRNA genes          cmsearch's table; matches joined into genes, the gaps
+                         between pieces as introns; extra matches
+  5. ORFs                getorf's headers (contig names with | kept), hmmsearch's
+                         domain table, the family names
+  6. introns             the codon an intron follows; the note on cob codon 143;
+                         the group from Rfam (the best match of the search within
+                         the genome and of the intron on its own, on its gene's
+                         strand), also with the real cmsearch on a real intron
+                         across position 1; what an intron holds; a failed gene
+                         search marked as such where it hides introns
+  7. the other tables    composition, codon usage, gene order (also on the -
+                         strand, with a gene inside another one's intron)
+  8. the whole script    no mitochondrial contig; every tool missing (WARNINGs,
+                         tables with their header line only, "not searched" in
+                         the summary, the job still ends normally); the copy
+                         check's note left out when the new assembly was kept;
+                         an unreadable earlier table (ERROR); the real tools on a
+                         gene that crosses position 1 of a contig whose name
+                         holds | and :
+
+Why these tests matter: the tables are what a person reads to judge the
+mitochondrial genome. A feature listed twice because of the copy added to a
+circular contig, an intron given the wrong codon, or a tool failure that stops the
+whole run would each mislead or cost a rerun.
+
+Run:  python -m pytest workflow/scripts/15_mitochondria -q
+"""
+
+import argparse
+import os
+import random
+import shutil
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+# Biopython provides the genetic codes; without it the script cannot be imported.
+pytest.importorskip("Bio")
+
+# Make "import mito_annotation" find the script that sits next to this test file,
+# whichever folder pytest is started from.
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, SCRIPT_DIR)
+
+import mito_annotation as anno  # noqa: E402  (has to come after the path line above)
+import mito_gene_models as gm  # noqa: E402
+
+INTRON_MODELS = os.path.join(SCRIPT_DIR, "..", "..", "data", "mitochondrion", "rfam_group_I_II_introns.cm")
+
+
+# =============================================================================
+# Helpers
+# =============================================================================
+
+def contig(name="ctg1", sequence="A" * 1000, circular=False, extension=anno.EXTENSION):
+    """A Contig with its search sequence, as main() builds it."""
+    item = anno.Contig(name=name, sequence=sequence, circular=circular, topology_reason="test")
+    if circular:
+        item.search = sequence + sequence[:min(len(sequence), extension)]
+    else:
+        item.search = sequence
+    return item
+
+
+def item(start, end, strand="+", name="ctg1"):
+    """Anything with a contig, strand, start and end (as drop_copies needs)."""
+    return SimpleNamespace(contig=name, strand=strand, start=start, end=end)
+
+
+def gene_model(gene, exons, strand="+", name="ctg1", status="complete"):
+    """A protein gene model as mito_gene_models.py makes it (the reference and its
+    scores are made up; the tests here use only the gene, its place and status)."""
+    return gm.GeneModel(gene=gene, contig=name, strand=strand, exons=list(exons),
+                        reference=f"{gene}|NC_000001:{gene}-a|Botrytis_cinerea", identity=0.9,
+                        reference_from=1, reference_to=100, reference_length=100, status=status)
+
+
+def read_rows(path):
+    """The rows of a table the script wrote, as dictionaries."""
+    with open(path, encoding="utf-8") as handle:
+        lines = handle.read().splitlines()
+    header = lines[0].split("\t")
+    return [dict(zip(header, line.split("\t"))) for line in lines[1:]]
+
+
+# =============================================================================
+# 1. The circle
+# =============================================================================
+
+def test_a_stretch_across_the_end_of_a_circular_contig_becomes_two_pieces():
+    assert anno.to_contig(900, 1100, 1000) == [(900, 1000), (1, 100)]
+    assert anno.to_contig(1100, 1200, 1000) == [(100, 200)]
+    assert anno.to_contig(100, 200, 1000) == [(100, 200)]
+    assert anno.pieces_text([(800, 850), (950, 1100)], 1000) == "800-850,950-1000,1-100"
+
+
+def test_shared_bases_are_counted_on_the_contig_itself():
+    # 1050-1100 in the copy is 50-100 of the contig, which 1-80 overlaps by 31 bases.
+    assert anno.bases_shared((1050, 1100), (1, 80), 1000) == 31
+    assert anno.is_inside((1050, 1100), (1, 80), 1000)          # 31 of 51 bases
+    assert not anno.is_inside((1050, 1100), (1, 70), 1000)      # 21 of 51
+
+
+def test_drop_copies_leaves_out_what_the_copy_adds_twice():
+    """On a circular 1000 bp contig: an item wholly in the copy (1100-1200) is a
+    repeat of 100-200; an item at 1-50 on the + strand is the part of the item
+    crossing position 1 (950-1050) cut short; on the - strand it is something else
+    and stays."""
+    contigs = [contig(circular=True)]
+    crossing = item(950, 1050)
+    in_copy = item(1100, 1200)
+    start_part = item(1, 50)
+    other_strand = item(1, 50, strand="-")
+    normal = item(300, 400)
+    kept = anno.drop_copies([crossing, in_copy, start_part, other_strand, normal], contigs)
+    assert kept == [crossing, other_strand, normal]
+
+
+def test_drop_copies_changes_nothing_on_a_linear_contig():
+    contigs = [contig(circular=False)]
+    items = [item(1, 50), item(300, 400), item(950, 1000)]
+    assert anno.drop_copies(items, contigs) == items
+
+
+def test_read_fasta_upper_cases_and_refuses_a_repeated_name(tmp_path):
+    path = tmp_path / "mito.fasta"
+    path.write_text(">ctg1 circular=true\nacgt\nAC\n>ctg2\nGG\n", encoding="utf-8")
+    assert anno.read_fasta(str(path)) == [("ctg1", "ACGTAC"), ("ctg2", "GG")]
+    path.write_text(">ctg1\nACGT\n>ctg1\nGG\n", encoding="utf-8")
+    with pytest.raises(anno.InputError, match="occurs twice"):
+        anno.read_fasta(str(path))
+
+
+# =============================================================================
+# 2. The tables of earlier steps
+# =============================================================================
+
+def copies_row(name, circle, flags=""):
+    """One row of the copy check's table (mito_copies.py), with the two columns
+    that say whether the contig is circular."""
+    return {"contig": name, "circle": circle, "flags": flags}
+
+
+def test_which_contigs_are_circular():
+    """Circular: the assembler closed the contig (a), or its ends repeated and the
+    copy check cut it to one copy (b). Linear: nothing shows a circle (c), the
+    check could not remove an extra copy, so the end runs on into the copy and not
+    into the start (d), or the contig is not in the table (f). A flag that leaves
+    one copy, such as copies_differ (e), changes nothing."""
+    rows = [copies_row("a", "closed_by_assembler"), copies_row("b", "shown_by_repeat"),
+            copies_row("c", "not_shown"), copies_row("d", "closed_by_assembler", "extra_copy_not_removed"),
+            copies_row("e", "closed_by_assembler", "copies_differ")]
+    topology = anno.decide_topology(["a", "b", "c", "d", "e", "f"], rows, [])
+    circular = {name: value[0] for name, value in topology.items()}
+    assert circular == {"a": True, "b": True, "c": False, "d": False, "e": True, "f": False}
+    assert "extra_copy_not_removed" in topology["d"][1]
+    assert topology["f"][1] == "linear: the contig is not in the copy check's table"
+
+
+def test_the_kept_new_assembly_is_circular_whatever_the_copy_check_says():
+    """In the long-read modes, when the choice kept the new assembly of the
+    mitochondrial reads, Flye closed it into a circle; when it kept the cut
+    contig, the copy check's verdict stands."""
+    topology = anno.decide_topology(["a"], [copies_row("a", "not_shown")], [{"kept": "reassembly"}])
+    assert topology["a"][0] is True
+    assert "Flye closed" in topology["a"][1]
+    topology = anno.decide_topology(["a"], [copies_row("a", "not_shown")], [{"kept": "cut"}])
+    assert topology["a"][0] is False
+
+
+DEPTH_TABLE = (
+    "#rname\tstartpos\tendpos\tnumreads\tcovbases\tcoverage\tmeandepth\tmeanbaseq\tmeanmapq\n"
+    "mito\t1\t20000\t1\t1\t100\t500\t30\t10\n"
+    "nuc1\t1\t1000000\t1\t1\t100\t20\t30\t60\n"
+    "nuc2\t1\t500000\t1\t1\t100\t30\t30\t60\n"
+    "rep1\t1\t10000\t1\t1\t100\t1000\t30\t0\n"
+)
+
+
+def test_copy_number_counts_the_reads_on_one_copy_of_the_genome(tmp_path):
+    """The draft contig "mito" (20 kb) holds the 10 kb genome twice, so each read
+    lies on one of its two copies and its own mean depth (500x) is half the depth
+    of the genome: 500 x 20000 bases / 10000 = 1000x. The nuclear depth is the
+    length-weighted median of the other contigs (20x: nuc1 alone holds more than
+    half of their bases), so about 50 copies."""
+    path = tmp_path / "depth.tsv"
+    path.write_text(DEPTH_TABLE, encoding="utf-8")
+    depths = anno.read_depths(str(path))
+    ratio, mito_depth, nuclear_depth = anno.copy_number(depths, {"mito"}, 10000)
+    assert mito_depth == pytest.approx(1000)
+    assert nuclear_depth == pytest.approx(20)
+    assert ratio == pytest.approx(50)
+
+
+def test_copy_number_is_none_without_the_mitochondrial_contig(tmp_path):
+    """No depth for the mitochondrial contig: no copy number (the summary then
+    says it was not worked out)."""
+    path = tmp_path / "depth.tsv"
+    path.write_text(DEPTH_TABLE, encoding="utf-8")
+    assert anno.copy_number(anno.read_depths(str(path)), {"other_name"}, 10000) is None
+
+
+def test_a_depth_table_of_another_layout_is_refused(tmp_path):
+    """The depth table must be samtools coverage's (rule contig_depth makes it)."""
+    path = tmp_path / "depth.tsv"
+    path.write_text("contig\tdepth\nmito\t500\n", encoding="utf-8")
+    with pytest.raises(anno.InputError, match="samtools coverage"):
+        anno.read_depths(str(path))
+
+
+def test_read_genetic_code(tmp_path):
+    """The genetic-code step's table; code 7 does not exist (NCBI retired it), so a
+    table that gives it stops the job."""
+    path = tmp_path / "code.tsv"
+    path.write_text("sample\tgenetic_code\tcode_name\tsource\torganism\ttaxid\tnote\n"
+                    "SAM1\t4\tMold Mitochondrial\tlookup\tBotrytis cinerea\t40559\t\n", encoding="utf-8")
+    code = anno.read_genetic_code(str(path))
+    assert code == {"number": 4, "name": "Mold Mitochondrial", "source": "lookup",
+                    "organism": "Botrytis cinerea"}
+    path.write_text("sample\tgenetic_code\tcode_name\tsource\torganism\nSAM1\t7\tx\ty\t\n", encoding="utf-8")
+    with pytest.raises(anno.InputError, match="is not the number of a genetic code"):
+        anno.read_genetic_code(str(path))
+
+
+# =============================================================================
+# 3. tRNA genes
+# =============================================================================
+
+TRNASCAN_TABLE = (
+    "Sequence     \t\ttRNA\tBounds\ttRNA\tAnti\tIntron Bounds\tInf\t      \n"
+    "Name         \ttRNA #\tBegin\tEnd\tType\tCodon\tBegin\tEnd\tScore\tNote\n"
+    "--------     \t------\t-----\t------\t----\t-----\t-----\t----\t------\t------\n"
+    "ctg1         \t1\t300\t372\tTyr\tGTA\t330\t340\t52.2\t\n"
+    "ctg1         \t2\t600\t529\tTrp\tTCA\t0\t0\t58.0\t\n"
+    "ctg1         \t3\t800\t872\tUndet\tNNN\t0\t0\t20.1\tpseudo\n"
+)
+
+
+def test_trnascan_table(tmp_path):
+    """tRNAscan-SE's table: three header lines, then one line per tRNA. A tRNA on
+    the - strand has its begin after its end; an intron's bounds are 0 when there
+    is none. The names use the anticodon in RNA letters; a tRNA whose amino acid
+    is unknown (Undet) is named X and gets a note, as does a possible pseudogene."""
+    path = tmp_path / "trnascan.txt"
+    path.write_text(TRNASCAN_TABLE, encoding="utf-8")
+    trnas = anno.read_trnascan(str(path))
+    assert [(t.strand, t.start, t.end, t.amino_acid) for t in trnas] == [
+        ("+", 300, 372, "Tyr"), ("-", 529, 600, "Trp"), ("+", 800, 872, "Undet")]
+    assert trnas[0].intron == (330, 340)
+    assert trnas[1].intron == ()
+    rows = anno.trna_rows(trnas, {"ctg1": contig()})
+    assert [row["gene"] for row in rows] == ["trnY(gua)", "trnW(uca)", "trnX(nnn)"]
+    assert rows[0]["intron"] == "330-340"
+    assert rows[2]["note"] == ("tRNAscan-SE could not tell which amino acid it carries; "
+                               "possibly a pseudogene (tRNAscan-SE)")
+
+
+def test_an_empty_trnascan_table_gives_no_trna(tmp_path):
+    """tRNAscan-SE writes an empty file when it finds no tRNA."""
+    path = tmp_path / "trnascan.txt"
+    path.write_text("", encoding="utf-8")
+    assert anno.read_trnascan(str(path)) == []
+
+
+@pytest.mark.parametrize("amino_acid, anticodon, name", [
+    ("Trp", "TCA", "trnW(uca)"), ("Ile2", "CAT", "trnI(cau)"), ("iMet", "CAT", "trnM(cau)"),
+    ("Sup", "TTA", "trnX(uua)"), ("SeC", "TCA", "trnX(uca)"),
+])
+def test_trna_names(amino_acid, anticodon, name):
+    """tRNAscan-SE writes Ile2 for an isoleucine tRNA with the anticodon CAT and
+    iMet for the initiator tRNA: both are named by their amino acid. A suppressor
+    tRNA (Sup, its anticodon reads a stop codon) and selenocysteine (SeC) are not
+    among the 20 amino acids: X."""
+    trna = anno.TRNA(contig="ctg1", strand="+", start=1, end=72, amino_acid=amino_acid,
+                     anticodon=anticodon, intron=(), score=50.0, note="")
+    assert anno.trna_name(trna) == name
+
+
+def test_the_genetic_code_file_of_trnascan_lists_the_codons_read_differently():
+    """tRNAscan-SE reads anticodons with the standard code unless it is given the
+    codons a code reads differently: in code 4 only TGA (tryptophan, not stop);
+    code 1 is the standard code; code 3 (yeast mitochondria) also reads ATA as
+    methionine and CTN as threonine."""
+    assert anno.trnascan_code_lines(4) == ["TGA\tTrp\tW"]
+    assert anno.trnascan_code_lines(1) == []
+    code_3 = anno.trnascan_code_lines(3)
+    assert "ATA\tMet\tM" in code_3 and "CTT\tThr\tT" in code_3 and "TGA\tTrp\tW" in code_3
+
+
+# =============================================================================
+# 4. rRNA genes
+# =============================================================================
+
+def cm_line(model, seq_from, seq_to, strand, score, evalue, name="ctg1", model_from=1, model_to=500):
+    """One line of cmsearch's --tblout table (columns separated by spaces)."""
+    return (f"{name} - {model} - cm {model_from} {model_to} {seq_from} {seq_to} {strand} no 1 0.30 0.0 "
+            f"{score} {evalue} ! -\n")
+
+
+def test_cmsearch_table_keeps_the_significant_matches(tmp_path):
+    """Only matches with E <= 0.01 count (Infernal's own threshold): the second
+    line, a weak match on the - strand (its start after its end), is left out."""
+    path = tmp_path / "rrna.tbl"
+    path.write_text("#target name ...\n"
+                    + cm_line("rrnL-bact", 1000, 2000, "+", 500.0, "1e-50")
+                    + cm_line("rrnL-bact", 5200, 5100, "-", 30.0, "0.5"), encoding="utf-8")
+    matches = anno.read_cmsearch_table(str(path))
+    assert len(matches) == 1
+    assert (matches[0].model, matches[0].start, matches[0].end, matches[0].strand) == ("rrnL-bact", 1000, 2000, "+")
+
+
+def match(model, start, end, score, strand="+", name="ctg1", evalue=1e-20):
+    """One significant cmsearch match, as read_cmsearch_table() gives it."""
+    return anno.Match(contig=name, model=model, model_from=1, model_to=500, start=start, end=end,
+                      strand=strand, score=score, evalue=evalue)
+
+
+def test_rrna_matches_are_joined_into_one_gene_with_its_introns():
+    """Three matches of the rnl model: 1000-2000 and 4000-4500 lie 2 kb apart (an
+    intron), 4600-4700 only 99 bases after the second (one piece with it). A
+    fourth, 7.3 kb further on, is another set: an extra match. The rns model
+    matched nowhere."""
+    contigs = [contig(sequence="A" * 20000)]
+    matches = [match("rrnL-bact", 1000, 2000, 500.0), match("rrnL-bact", 4000, 4500, 300.0),
+               match("rrnL-bact", 4600, 4700, 50.0), match("rrnL-bact", 12000, 12500, 100.0)]
+    genes = anno.join_rrna_matches(matches, contigs)
+    assert [(g.gene, g.status, g.pieces) for g in genes] == [
+        ("rnl", "gene", [(1000, 2000), (4000, 4700)]),
+        ("rnl", "extra_match", [(12000, 12500)])]
+    introns = anno.rrna_introns(genes[0])
+    assert [(i.start, i.end, i.position) for i in introns] == [(2001, 3999, "between pieces 1 and 2")]
+    rows = anno.rrna_rows(genes, {"ctg1": contigs[0]})
+    assert [(row["gene"], row["status"]) for row in rows] == [
+        ("rnl", "gene"), ("rnl", "extra_match"), ("rns", "not_found")]
+    assert rows[0]["piece_coordinates"] == "1000-2000,4000-4700"
+
+
+def test_an_rrna_match_in_the_copy_of_a_circular_contig_is_not_a_second_gene():
+    """On a circular 20 kb contig, cmsearch finds the rns gene at 1000-1500 and
+    again in the copy of the contig's start (21000-21500): one gene, no extra
+    match."""
+    contigs = [contig(sequence="A" * 20000, circular=True)]
+    matches = [match("rrnS-bact", 1000, 1500, 400.0), match("rrnS-bact", 21000, 21500, 400.0)]
+    genes = anno.join_rrna_matches(matches, contigs)
+    assert [(g.gene, g.status, g.pieces) for g in genes] == [("rns", "gene", [(1000, 1500)])]
+
+
+def test_an_rrna_gene_across_position_1_is_listed_once_with_its_intron():
+    """An rnl gene whose first piece ends 200 bases before the end of a circular
+    20 kb contig and whose second piece starts 500 bases after position 1. In the
+    search sequence the two pieces are 700 bases apart (19800 and 20501): one
+    gene. cmsearch also finds the second piece where it really lies (501-1500):
+    that match is a part of the gene, cut short at position 1, and is left out."""
+    contigs = [contig(sequence="A" * 20000, circular=True)]
+    matches = [match("rrnL-bact", 501, 1500, 300.0), match("rrnL-bact", 19000, 19800, 400.0),
+               match("rrnL-bact", 20501, 21500, 300.0)]
+    genes = anno.join_rrna_matches(matches, contigs)
+    assert [(g.gene, g.status, g.pieces) for g in genes] == [
+        ("rnl", "gene", [(19000, 19800), (20501, 21500)])]
+    rows = anno.rrna_rows(genes, {"ctg1": contigs[0]})
+    assert (rows[0]["start"], rows[0]["end"], rows[0]["piece_coordinates"]) == (19000, 1500,
+                                                                                "19000-19800,501-1500")
+    assert "crosses position 1 of the circular contig" in rows[0]["note"]
+    introns = anno.intron_rows(anno.rrna_introns(genes[0]), {"ctg1": contigs[0]})
+    assert [(row["start"], row["end"], row["length"]) for row in introns] == [(19801, 500, 700)]
+
+
+# =============================================================================
+# 5. ORFs
+# =============================================================================
+
+def test_getorf_headers_and_domains(tmp_path):
+    """getorf writes each ORF's place in its header, with REVERSE SENSE for the -
+    strand (start after end); the stop sign * is not counted in the length. A
+    contig name with | in it (tig|1, as some assemblers and polishers write) is
+    kept whole, as getorf keeps it when told to read plain FASTA; an ORF named
+    after no known contig is set aside and named. hmmsearch's domain table: each
+    family keeps its best domain E-value (the independent E-value, 2e-21 for the
+    second LAGLIDADG domain)."""
+    orfs_path = tmp_path / "orfs.faa"
+    orfs_path.write_text(">tig|1_1 [678 - 1163] \nMKLV\nAA*\n"
+                         ">tig|1_2 [8187 - 7483] (REVERSE SENSE) \nMSSS\n"
+                         ">EMBOSS_001_1 [5 - 400] \nMKK\n", encoding="utf-8")
+    orfs, unplaced = anno.read_getorf(str(orfs_path), {"tig|1"})
+    assert [(o.orf_id, o.contig, o.strand, o.start, o.end, o.length_aa) for o in orfs] == [
+        ("tig|1_1", "tig|1", "+", 678, 1163, 6), ("tig|1_2", "tig|1", "-", 7483, 8187, 4)]
+    assert unplaced == ["EMBOSS_001_1"]
+    domains_path = tmp_path / "orfs.domtbl"
+    domains_path.write_text(
+        "# target name accession tlen query name ...\n"
+        "ctg_1_1 - 162 LAGLIDADG_1 PF00961.25 108 1e-20 70.1 0.1 1 2 1e-12 3e-15 50.0 0.1 5 100 10 110 5 112 0.9 -\n"
+        "ctg_1_1 - 162 LAGLIDADG_1 PF00961.25 108 1e-20 70.1 0.1 2 2 1e-10 2e-21 40.0 0.1 5 100 10 110 5 112 0.9 -\n"
+        "ctg_1_1 - 162 NUMOD3 PF07460.17 30 1e-5 20.0 0.1 1 1 1e-5 4e-07 20.0 0.1 1 30 120 150 118 152 0.9 -\n",
+        encoding="utf-8")
+    domains = anno.read_domains(str(domains_path))
+    assert domains == {"ctg_1_1": {"LAGLIDADG_1": 2e-21, "NUMOD3": 4e-07}}
+
+
+@pytest.mark.parametrize("families, label", [
+    ({"LAGLIDADG_1", "NUMOD3"}, "LAGLIDADG endonuclease"),
+    ({"GIY-YIG", "NUMOD1"}, "GIY-YIG endonuclease"),
+    ({"RVT_1"}, "reverse transcriptase or maturase"),
+    ({"HNH"}, "HNH endonuclease"),
+    ({"NUMOD3"}, "endonuclease DNA-binding domain (NUMOD)"),
+    ({"DNA_pol_B_2"}, "DNA polymerase (plasmid type)"),
+    ({"Other_b", "Other_a"}, "Other_a, Other_b"),
+])
+def test_family_labels(families, label):
+    """Each ORF gets one name from its families. The endonuclease or maturase
+    domain names the ORF, not the DNA-binding NUMOD domain that often comes with
+    it; a NUMOD alone, or a family without a plain name, is named as it is."""
+    assert anno.family_label(families) == label
+
+
+# =============================================================================
+# 6. Introns
+# =============================================================================
+
+# A cob gene whose first exon holds codons 1 to 143 exactly (429 bases), codon 143
+# being GGT (glycine), then a 200-base intron that fits the group I rule (the exon
+# before ends in T, the intron ends in G), then 10 codons and the stop.
+COB = "ATG" + "CCC" * 141 + "GGT" + "C" * 199 + "G" + "CCC" * 10 + "TAA"
+
+
+def test_an_intron_right_after_cob_codon_143_gets_the_qoi_note():
+    """429 coding bases before the intron: 143 whole codons, so the intron follows
+    codon 143, which is glycine; the note on the G143A change is added."""
+    cob = gene_model("cob", [(1, 429), (630, 662)])
+    introns = anno.protein_gene_introns(cob, contig(sequence=COB), gm.GeneticCode(4))
+    assert len(introns) == 1
+    intron = introns[0]
+    assert (intron.start, intron.end, intron.position, intron.borders_fit) == (
+        430, 629, "after codon 143", "group I rule")
+    assert intron.note.startswith("right after codon 143 (glycine): the G143A change")
+
+
+def test_an_intron_one_base_into_a_codon_gets_plus_one():
+    """430 coding bases before the intron: 143 codons and one base, so the intron
+    falls one base into codon 144 and the G143A note does not apply."""
+    sequence = "ATG" + "CCC" * 141 + "GGTC" + "C" * 198 + "G" + "CC" + "CCC" * 9 + "TAA"
+    cob = gene_model("cob", [(1, 430), (630, 661)])
+    introns = anno.protein_gene_introns(cob, contig(sequence=sequence), gm.GeneticCode(4))
+    assert introns[0].position == "after codon 143 (+1)"
+    assert introns[0].note == ""
+
+
+def test_the_introns_of_a_minus_strand_gene_are_numbered_from_its_start():
+    """The same cob gene on the - strand: the intron keeps its codon and its rule,
+    and its place is given on the + strand (34-233 of 662)."""
+    sequence = gm.reverse_complement(COB)
+    cob = gene_model("cob", gm.to_reverse([(1, 429), (630, 662)], len(sequence)), strand="-")
+    introns = anno.protein_gene_introns(cob, contig(sequence=sequence), gm.GeneticCode(4))
+    assert [(i.number, i.start, i.end, i.position, i.borders_fit) for i in introns] == [
+        (1, 34, 233, "after codon 143", "group I rule")]
+
+
+def intron(gene="cox1", number=1, strand="+", start=2001, end=3000):
+    """An intron as the script lists it, before its group and contents are known."""
+    return anno.Intron(gene=gene, number=number, contig="ctg1", strand=strand, start=start, end=end,
+                       position="after codon 5", borders_fit="group I rule")
+
+
+def intron_match(record, model, start, end, evalue, strand="+"):
+    """A significant cmsearch match to an intron model (or another model)."""
+    return anno.Match(contig=record, model=model, model_from=1, model_to=100, start=start, end=end,
+                      strand=strand, score=50.0, evalue=evalue)
+
+
+def test_each_intron_gets_the_best_match_of_either_search():
+    """Each intron is searched within the genome (record ctg1) and on its own
+    (records intron1, intron2, intron3), and takes its best match of the two.
+      * intron 1 (2001-3000): its own record holds a group II match (E = 1e-5);
+        the genome holds a better group I match lying inside it: group I.
+      * intron 2 (4001-5000): the genome holds a group I match that lies mostly
+        outside it and one on the other strand, which do not count; its own
+        record holds a group II match on its + strand: group II. A better match
+        on the record's - strand (the other strand of the gene) does not count.
+      * intron 3 (6001-7000): only a match to another model (an rRNA model): its
+        group stays unknown."""
+    introns = [intron(number=1), intron(number=2, start=4001, end=5000),
+               intron(number=3, start=6001, end=7000)]
+    records = {"intron1": introns[0], "intron2": introns[1], "intron3": introns[2]}
+    contigs_by_name = {"ctg1": contig(sequence="A" * 10000)}
+    matches = [intron_match("intron1", "Intron_gpII", 10, 90, 1e-5),
+               intron_match("ctg1", "Intron_gpI", 2100, 2350, 1e-10),
+               intron_match("ctg1", "Intron_gpI", 3900, 4100, 1e-30),
+               intron_match("ctg1", "Intron_gpI", 4200, 4400, 1e-30, strand="-"),
+               intron_match("intron2", "Intron_gpII", 50, 120, 1e-6),
+               intron_match("intron2", "Intron_gpI", 300, 500, 1e-20, strand="-"),
+               intron_match("intron3", "rrnL-bact", 1, 100, 1e-20)]
+    anno.assign_intron_groups(records, matches, contigs_by_name)
+    assert (introns[0].group, introns[0].evidence) == ("group I", "Rfam RF00028 (group I intron), E = 1.0e-10")
+    assert (introns[1].group, introns[1].evidence) == ("group II", "Rfam RF00029 (group II intron), E = 1.0e-06")
+    assert (introns[2].group, introns[2].evidence) == ("unknown", "-")
+
+
+def test_the_intron_search_reads_the_genome_and_each_intron_and_a_failed_search_says_so(tmp_path, monkeypatch):
+    """introns.fasta holds the search sequence, then each intron as its own record,
+    read on its gene's strand: the + strand intron as it is, the - strand intron
+    as its reverse complement. With cmsearch missing, the search gives a WARNING,
+    and every intron's group reads "not searched", not "unknown"."""
+    empty_bin = tmp_path / "empty_bin"
+    empty_bin.mkdir()
+    monkeypatch.setenv("PATH", str(empty_bin))
+    sequence = "AAAAAAAAAA" + "ACGTTGCAAC" + "CCCCCCCCCC" + "GGGATTACAA" + "TTTTTTTTTT"
+    contigs = [contig(sequence=sequence)]
+    anno.write_search_fasta(contigs, str(tmp_path / "search.fasta"))
+    introns = [intron(number=1, start=11, end=20), intron(gene="cob", number=1, strand="-", start=31, end=40)]
+    args = argparse.Namespace(threads=1, sample="SAM1", intron_models=str(tmp_path / "introns.cm"))
+    warnings = []
+    ran = anno.find_intron_groups(introns, contigs, {"ctg1": contigs[0]}, args, str(tmp_path), warnings)
+    assert ran is False
+    assert warnings and warnings[0].startswith("introns could not be started")
+    assert [item.group for item in introns] == ["not searched", "not searched"]
+    written = (tmp_path / "introns.fasta").read_text(encoding="utf-8")
+    assert written == (f">ctg1\n{sequence}\n>intron1 cox1 intron 1\nACGTTGCAAC\n>intron2 cob intron 1\n"
+                       + gm.reverse_complement("GGGATTACAA") + "\n")
+
+
+def test_the_intron_records_get_a_name_no_contig_starts_with(tmp_path, monkeypatch):
+    """A contig called intron7 could be mixed up with the record of the seventh
+    intron, so the records of the introns are named _intron1, _intron2, ..."""
+    empty_bin = tmp_path / "empty_bin"
+    empty_bin.mkdir()
+    monkeypatch.setenv("PATH", str(empty_bin))
+    contigs = [contig(name="intron7", sequence="ACGT" * 10)]
+    anno.write_search_fasta(contigs, str(tmp_path / "search.fasta"))
+    introns = [anno.Intron(gene="cox1", number=1, contig="intron7", strand="+", start=5, end=12,
+                           position="after codon 1", borders_fit="group I rule")]
+    args = argparse.Namespace(threads=1, sample="SAM1", intron_models=str(tmp_path / "introns.cm"))
+    anno.find_intron_groups(introns, contigs, {"intron7": contigs[0]}, args, str(tmp_path), [])
+    written = (tmp_path / "introns.fasta").read_text(encoding="utf-8")
+    assert ">_intron1 cox1 intron 1\n" in written
+
+
+def test_a_match_in_an_intron_record_gives_the_intron_its_group(tmp_path, monkeypatch):
+    """A stand-in for cmsearch writes one match of the group II model in the
+    record intron1, as the real one does for an intron whose core it recognises.
+    The record name must lead back to the first intron, which gets group II with
+    the match's E-value."""
+    fake_bin = tmp_path / "fake_bin"
+    fake_bin.mkdir()
+    stand_in = fake_bin / "cmsearch"
+    stand_in.write_text(
+        "#!/bin/sh\n"
+        "# Find the file named after --tblout and write one match line to it.\n"
+        "while [ $# -gt 0 ]; do\n"
+        "  if [ \"$1\" = \"--tblout\" ]; then shift; table=$1; fi\n"
+        "  shift\n"
+        "done\n"
+        "printf 'intron1 - Intron_gpII RF00029 cm 1 77 2 9 + no 1 0.30 0.0 30.0 1e-05 ! -\\n' > \"$table\"\n",
+        encoding="utf-8")
+    stand_in.chmod(0o755)
+    monkeypatch.setenv("PATH", str(fake_bin))
+    contigs = [contig(sequence="ACGT" * 10)]
+    anno.write_search_fasta(contigs, str(tmp_path / "search.fasta"))
+    introns = [intron(number=1, start=5, end=24)]
+    args = argparse.Namespace(threads=1, sample="SAM1", intron_models=str(tmp_path / "introns.cm"))
+    warnings = []
+    assert anno.find_intron_groups(introns, contigs, {"ctg1": contigs[0]}, args, str(tmp_path), warnings)
+    assert warnings == []
+    assert (introns[0].group, introns[0].evidence) == ("group II", "Rfam RF00029 (group II intron), E = 1.0e-05")
+
+
+# Intron 1 of atp9 of Botrytis cinerea B05.10, a group I intron of 471 bp: bases
+# 60182-60652 of GenBank KC832409, its published mitochondrial genome, read on the
+# gene's strand. The test below runs the real cmsearch on it.
+ATP9_INTRON = (
+    "CCAGGGGGTCTAAGGAGCCCCTTTATGGTCAAAAAAAGTCTAGGTGAACCTTAGGCTAGTCAATCTATAT"
+    "TATTTAAGCAAGTAATATAGTGAGGCAAGATTTTCAAATTGACGGGAAACCCCTAAAGCAATTTCAACCA"
+    "AGCAAGCATAGTAATATAGTTTGTGGCACAGGTAATGACTCGTGGTAAGGTAAAATCGAAATTGATACAC"
+    "AATGGGCAATCCGCAGCCAAGCACCCAATACCTTTAGCTATAGGGTGTGCAGTTCAACGACTAAATGTTA"
+    "ATCGGCCGTGTTATTTATGGCTTAAGATATAGTCTGACCCTGTATGAAAGTACTGACCTTAATAAATAAT"
+    "GTAATTTATTAAAGGTGACCTTATGTAGGATAGTATTTTGTAAAATAAATCTATTTACTCAATAAGGGTT"
+    "AAACGGAAAAGATCGCCTTGTATTTAACTAAGATACAAAGATCCTTGCTCG"
+)
+
+
+@pytest.mark.skipif(shutil.which("cmsearch") is None, reason="Infernal's cmsearch is not installed")
+@pytest.mark.parametrize("strand", ["+", "-"])
+def test_the_real_cmsearch_gives_the_group_of_an_intron_across_position_1(tmp_path, strand):
+    """The real atp9 intron above is put across position 1 of a made-up circular
+    contig of 1,971 bp, once on each strand: its last 221 bases open the contig and
+    its first 250 close it, so it lies whole only where the search sequence runs on
+    into the copy of the contig's start. The contig's name holds | and :, as some
+    assemblers' names do. The real cmsearch, with the Rfam models shipped with
+    FunFlux, must find the intron both within the search sequence and in its own
+    record, and give it group I. (The E-value is not checked: it can change with
+    the Infernal version.)"""
+    generator = random.Random(4)
+    background = "".join(generator.choice("AACGTT") for _ in range(1500))
+    plus_strand = ATP9_INTRON[250:] + background + ATP9_INTRON[:250]
+    length = len(plus_strand)
+    sequence = plus_strand if strand == "+" else gm.reverse_complement(plus_strand)
+    name = "tig|1:1-1900"
+    circle = contig(name=name, sequence=sequence, circular=True)
+    # The intron's place in the search sequence: from near the contig's end on into
+    # the copy of its start.
+    if strand == "+":
+        start, end = length - 249, length + 221
+    else:
+        start, end = length - 220, length + 250
+    atp9_intron = anno.Intron(gene="atp9", number=1, contig=name, strand=strand, start=start, end=end,
+                              position="after codon 64 (+2)", borders_fit="group I rule")
+    assert anno.strand_sequence(circle, start, end, strand) == ATP9_INTRON
+    anno.write_search_fasta([circle], str(tmp_path / "search.fasta"))
+    args = argparse.Namespace(threads=1, sample="SAM1", intron_models=os.path.abspath(INTRON_MODELS))
+    warnings = []
+    assert anno.find_intron_groups([atp9_intron], [circle], {name: circle}, args, str(tmp_path), warnings)
+    assert warnings == []
+    assert atp9_intron.group == "group I"
+    assert atp9_intron.evidence.startswith("Rfam RF00028 (group I intron), E = ")
+    matched = {match.contig for match in anno.read_cmsearch_table(str(tmp_path / "introns.tbl"))
+               if match.model == "Intron_gpI"}
+    assert matched == {name, "intron1"}
+
+
+def test_an_intron_lists_its_orfs_and_genes():
+    """An ORF on the intron's strand and the rps3 gene lie inside the intron, and
+    so does the nad3 gene, on the other strand: all three are listed, nad3 marked
+    as on the other strand; the ORF learns where it lies. An ORF on the other
+    strand is not listed: an intron's own ORFs are read in its sense."""
+    rnl_intron = anno.Intron(gene="rnl", number=1, contig="ctg1", strand="+", start=2001, end=9000,
+                             position="between pieces 1 and 2", borders_fit="-")
+    orf = anno.ORF(orf_id="ctg1_5", contig="ctg1", strand="+", start=2500, end=3400, length_aa=300,
+                   domains={"LAGLIDADG_1": 1e-20}, name="ORF1")
+    reverse_orf = anno.ORF(orf_id="ctg1_6", contig="ctg1", strand="-", start=6000, end=6900, length_aa=300,
+                           domains={"GIY-YIG": 1e-20}, name="ORF2")
+    models = {"rps3": gene_model("rps3", [(3500, 4800)]),
+              "nad3": gene_model("nad3", [(5000, 5400)], strand="-")}
+    anno.describe_introns([rnl_intron], [orf, reverse_orf], models, {"ctg1": contig(sequence="A" * 10000)})
+    assert rnl_intron.contents == ["ORF1 (LAGLIDADG endonuclease, 300 aa)", "the rps3 gene",
+                                   "the nad3 gene (on the other strand)"]
+    assert orf.location == "rnl intron 1" and reverse_orf.location == ""
+
+
+def test_the_introns_table_says_when_the_orfs_were_not_searched():
+    """When the ORF search failed, an intron's contents say so rather than "none
+    found"."""
+    rows = anno.intron_rows([intron()], {"ctg1": contig(sequence="A" * 10000)}, orfs_searched=False)
+    assert rows[0]["contents"] == "ORFs not searched"
+
+
+def test_a_failed_protein_gene_search_is_not_read_as_orfs_outside_introns():
+    """miniprot failed, so only the introns of the rRNA genes are known. An ORF in
+    none of them may lie in an intron of a protein gene: its location, the
+    summary and the contents of the rRNA intron say that the protein genes were
+    not searched, rather than "outside the introns" and "none found"."""
+    contigs = [contig(sequence="A" * 10000)]
+    by_name = {"ctg1": contigs[0]}
+    orf = anno.ORF(orf_id="ctg1_5", contig="ctg1", strand="+", start=500, end=1400, length_aa=300,
+                   domains={"LAGLIDADG_1": 1e-20}, name="ORF1")
+    rows = anno.orf_rows([orf], by_name, ["protein genes"])
+    assert rows[0]["location"] == "not in an intron found (protein genes not searched)"
+    rnl_intron = anno.Intron(gene="rnl", number=1, contig="ctg1", strand="+", start=2001, end=3000,
+                             position="between pieces 1 and 2", borders_fit="-")
+    rows = anno.intron_rows([rnl_intron], by_name, genes_searched=False)
+    assert rows[0]["contents"] == "protein genes not searched"
+    searched = {"protein genes": False, "tRNA genes": True, "rRNA genes": True,
+                "intron groups": True, "ORFs": True}
+    code = {"number": 4, "name": "Mold Mitochondrial", "source": "setting", "organism": ""}
+    summary = anno.summary_text("SAM1", contigs, code, None, {}, [rnl_intron], [orf], [], [], [], [],
+                                searched)
+    assert ("1 (1 LAGLIDADG endonuclease); 0 of them inside the introns found (the protein genes were "
+            "not searched, so more may lie in introns).") in summary
+
+
+# =============================================================================
+# 7. Composition, codon usage and gene order
+# =============================================================================
+
+def test_composition_and_skews():
+    """AACG: two A and no T (AT skew 1), one G and one C (GC skew 0), GC 50 %."""
+    length, gc_percent, at_skew, gc_skew = anno.composition("AACG")
+    assert (length, gc_percent, at_skew, gc_skew) == (4, 50.0, 1.0, 0.0)
+
+
+def test_a_part_whose_search_failed_is_left_out_of_the_composition():
+    """With the protein genes not searched, the composition table has no row for
+    the protein-coding exons and the introns, nor for the stretch between the
+    genes (it would hold the genes not found)."""
+    searched = {"protein genes": False, "tRNA genes": True, "rRNA genes": True,
+                "intron groups": True, "ORFs": True}
+    rows = anno.composition_rows([contig(sequence="ACGT" * 250)], {}, [], [], [], searched)
+    assert [row["part"] for row in rows] == ["whole genome", "rRNA genes", "tRNA genes"]
+
+
+def test_codon_usage_is_empty_when_no_gene_was_complete():
+    """No complete protein gene: no codon is counted, and the table keeps its
+    header line only instead of 64 rows of zeros."""
+    models = {"atp9": gene_model("atp9", [(1, 30)], status="partial")}
+    assert anno.codon_usage_rows(models, {"ctg1": contig(sequence="ATG" + "GCT" * 8 + "TAA")},
+                                 gm.GeneticCode(4)) == []
+
+
+def test_codon_usage_and_rscu_in_code_4():
+    """One complete gene: ATG, GCT twice, GCC, TGA (tryptophan in code 4), TAA.
+    The start codon is left out; alanine has four codons, so GCT (2 of 3) gets
+    RSCU 2 / 0.75 = 2.67 and GCC 1.33."""
+    sequence = "ATG" + "GCT" * 2 + "GCC" + "TGA" + "TAA"
+    models = {"atp9": gene_model("atp9", [(1, len(sequence))])}
+    rows = anno.codon_usage_rows(models, {"ctg1": contig(sequence=sequence)}, gm.GeneticCode(4))
+    by_codon = {row["codon"]: row for row in rows}
+    assert by_codon["GCT"]["count"] == 2 and by_codon["GCT"]["rscu"] == "2.67"
+    assert by_codon["GCC"]["rscu"] == "1.33"
+    assert by_codon["GCT"]["per_thousand"] == "500.0"
+    assert by_codon["TGA"]["amino_acid"] == "Trp" and by_codon["TGA"]["rscu"] == "2.00"
+    assert by_codon["TAA"]["amino_acid"] == "Stop" and by_codon["TAA"]["count"] == 1
+    assert by_codon["TAA"]["per_thousand"] == "-"
+
+
+def test_gene_order_starts_at_cox1_and_follows_its_strand():
+    """On a circular contig with cox1 on the - strand, the order is read on the -
+    strand from cox1: going down the + strand positions from cox1 (500) to atp6
+    (100), then round the circle to cob (3000). atp6 lies on the other strand."""
+    contigs = [contig(sequence="A" * 5000, circular=True)]
+    models = {"atp6": gene_model("atp6", [(100, 300)]), "cox1": gene_model("cox1", [(500, 1500)], strand="-"),
+              "cob": gene_model("cob", [(3000, 4000)], strand="-")}
+    text = anno.gene_order_text(contigs, models, [], [], "SAM1")
+    assert "ctg1 (circular, 5000 bp; from cox1, on the strand of cox1):\ncox1 -atp6 cob\n" in text
+
+
+def test_gene_order_on_the_minus_strand_keeps_a_gene_inside_an_intron_in_place():
+    """rps3 lies inside the intron of rnl (pieces 2000-2900 and 4500-5000). Read
+    on the + strand from cox1, the order is cox1 rnl rps3. The same genome
+    assembled on the other strand puts cox1 on the - strand; read on that strand
+    from cox1, the order must be the same, cox1 rnl rps3: rnl's first base on
+    that strand comes before rps3's."""
+    length = 10000
+    plus = [contig(sequence="A" * length, circular=True)]
+    models = {"cox1": gene_model("cox1", [(100, 1600)]), "rps3": gene_model("rps3", [(3000, 4200)])}
+    rnl = anno.RRNAGene(gene="rnl", contig="ctg1", strand="+", pieces=[(2000, 2900), (4500, 5000)],
+                        score=500.0, evalue=1e-50, model_from=1, model_to=1000)
+    text = anno.gene_order_text(plus, models, [], [rnl], "SAM1")
+    assert "from cox1, on the strand of cox1):\ncox1 rnl rps3\n" in text
+
+    def mirrored(start, end):
+        return length - end + 1, length - start + 1
+
+    minus_models = {"cox1": gene_model("cox1", [mirrored(100, 1600)], strand="-"),
+                    "rps3": gene_model("rps3", [mirrored(3000, 4200)], strand="-")}
+    minus_rnl = anno.RRNAGene(gene="rnl", contig="ctg1", strand="-",
+                              pieces=sorted([mirrored(2000, 2900), mirrored(4500, 5000)]),
+                              score=500.0, evalue=1e-50, model_from=1, model_to=1000)
+    text = anno.gene_order_text(plus, minus_models, [], [minus_rnl], "SAM1")
+    assert "from cox1, on the strand of cox1):\ncox1 rnl rps3\n" in text
+
+
+def test_gene_order_of_a_linear_contig_runs_from_its_start():
+    """A linear contig is read from its start on the + strand; a gene on the -
+    strand gets a minus sign, and a weak match (nad5) is left out."""
+    contigs = [contig(sequence="A" * 5000, circular=False)]
+    models = {"atp6": gene_model("atp6", [(100, 300)]), "cox1": gene_model("cox1", [(500, 1500)], strand="-"),
+              "nad5": gene_model("nad5", [(3000, 4000)], status="weak_match")}
+    text = anno.gene_order_text(contigs, models, [], [], "SAM1")
+    assert "ctg1 (linear, 5000 bp; from the contig's start):\natp6 -cox1\n" in text
+
+
+# =============================================================================
+# 8. The whole script
+# =============================================================================
+
+def script_arguments(folder, contigs_path, copies_path, code_path, introns="introns.cm"):
+    """The command line of rule annotate_mitochondrion, with every output in
+    folder/out. As in a run with short reads only, --choice-table comes without a
+    value (no second assembly); --depth-table too (no depth table, so no copy
+    number). The model files are those write_inputs() makes, except the intron
+    models, which a test can point to the real ones (os.path.join keeps an
+    absolute path as it is)."""
+    out = os.path.join(folder, "out")
+    argv = ["--sample", "SAM1", "--contigs", str(contigs_path), "--copies-table", str(copies_path),
+            "--choice-table", "--genetic-code-table", str(code_path), "--depth-table",
+            "--proteins", os.path.join(folder, "proteins.faa"),
+            "--rrna-models", os.path.join(folder, "rrna.cm"),
+            "--intron-models", os.path.join(folder, introns),
+            "--orf-families", os.path.join(folder, "families.hmm"),
+            "--threads", "2"]
+    for name in ("summary", "genes", "introns", "orfs", "trnas", "rrnas", "composition", "codon-usage"):
+        argv += [f"--{name}", os.path.join(out, f"SAM1_mito_{name.replace('-', '_')}.tsv")]
+    argv += ["--gene-order", os.path.join(out, "SAM1_mito_gene_order.txt"),
+             "--tools-dir", os.path.join(out, "tools")]
+    return argv, out
+
+
+def write_inputs(folder, sequence, name="ctg1"):
+    """The input files of the script, made up: one contig (none when sequence is
+    empty), the copy check's table with the columns the script reads, the genetic
+    code, one reference protein, and three files that are not models (enough for
+    the tests in which the tools are missing or are expected to fail)."""
+    contigs_path = folder / "contigs_mitochondrial.fasta"
+    contigs_path.write_text(f">{name}\n{sequence}\n" if sequence else "", encoding="utf-8")
+    copies_path = folder / "mitochondrial_copies.tsv"
+    copies_path.write_text(f"contig\tcircle\tflags\n{name}\tclosed_by_assembler\t\n", encoding="utf-8")
+    code_path = folder / "mitochondrial_genetic_code.tsv"
+    code_path.write_text("sample\tgenetic_code\tcode_name\tsource\torganism\ttaxid\tnote\n"
+                         "SAM1\t4\tMold Mitochondrial\tsetting\t\t\t\n", encoding="utf-8")
+    (folder / "proteins.faa").write_text(">cox3|NC_000001:cox3-a|Testus_primus\nMKV\n", encoding="utf-8")
+    for other in ("rrna.cm", "introns.cm", "families.hmm"):
+        (folder / other).write_text("not a model\n", encoding="utf-8")
+    return contigs_path, copies_path, code_path
+
+
+def test_no_mitochondrial_contig_gives_header_only_tables(tmp_path, capsys):
+    """No mitochondrial contig was set apart: every table keeps its header line
+    alone, the summary says why, and the job ends normally with a NOTE."""
+    contigs_path, copies_path, code_path = write_inputs(tmp_path, "")
+    argv, out = script_arguments(str(tmp_path), contigs_path, copies_path, code_path)
+    assert anno.main(argv) == 0
+    with open(os.path.join(out, "SAM1_mito_genes.tsv"), encoding="utf-8") as handle:
+        assert handle.read() == "\t".join(anno.GENES_COLUMNS) + "\n"
+    with open(os.path.join(out, "SAM1_mito_summary.tsv"), encoding="utf-8") as handle:
+        assert "no mitochondrial contig was set apart" in handle.read()
+    assert "[FunFlux] NOTE annotate_mitochondrion SAM1: no mitochondrial contig" in capsys.readouterr().out
+
+
+def test_every_tool_missing_gives_warnings_and_empty_tables(tmp_path, capsys, monkeypatch):
+    """With no tool on the PATH, each search gives a WARNING; the tables it would
+    have filled keep their header line alone (no gene is listed as not found, as
+    none was searched for); the summary says "not searched" for each part and
+    lists the warnings; the job ends normally. There is no intron to search, so
+    the intron search does not run at all."""
+    empty_bin = tmp_path / "empty_bin"
+    empty_bin.mkdir()
+    monkeypatch.setenv("PATH", str(empty_bin))
+    contigs_path, copies_path, code_path = write_inputs(tmp_path, "ACGT" * 500)
+    argv, out = script_arguments(str(tmp_path), contigs_path, copies_path, code_path)
+    assert anno.main(argv) == 0
+    printed = capsys.readouterr().out
+    for label in ("miniprot_base", "miniprot_sensitive", "trnascan", "rrna", "getorf"):
+        assert f"[FunFlux] WARNING annotate_mitochondrion SAM1: {label} could not be started" in printed
+    assert "introns could not be started" not in printed
+    for name in ("genes", "trnas", "rrnas", "orfs", "introns", "codon_usage"):
+        assert read_rows(os.path.join(out, f"SAM1_mito_{name}.tsv")) == []
+    with open(os.path.join(out, "SAM1_mito_summary.tsv"), encoding="utf-8") as handle:
+        summary = handle.read()
+    assert "Protein genes: not searched (miniprot failed; see Warnings)." in summary
+    assert "tRNA genes: not searched (tRNAscan-SE failed; see Warnings)." in summary
+    assert "rRNA genes: not searched (cmsearch failed; see Warnings)." in summary
+    assert "maturase or polymerase domain: not searched (see Warnings)." in summary
+    assert "Warnings:\n  miniprot_base could not be started" in summary
+    assert ("NOTE annotate_mitochondrion SAM1: protein genes not searched, introns not searched, ORFs "
+            "not searched, tRNAs not searched, rRNA genes not searched") in printed
+    with open(os.path.join(out, "SAM1_mito_gene_order.txt"), encoding="utf-8") as handle:
+        assert ("# Not searched, as a tool failed (see the summary): protein genes, rRNA genes and "
+                "tRNA genes.") in handle.read()
+    # The splice-site file is removed even when miniprot could not run.
+    assert not os.path.exists(os.path.join(out, "tools", "sites.spsc"))
+
+
+def test_the_copy_check_note_is_left_out_when_the_new_assembly_was_kept(tmp_path, monkeypatch):
+    """The copy check flagged the cut contig (extra_copy_not_removed). When the
+    choice kept the new assembly of the mitochondrial reads, which carries the
+    same name but holds one copy, the note does not apply and is left out; with
+    no choice (the modes with short reads only), it is in the summary."""
+    empty_bin = tmp_path / "empty_bin"
+    empty_bin.mkdir()
+    monkeypatch.setenv("PATH", str(empty_bin))
+    contigs_path, copies_path, code_path = write_inputs(tmp_path, "ACGT" * 500)
+    copies_path.write_text("contig\tcircle\tflags\nctg1\tshown_by_repeat\textra_copy_not_removed\n",
+                           encoding="utf-8")
+    argv, out = script_arguments(str(tmp_path), contigs_path, copies_path, code_path)
+    assert anno.main(argv) == 0
+    with open(os.path.join(out, "SAM1_mito_summary.tsv"), encoding="utf-8") as handle:
+        assert "The copy check flagged contig ctg1 (extra_copy_not_removed)" in handle.read()
+    choice_path = tmp_path / "mitochondrial_choice.tsv"
+    choice_path.write_text("sample\tkept\nSAM1\treassembly\n", encoding="utf-8")
+    argv[argv.index("--choice-table") + 1:argv.index("--choice-table") + 1] = [str(choice_path)]
+    assert anno.main(argv) == 0
+    with open(os.path.join(out, "SAM1_mito_summary.tsv"), encoding="utf-8") as handle:
+        summary = handle.read()
+    assert "it is the new assembly of the mitochondrial reads" in summary
+    assert "The copy check flagged" not in summary
+
+
+def test_an_unreadable_copy_table_stops_the_job(tmp_path, capsys):
+    """A table of an earlier step that lacks the columns the script reads is a
+    fault of the workflow, not of the data: ERROR and exit status 1."""
+    contigs_path, copies_path, code_path = write_inputs(tmp_path, "ACGT" * 500)
+    copies_path.write_text("contig\tverdict\nctg1\tone_copy\n", encoding="utf-8")
+    argv, _out = script_arguments(str(tmp_path), contigs_path, copies_path, code_path)
+    assert anno.main(argv) == 1
+    printed = capsys.readouterr().out
+    assert "[FunFlux] ERROR annotate_mitochondrion SAM1: " in printed
+    assert "the column(s) circle, flags are missing" in printed
+
+
+def back_translate(protein):
+    """A coding sequence for a protein, one fixed codon per amino acid; TGA for
+    tryptophan, as code 4 reads it."""
+    codons = {"A": "GCT", "R": "AGA", "N": "AAT", "D": "GAT", "C": "TGT", "Q": "CAA", "E": "GAA",
+              "G": "GGT", "H": "CAT", "I": "ATT", "L": "TTA", "K": "AAA", "M": "ATG", "F": "TTT",
+              "P": "CCT", "S": "TCT", "T": "ACT", "W": "TGA", "Y": "TAT", "V": "GTT"}
+    return "".join(codons[amino_acid] for amino_acid in protein) + "TAA"
+
+
+TOOLS = ("miniprot", "tRNAscan-SE", "cmsearch", "getorf", "hmmsearch")
+
+
+@pytest.mark.skipif(any(shutil.which(tool) is None for tool in TOOLS),
+                    reason="miniprot, tRNAscan-SE, Infernal, EMBOSS or HMMER is not installed")
+def test_the_real_tools_find_a_gene_across_position_1_once(tmp_path, capsys):
+    """A made-up circular genome of 1.9 kb holds a cox3 gene of 121 codons that runs
+    across position 1: its first 200 bases are the contig's last 200. The
+    reference protein is the gene's own protein, so miniprot aligns it exactly.
+    The gene must be listed once, whole, with its end before its start and its
+    exons as one stretch at each end of the contig. The rRNA and ORF-family files
+    are not models, so those two searches fail with a WARNING and the rest goes
+    on. The Rfam intron models are passed too, but the made-up gene has no
+    intron, so the intron search does not run (the test of the real atp9 intron
+    above runs it). The contig is named
+    tig|1:1-1900, a name with | and : that getorf shortens unless it is told to
+    read plain FASTA: its ORFs must still find their contig."""
+    generator = random.Random(4)
+    protein = "M" + "".join(generator.choice("ACDEFGHIKLMNPQRSTVWY") for _ in range(120))
+    gene = back_translate(protein)
+    background = "".join(generator.choice("AACGTT") for _ in range(1500))
+    sequence = gene[200:] + background + gene[:200]
+    length = len(sequence)
+    name = "tig|1:1-1900"
+    contigs_path, copies_path, code_path = write_inputs(tmp_path, sequence, name=name)
+    (tmp_path / "proteins.faa").write_text(f">cox3|NC_000001:cox3-a|Testus_primus\n{protein}\n",
+                                           encoding="utf-8")
+    argv, out = script_arguments(str(tmp_path), contigs_path, copies_path, code_path,
+                                 introns=os.path.abspath(INTRON_MODELS))
+    assert anno.main(argv) == 0
+    printed = capsys.readouterr().out
+    assert "[FunFlux] WARNING annotate_mitochondrion SAM1: rrna failed" in printed
+    assert "[FunFlux] WARNING annotate_mitochondrion SAM1: hmmsearch failed" in printed
+    assert "name no known contig" not in printed
+    genes = [row for row in read_rows(os.path.join(out, "SAM1_mito_genes.tsv")) if row["status"] != "not_found"]
+    assert len(genes) == 1
+    cox3 = genes[0]
+    assert (cox3["gene"], cox3["status"], cox3["strand"], cox3["contig"]) == ("cox3", "complete", "+", name)
+    assert (int(cox3["start"]), int(cox3["end"])) == (length - 199, len(gene) - 200)
+    assert cox3["exon_coordinates"] == f"{length - 199}-{length},1-{len(gene) - 200}"
+    assert cox3["protein_length"] == "121"
+    assert "crosses position 1 of the circular contig" in cox3["check"]
+    with open(os.path.join(out, "SAM1_mito_gene_order.txt"), encoding="utf-8") as handle:
+        assert "cox3" in handle.read()
