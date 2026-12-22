@@ -406,7 +406,8 @@ def read_fasta_names(path):
                which gives an empty set.
     Does:      collects the first word of every ">" header line.
     Produces:  a set of names.
-    Used by:   run(); the names mark contigs as mitochondrion in decide().
+    Used by:   run(); the names mark contigs as mitochondrion in decide(), and as
+               annotated apart from funannotate in annotated_as_text().
     """
     names = set()
     with open(path, "r", encoding="utf-8", errors="replace") as fasta:
@@ -1431,6 +1432,13 @@ def run(args):
         row["mito_classification"] = classification
         row["mito_reason"] = mito_reason
         row["is_mitochondrion"] = classification == "confirmed_mitochondrial" or contig in mito_names
+        # The mitochondrial genome file is also what the annotation of the mitochondrial
+        # genome reads (rule annotate_mitochondrion, 15_mitochondria.smk), so a contig
+        # named there has an annotation of its own, apart from funannotate's. In longread
+        # and hybrid, a second assembly of the mitochondrion that passed its checks is
+        # written there under the name of the longest cut contig, which therefore counts
+        # as annotated too; the shorter contigs it replaced are not in the file.
+        row["in_mito_file"] = contig in mito_names
 
         genus, action, screen_reason = (None, None, None)
         if decisions is not None and contig in decisions:
@@ -1536,13 +1544,24 @@ def annotated_as_text(row, scaffold, annotated_fasta_given):
                set to report, the mitochondrion screen confirms the mitochondrion but
                does not split it off, so the contig reaches funannotate and IS
                annotated under some scaffold_N, and the column must say so. Without a
-               scaffold: "not annotated (mitochondrion)"; "not annotated (removed by
-               the screen)"; "dropped by funannotate clean" for a kept nuclear contig;
-               None when the annotated genome was not given.
+               scaffold:
+                 "annotated separately (mitochondrion)" for a contig of the
+                   mitochondrial genome file, which the annotation of the
+                   mitochondrial genome reads (row["in_mito_file"]);
+                 "not annotated (mitochondrion)" for any other confirmed
+                   mitochondrial contig, which neither annotation holds: in
+                   longread and hybrid, a shorter contig that the second assembly
+                   replaced; in report mode, one that the contamination screen
+                   removed or funannotate clean dropped;
+                 "not annotated (removed by the screen)";
+                 "dropped by funannotate clean" for a kept nuclear contig;
+                 None when the annotated genome was not given.
     Used by:   run().
     """
     if scaffold is not None:
         return scaffold
+    if row["in_mito_file"]:
+        return "annotated separately (mitochondrion)"
     if row["is_mitochondrion"]:
         return "not annotated (mitochondrion)"
     if row["is_removed"]:

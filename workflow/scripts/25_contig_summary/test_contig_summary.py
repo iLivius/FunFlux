@@ -19,7 +19,9 @@ A small assembly of nine contigs, each built to trigger one verdict rule:
   * rdna         a made-up 1,000-base rDNA unit repeated 10 times in tandem, with 4
                  ITS windows on it, low depth, and no scaffold in the annotated
                  genome (funannotate clean dropped it).
-  * mito         6 kb that the mitochondrion screen confirmed, circular, very deep.
+  * mito         6 kb that the mitochondrion screen confirmed, circular, very deep, and
+                 in the mitochondrial genome file (contigs_mitochondrial.fasta), which
+                 the annotation of the mitochondrial genome reads.
   * removed      5 kb that the contamination screen removed as Escherichia.
   * plain        7 kb of random sequence, normal depth, 4 genes, 2 BUSCO markers.
   * lowdepth     5 kb at a tenth of the median depth.
@@ -542,7 +544,7 @@ def test_the_evidence_columns_hold_the_right_values(tmp_path):
     assert table["chrom_both"]["annotated_as"] == "scaffold_1"
     assert table["plain"]["annotated_as"] == "scaffold_3"
     assert table["rdna"]["annotated_as"] == "dropped by funannotate clean"
-    assert table["mito"]["annotated_as"] == "not annotated (mitochondrion)"
+    assert table["mito"]["annotated_as"] == "annotated separately (mitochondrion)"
     assert table["removed"]["annotated_as"] == "not annotated (removed by the screen)"
 
 
@@ -718,7 +720,7 @@ def test_mito_fasta_alone_marks_the_mitochondrion(tmp_path):
     assert table["mito"]["verdict"] == "mitochondrion"
     assert table["mito"]["reason"].startswith("listed in the mitochondrial FASTA")
     assert table["mito"]["screen"] == "mitochondrion"
-    assert table["mito"]["annotated_as"] == "not annotated (mitochondrion)"
+    assert table["mito"]["annotated_as"] == "annotated separately (mitochondrion)"
     assert table["removed"]["verdict"] != "contaminant"   # no decisions table: nothing is "removed"
     assert table["removed"]["screen"] == "NA"
 
@@ -743,6 +745,21 @@ def test_a_confirmed_mitochondrion_that_was_not_split_off_shows_its_scaffold(tmp
     assert table["mito"]["annotated_as"] == "scaffold_7"
     assert table["mito"]["genes"] == "2"
     assert table["mito"]["screen"] == "mitochondrion (direct_blast_plus_high_coverage)"
+
+
+def test_a_confirmed_mitochondrion_that_neither_annotation_holds_is_not_annotated(tmp_path):
+    """A contig the screen confirmed, but which is neither in the mitochondrial genome
+    file nor in funannotate's annotation: in longread and hybrid, a shorter contig that
+    the second assembly of the mitochondrion replaced; in report mode, one that
+    funannotate clean dropped. The annotation of the mitochondrial genome reads only that
+    file, so the contig has no annotation at all, and annotated_as must not say
+    "annotated separately"."""
+    paths = make_inputs(tmp_path)
+    write_fasta(paths.mito_contigs, [])      # the contig is not in the file
+    contig_summary.main(full_argv(paths))
+    table = read_table(paths.out)
+    assert table["mito"]["verdict"] == "mitochondrion"
+    assert table["mito"]["annotated_as"] == "not annotated (mitochondrion)"
 
 
 def test_an_rdna_contig_with_a_stray_gene_is_still_an_rdna_array(tmp_path):

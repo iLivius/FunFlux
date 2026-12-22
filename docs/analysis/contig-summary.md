@@ -90,7 +90,7 @@ annotation, and the other columns hold the evidence:
 | `genus` | `assigned_genus` of `contig_taxonomy_decisions.tsv` | no screen |
 | `screen` | `kept (<reason>)`, `removed (<reason>)` or `mitochondrion (<reason>)`, with the reason of the contig selector or, for a mitochondrion, of the mitochondrion screen; a `mitochondrial_candidate`, `foreign_mitochondrial`, `circular_unclassified` or `high_coverage_unclassified` class of the mitochondrion screen is appended after `;` | no screen |
 | `adapter` | what the contig adapter screen found: `none`, `at_end` (adapter or barcode within 100 bp of a contig end), `internal` (a whole adapter inside the contig) or `at_end+internal`; it changes no verdict ([The contig adapter screen](../methods/adapter-trimming.md#the-contig-adapter-screen)) | never |
-| `annotated_as` | `scaffold_N`, the name of the contig in every annotation file of funannotate; or `dropped by funannotate clean`, `not annotated (mitochondrion)`, `not annotated (removed by the screen)`. A mitochondrial contig is not in funannotate's annotation, but it has an annotation of its own ([The annotation of the mitochondrial genome](mitochondria.md#annotation)) | never |
+| `annotated_as` | `scaffold_N`, the name of the contig in every annotation file of funannotate; `annotated separately (mitochondrion)` for a contig of `contigs_mitochondrial.fasta`, which funannotate never sees and which has an annotation of its own ([The annotation of the mitochondrial genome](mitochondria.md#annotation)); `not annotated (mitochondrion)` for a confirmed mitochondrial contig that neither annotation holds: in `longread` and `hybrid`, a shorter contig that the [second assembly](mitochondria.md#reassembly) of the mitochondrion replaced, and with `parameters.mitochondria.mode: report`, one that the screen removed or `funannotate clean` dropped; `not annotated (removed by the screen)`; or `dropped by funannotate clean` | never |
 | `verdict` | one of the eleven verdicts ([The verdict](#the-verdict)): `mitochondrion`, `contaminant`, `foreign_mitochondrion`, `rDNA_array`, `chromosome`, `chromosome_arm`, `low_depth`, `repeat`, `nuclear_contig`, `nuclear_fragment`, `unclassified` | never |
 | `reason` | the evidence behind the verdict, in words, for example `telomere repeats at both ends (17 and 19 copies); depth 1.00x the median; 543 genes, 131 BUSCO markers` | never |
 
@@ -553,7 +553,10 @@ What the rows show:
   copies of `TTAGGG` and `CCCTAA`, but a telomere call needs an array of at least 5 copies, so
   none of the other rDNA pieces gets a telomere.
 - **The mitochondrion.** `ptg000028c` is confirmed by the mitochondrion screen. It is circular, at
-  7.4 times the median depth, and not annotated.
+  7.4 times the median depth, and not annotated: FunFlux 2.0.0 left the mitochondrion out of the
+  annotation. Since FunFlux 2.2.0 it has an annotation of its own
+  ([The annotation of the mitochondrial genome](mitochondria.md#annotation)), and its cell reads
+  `annotated separately (mitochondrion)`.
 - **The low-depth contig.** `ptg000029l`, 43 kb at 0.07 times the median with 5 genes, is
   `low_depth`, an alternative copy of a region or noise.
 
