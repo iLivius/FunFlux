@@ -17,16 +17,24 @@ script:
   4. rRNA genes          cmsearch's table; matches joined into genes, the gaps
                          between pieces as introns; extra matches
   5. ORFs                getorf's headers (contig names with | kept), hmmsearch's
-                         domain table, the family names
+                         domain table, the place of a domain on the contig, only
+                         ORFs with a domain kept, the family names
   6. introns             the codon an intron follows; the note on cob codon 143;
                          the group from Rfam (the best match of the search within
                          the genome and of the intron on its own, on its gene's
                          strand), also with the real cmsearch on a real intron
                          across position 1; what an intron holds; a failed gene
                          search marked as such where it hides introns
-  7. the other tables    composition, codon usage, gene order (also on the -
+  7. ORFs in introns     an ORF belongs to the intron that holds its protein
+                         domain (also after a long exon, and of two introns the
+                         right one); one that begins in the exon before is given
+                         from its first whole codon in the intron, on both
+                         strands and across position 1; whether it can be read
+                         on from that exon; its stop codon; an ORF cut by a
+                         contig end; the numbering
+  8. the other tables    composition, codon usage, gene order (also on the -
                          strand, with a gene inside another one's intron)
-  8. the whole script    no mitochondrial contig; every tool missing (WARNINGs,
+  9. the whole script    no mitochondrial contig; every tool missing (WARNINGs,
                          tables with their header line only, "not searched" in
                          the summary, the job still ends normally); the copy
                          check's note left out when the new assembly was kept;
@@ -393,7 +401,8 @@ def test_getorf_headers_and_domains(tmp_path):
     kept whole, as getorf keeps it when told to read plain FASTA; an ORF named
     after no known contig is set aside and named. hmmsearch's domain table: each
     family keeps its best domain E-value (the independent E-value, 2e-21 for the
-    second LAGLIDADG domain)."""
+    second LAGLIDADG domain), and the ORF the place of its best domain, that second
+    one (amino acids 12 to 108)."""
     orfs_path = tmp_path / "orfs.faa"
     orfs_path.write_text(">tig|1_1 [678 - 1163] \nMKLV\nAA*\n"
                          ">tig|1_2 [8187 - 7483] (REVERSE SENSE) \nMSSS\n"
@@ -406,11 +415,44 @@ def test_getorf_headers_and_domains(tmp_path):
     domains_path.write_text(
         "# target name accession tlen query name ...\n"
         "ctg_1_1 - 162 LAGLIDADG_1 PF00961.25 108 1e-20 70.1 0.1 1 2 1e-12 3e-15 50.0 0.1 5 100 10 110 5 112 0.9 -\n"
-        "ctg_1_1 - 162 LAGLIDADG_1 PF00961.25 108 1e-20 70.1 0.1 2 2 1e-10 2e-21 40.0 0.1 5 100 10 110 5 112 0.9 -\n"
+        "ctg_1_1 - 162 LAGLIDADG_1 PF00961.25 108 1e-20 70.1 0.1 2 2 1e-10 2e-21 40.0 0.1 7 100 12 108 5 112 0.9 -\n"
         "ctg_1_1 - 162 NUMOD3 PF07460.17 30 1e-5 20.0 0.1 1 1 1e-5 4e-07 20.0 0.1 1 30 120 150 118 152 0.9 -\n",
         encoding="utf-8")
-    domains = anno.read_domains(str(domains_path))
+    domains, best_places = anno.read_domains(str(domains_path))
     assert domains == {"ctg_1_1": {"LAGLIDADG_1": 2e-21, "NUMOD3": 4e-07}}
+    assert best_places == {"ctg_1_1": (12, 108)}
+
+
+def test_a_domain_is_placed_on_the_contig_on_either_strand():
+    """The ORF 101-400 has 100 amino acids. A domain on its first 10 covers the 30 bases
+    where the ORF begins: 101-130 on the + strand, 371-400 on the - strand."""
+    plus = anno.ORF(orf_id="ctg1_1", contig="ctg1", strand="+", start=101, end=400, length_aa=100)
+    minus = anno.ORF(orf_id="ctg1_2", contig="ctg1", strand="-", start=101, end=400, length_aa=100)
+    assert anno.domain_bases(plus, 1, 10) == (101, 130)
+    assert anno.domain_bases(minus, 1, 10) == (371, 400)
+    assert anno.domain_bases(plus, 91, 100) == (371, 400)
+    assert anno.domain_bases(minus, 91, 100) == (101, 130)
+
+
+def test_an_orf_with_a_domain_is_kept_with_the_place_of_its_domain(tmp_path, monkeypatch):
+    """getorf and hmmsearch are replaced by a stand-in that writes their files: an ORF at
+    101-700 with a domain on its amino acids 11 to 100, and one at 1001-1600 without a
+    domain. Only the first is kept; its domain covers the bases 131 to 400."""
+    def stand_in(label, *_):
+        if label == "getorf":
+            (tmp_path / "orfs.faa").write_text(f">ctg1_1 [101 - 700] \n{'M' * 200}\n"
+                                               f">ctg1_2 [1001 - 1600] \n{'M' * 200}\n", encoding="utf-8")
+        else:
+            (tmp_path / "orfs.domtbl").write_text(
+                "ctg1_1 - 200 HNH PF01844.27 47 1e-20 70.1 0.1 1 1 1e-20 1e-20 70.1 0.1 1 47 11 100 10 101 0.9 -\n",
+                encoding="utf-8")
+        return True
+
+    monkeypatch.setattr(anno, "run_tool", stand_in)
+    args = argparse.Namespace(sample="SAM1", threads=1, orf_families="orf_families.hmm")
+    orfs, searched = anno.find_orfs([contig(sequence="A" * 2000)], args, gm.GeneticCode(4), str(tmp_path), [])
+    assert searched
+    assert [(item.start, item.end, item.domain_place) for item in orfs] == [(101, 700, (131, 400))]
 
 
 @pytest.mark.parametrize("families, label", [
@@ -451,6 +493,16 @@ def test_an_intron_right_after_cob_codon_143_gets_the_qoi_note():
     assert intron.note.startswith("right after codon 143 (glycine): the G143A change")
 
 
+def test_the_reading_frame_after_a_stop_codon_inside_the_gene_is_not_known():
+    """Codon 10 of the first exon is TAA, as after a frameshift or in a missed exon: the
+    count of the bases no longer gives the reading frame of the exon before the intron."""
+    sequence = COB[:27] + "TAA" + COB[30:]
+    cob = gene_model("cob", [(1, 429), (630, 662)])
+    whole = anno.protein_gene_introns(cob, contig(sequence=COB), gm.GeneticCode(4))
+    broken = anno.protein_gene_introns(cob, contig(sequence=sequence), gm.GeneticCode(4))
+    assert (whole[0].phase, broken[0].phase) == (0, None)
+
+
 def test_an_intron_one_base_into_a_codon_gets_plus_one():
     """430 coding bases before the intron: 143 codons and one base, so the intron
     falls one base into codon 144 and the G143A note does not apply."""
@@ -458,6 +510,7 @@ def test_an_intron_one_base_into_a_codon_gets_plus_one():
     cob = gene_model("cob", [(1, 430), (630, 661)])
     introns = anno.protein_gene_introns(cob, contig(sequence=sequence), gm.GeneticCode(4))
     assert introns[0].position == "after codon 143 (+1)"
+    assert introns[0].phase == 1
     assert introns[0].note == ""
 
 
@@ -471,10 +524,10 @@ def test_the_introns_of_a_minus_strand_gene_are_numbered_from_its_start():
         (1, 34, 233, "after codon 143", "group I rule")]
 
 
-def intron(gene="cox1", number=1, strand="+", start=2001, end=3000):
+def intron(gene="cox1", number=1, strand="+", start=2001, end=3000, phase=0):
     """An intron as the script lists it, before its group and contents are known."""
     return anno.Intron(gene=gene, number=number, contig="ctg1", strand=strand, start=start, end=end,
-                       position="after codon 5", borders_fit="group I rule")
+                       position="after codon 5", borders_fit="group I rule", phase=phase)
 
 
 def intron_match(record, model, start, end, evalue, strand="+"):
@@ -633,22 +686,23 @@ def test_the_real_cmsearch_gives_the_group_of_an_intron_across_position_1(tmp_pa
 
 
 def test_an_intron_lists_its_orfs_and_genes():
-    """An ORF on the intron's strand and the rps3 gene lie inside the intron, and
-    so does the nad3 gene, on the other strand: all three are listed, nad3 marked
-    as on the other strand; the ORF learns where it lies. An ORF on the other
-    strand is not listed: an intron's own ORFs are read in its sense."""
+    """An ORF placed in the intron and the rps3 gene are listed, and so is the nad3
+    gene, marked as on the other strand. An ORF placed in another intron, or in none, is
+    not listed."""
     rnl_intron = anno.Intron(gene="rnl", number=1, contig="ctg1", strand="+", start=2001, end=9000,
                              position="between pieces 1 and 2", borders_fit="-")
     orf = anno.ORF(orf_id="ctg1_5", contig="ctg1", strand="+", start=2500, end=3400, length_aa=300,
-                   domains={"LAGLIDADG_1": 1e-20}, name="ORF1")
+                   domains={"LAGLIDADG_1": 1e-20}, name="ORF1", location="rnl intron 1")
     reverse_orf = anno.ORF(orf_id="ctg1_6", contig="ctg1", strand="-", start=6000, end=6900, length_aa=300,
                            domains={"GIY-YIG": 1e-20}, name="ORF2")
+    other_orf = anno.ORF(orf_id="ctg1_7", contig="ctg1", strand="+", start=9500, end=9900, length_aa=133,
+                         domains={"HNH": 1e-20}, name="ORF3", location="cox1 intron 1")
     models = {"rps3": gene_model("rps3", [(3500, 4800)]),
               "nad3": gene_model("nad3", [(5000, 5400)], strand="-")}
-    anno.describe_introns([rnl_intron], [orf, reverse_orf], models, {"ctg1": contig(sequence="A" * 10000)})
+    anno.describe_introns([rnl_intron], [orf, reverse_orf, other_orf], models,
+                          {"ctg1": contig(sequence="A" * 10000)})
     assert rnl_intron.contents == ["ORF1 (LAGLIDADG endonuclease, 300 aa)", "the rps3 gene",
                                    "the nad3 gene (on the other strand)"]
-    assert orf.location == "rnl intron 1" and reverse_orf.location == ""
 
 
 def test_the_introns_table_says_when_the_orfs_were_not_searched():
@@ -683,7 +737,196 @@ def test_a_failed_protein_gene_search_is_not_read_as_orfs_outside_introns():
 
 
 # =============================================================================
-# 7. Composition, codon usage and gene order
+# 7. ORFs in introns
+# =============================================================================
+# An ORF, getorf's stretch between two stop codons, is placed in the intron that holds its
+# protein domain. The contig here is 10,000 bases long and the intron lies at 2001-3000,
+# unless a test says otherwise.
+
+def orf(start, end, strand="+", domain=None):
+    """An ORF as getorf and hmmsearch give it, not placed yet. Its domain covers the last
+    60 codons before the stop codon, unless a test puts it elsewhere."""
+    if domain is None:
+        domain = (end - 179, end) if strand == "+" else (start, start + 179)
+    return anno.ORF(orf_id="ctg1_1", contig="ctg1", strand=strand, start=start, end=end,
+                    length_aa=(end - start + 1) // 3, domains={"LAGLIDADG_1": 1e-20}, domain_place=domain)
+
+
+def place(orfs, introns, circular=False):
+    """Run place_orfs on two contigs of 10,000 bases, ctg1 and ctg2."""
+    contigs = {name: contig(name=name, sequence="A" * 10000, circular=circular) for name in ("ctg1", "ctg2")}
+    anno.place_orfs(orfs, introns, contigs)
+
+
+IN_FRAME = "in frame with the exon before the intron, no stop codon between them"
+
+
+# Three ORFs of 1200 bases that begin 501, 502 and 500 bases before the intron. The first
+# has 167 whole codons there, so its next codon is the first of the intron, at 2001. The
+# second has 1 base of a codon left over before the intron, so its first whole codon in the
+# intron is at 2003; the third has 2 bases left over, and the codon is at 2002. The exon of
+# the gene is in the same reading frame when it ends with as many bases of an unfinished
+# codon: 0, 1 or 2 (the phase). The end moves 3 bases on, to the end of the stop codon.
+@pytest.mark.parametrize("strand", ["+", "-"])
+@pytest.mark.parametrize("begins, first_codon, bases_left_over", [(1500, 2001, 0), (1499, 2003, 1), (1501, 2002, 2)])
+def test_an_orf_that_begins_in_the_exon_starts_at_its_first_codon_in_the_intron(
+        begins, first_codon, bases_left_over, strand):
+    """Tried with every phase of the exon; without one (None: an rRNA gene, or a gene model
+    with an error), there is no remark. On the - strand, position x becomes 10001 - x."""
+    for phase in (0, 1, 2, None):
+        if strand == "+":
+            item = orf(begins, begins + 1199)
+            place([item], [intron(phase=phase)])
+            assert (item.start, item.end) == (first_codon, begins + 1202)
+        else:
+            item = orf(10001 - (begins + 1199), 10001 - begins, strand="-")
+            place([item], [intron(strand="-", start=7001, end=8000, phase=phase)])
+            assert (item.start, item.end) == (10001 - (begins + 1202), 10001 - first_codon)
+        assert item.length_aa == (begins + 1200 - first_codon) // 3
+        assert item.location == "cox1 intron 1"
+        assert item.notes == ([IN_FRAME] if phase == bases_left_over else [])
+
+
+def test_an_orf_on_the_other_strand_or_another_contig_is_not_in_the_intron():
+    """Both ORFs have positions inside the intron, but one is read on the other strand (an
+    intron's own ORFs are read in its sense) and one lies on another contig."""
+    other_strand = orf(2101, 2700, strand="-")
+    other_contig = orf(2101, 2700)
+    other_contig.contig = "ctg2"
+    place([other_strand, other_contig], [intron()])
+    assert (other_strand.location, other_contig.location) == ("", "")
+
+
+def test_of_two_introns_the_one_with_more_of_the_domain_holds_the_orf():
+    """The domain lies at 2401-2700. A wrong gene model has an intron that holds only its
+    first 200 bases; the right intron holds it whole. Of two introns that both hold it
+    whole, one inside the other, the inner one is taken. The order does not matter."""
+    wrong = intron(gene="nad3", start=1901, end=2600)
+    right = intron(gene="nad4L", start=2101, end=3000)
+    around = intron(gene="rnl", start=1901, end=4000)
+    for introns in ([wrong, right, around], [around, right, wrong]):
+        item = orf(2101, 2700, domain=(2401, 2700))
+        place([item], introns)
+        assert item.location == "nad4L intron 1"
+
+
+def test_an_orf_after_a_long_exon_is_placed_by_its_domain():
+    """The stretch 1001-3601 lies mostly (2000 of 2601 bases) before the intron at
+    3001-4000. With its domain in the intron, it is the intron's ORF, and only its part
+    there is reported. With its domain in the exon, it is not."""
+    long_intron = intron(start=3001, end=4000)
+    in_intron = orf(1001, 3601, domain=(3202, 3501))
+    place([in_intron], [long_intron])
+    assert (in_intron.start, in_intron.end, in_intron.length_aa) == (3002, 3604, 200)
+    assert in_intron.location == "cox1 intron 1"
+    in_exon = orf(1001, 3601, domain=(1501, 1800))
+    place([in_exon], [long_intron])
+    assert (in_exon.start, in_exon.end, in_exon.location) == (1001, 3604, "")
+
+
+def test_an_orf_that_begins_in_its_intron_or_outside_any_keeps_its_start():
+    """One ORF begins 100 bases into the intron, one on its first base (a stop codon then
+    ends the exon before, so there is no remark), one outside the introns."""
+    inside, at_the_border, outside = orf(2101, 2700), orf(2001, 2699), orf(5001, 5600)
+    place([inside, at_the_border, outside], [intron(phase=0)])
+    assert (inside.start, inside.end, inside.location) == (2101, 2703, "cox1 intron 1")
+    assert (at_the_border.start, at_the_border.end) == (2001, 2702)
+    assert (outside.start, outside.end, outside.location) == (5001, 5603, "")
+    rows = anno.orf_rows([inside, at_the_border, outside], {"ctg1": contig(sequence="A" * 10000)})
+    assert [row["note"] for row in rows] == ["-", "-", "-"]
+
+
+def test_an_orf_across_position_1_is_cut_at_its_intron_too():
+    """On a circular contig the intron runs from 9501 across position 1 to 500 (10500
+    in the search sequence), and the ORF begins 500 bases before it."""
+    item = orf(9001, 10200)
+    place([item], [intron(start=9501, end=10500, phase=2)], circular=True)
+    assert (item.start, item.end) == (9502, 10203)
+    assert item.notes == [IN_FRAME, "crosses position 1 of the circular contig"]
+
+
+def test_an_orf_and_its_intron_one_turn_of_the_circle_apart():
+    """The gene crosses position 1, so its intron is written in the copy of the
+    contig's start (10101-10900, which copies 101-900). The first ORF begins right
+    after position 1, 50 bases before the intron; the second one before position 1,
+    149 bases before an intron at 10050, so that only its part in the exon crosses. The
+    third is read on the - strand, from 1000 down, 100 bases before the intron."""
+    first = orf(51, 650)
+    place([first], [intron(start=10101, end=10900)], circular=True)
+    assert (first.start, first.end) == (102, 653)
+    second = orf(9901, 10500)
+    place([second], [intron(start=10050, end=10900)], circular=True)
+    assert (second.start, second.end, second.location) == (51, 503, "cox1 intron 1")
+    assert "crosses position 1 of the circular contig" not in second.notes
+    third = orf(101, 1000, strand="-")
+    place([third], [intron(strand="-", start=10001, end=10900)], circular=True)
+    assert (third.start, third.end, third.location) == (98, 898, "cox1 intron 1")
+
+
+CUT_AT_ITS_END = "cut by the contig end: no stop codon at its end"
+CUT_BEFORE_IT = "may be cut by the contig end: no stop codon before it"
+
+
+@pytest.mark.parametrize("start, strand, final, notes", [
+    # On the + strand, the stop codon follows the ORF: at the contig's end, 2 bases are too few.
+    (9399, "+", (9399, 9998), [CUT_AT_ITS_END]),
+    (9398, "+", (9398, 10000), []),
+    # On the - strand, it lies before the ORF: 2 bases at the contig's start are too few.
+    (3, "-", (3, 602), [CUT_AT_ITS_END]),
+    (4, "-", (1, 603), []),
+    # The other way round, no stop codon fits before the first codon of the ORF.
+    (3, "+", (3, 605), [CUT_BEFORE_IT]),
+    (4, "+", (4, 606), []),
+    (9399, "-", (9396, 9998), [CUT_BEFORE_IT]),
+    (9398, "-", (9395, 9997), []),
+])
+def test_an_orf_cut_by_an_end_of_a_linear_contig(start, strand, final, notes):
+    """An ORF of 200 codons near an end of a linear contig of 10,000 bases."""
+    item = orf(start, start + 599, strand=strand)
+    place([item], [])
+    assert (item.start, item.end, item.length_aa) == (*final, 200)
+    assert item.notes == notes
+
+
+CROSSES = "crosses position 1 of the circular contig"
+
+
+@pytest.mark.parametrize("start, strand, final, notes", [
+    # The stop codon of the ORF 2-601 on the - strand is the bases 1, 10000 and 9999.
+    (2, "-", (9999, 10601), [CROSSES]),
+    (3, "-", (10000, 10602), [CROSSES]),
+    (4, "-", (1, 603), []),
+    # A circle has no end that could cut an ORF, on either side of position 1.
+    (3, "+", (3, 605), []),
+    # On the + strand, the stop codon of the next ORF ends on the last base of the contig.
+    (9398, "+", (9398, 10000), []),
+    (9399, "+", (9399, 10001), [CROSSES]),
+])
+def test_an_orf_at_position_1_of_a_circular_contig(start, strand, final, notes):
+    """On a circle the stop codon can lie on the other side of position 1. The positions
+    count on past the contig's end here; the table gives them as the contig's own."""
+    item = orf(start, start + 599, strand=strand)
+    place([item], [], circular=True)
+    assert (item.start, item.end, item.length_aa) == (*final, 200)
+    assert item.notes == notes
+    row = anno.orf_rows([item], {"ctg1": contig(sequence="A" * 10000, circular=True)})[0]
+    assert (row["start"], row["end"]) == (final[0], final[1] if final[1] <= 10000 else final[1] - 10000)
+
+
+def test_the_orfs_are_numbered_by_contig_and_final_start():
+    """The first ORF begins at 1501, but at 2002 once it is placed in its intron; the
+    second, outside the introns, begins at 1700 and so becomes ORF1. The third lies on
+    the next contig and is numbered after them."""
+    in_intron, outside, next_contig = orf(1501, 2700), orf(1700, 1999), orf(101, 700)
+    next_contig.contig = "ctg2"
+    orfs = [next_contig, in_intron, outside]
+    place(orfs, [intron()])
+    assert [(item.name, item.contig, item.start) for item in orfs] == [
+        ("ORF1", "ctg1", 1700), ("ORF2", "ctg1", 2002), ("ORF3", "ctg2", 101)]
+
+
+# =============================================================================
+# 8. Composition, codon usage and gene order
 # =============================================================================
 
 def test_composition_and_skews():
@@ -774,7 +1017,7 @@ def test_gene_order_of_a_linear_contig_runs_from_its_start():
 
 
 # =============================================================================
-# 8. The whole script
+# 9. The whole script
 # =============================================================================
 
 def script_arguments(folder, contigs_path, copies_path, code_path, introns="introns.cm"):
@@ -911,6 +1154,23 @@ def back_translate(protein):
 
 
 TOOLS = ("miniprot", "tRNAscan-SE", "cmsearch", "getorf", "hmmsearch")
+
+
+def test_the_orfs_are_placed_before_the_tables_are_written(tmp_path, monkeypatch):
+    """The searches give made-up results: a cob gene with an intron at 430-1428, and an ORF
+    whose stretch begins in its first exon. The ORF table gives the ORF from the intron on,
+    and the introns table names it with the same length."""
+    cob = gene_model("cob", [(1, 429), (1429, 1460)])
+    monkeypatch.setattr(anno, "find_protein_genes", lambda *_: ({"cob": cob}, True))
+    monkeypatch.setattr(anno, "find_orfs", lambda *_: ([orf(100, 1299)], True))
+    monkeypatch.setattr(anno, "find_trnas", lambda *_: ([], True))
+    monkeypatch.setattr(anno, "run_cmsearch", lambda *_: ([], True))
+    argv, out = script_arguments(str(tmp_path), *write_inputs(tmp_path, "ACGT" * 500))
+    assert anno.main(argv) == 0
+    orf_row = read_rows(os.path.join(out, "SAM1_mito_orfs.tsv"))[0]
+    intron_row = read_rows(os.path.join(out, "SAM1_mito_introns.tsv"))[0]
+    assert (orf_row["start"], orf_row["end"], orf_row["location"]) == ("430", "1302", "cob intron 1")
+    assert intron_row["contents"] == "ORF1 (LAGLIDADG endonuclease, 290 aa)"
 
 
 @pytest.mark.skipif(any(shutil.which(tool) is None for tool in TOOLS),

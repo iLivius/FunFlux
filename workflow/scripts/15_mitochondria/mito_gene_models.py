@@ -119,7 +119,7 @@ PRODUCTS = {
     "nad2": "NADH dehydrogenase subunit 2",
     "nad3": "NADH dehydrogenase subunit 3",
     "nad4": "NADH dehydrogenase subunit 4",
-    "nad4l": "NADH dehydrogenase subunit 4L",
+    "nad4L": "NADH dehydrogenase subunit 4L",
     "nad5": "NADH dehydrogenase subunit 5",
     "nad6": "NADH dehydrogenase subunit 6",
     "rps3": "ribosomal protein S3",
@@ -179,11 +179,27 @@ TRIM_AFTER = 0.8
 # The longest exon borrow_mini_exons() takes from the sensitive models.
 MAX_MINI_EXON = 30
 
-# How far fix_ends() looks for a start codon (codons upstream, then downstream)
+# How far _fix_ends() looks for a start codon (codons upstream, then downstream)
 # and for a stop codon (codons downstream).
 START_SEARCH_UP = 30
 START_SEARCH_DOWN = 10
 STOP_SEARCH = 100
+
+# Where a linear contig may have cut off the start or the end of a gene (_cut_ends()),
+# the missing part most likely lies on another contig, and the bases next to the model
+# are those of an intron. Their codons can look like a start or a stop by chance. So no
+# start codon is looked for at a cut start, and a stop codon only this many codons on at
+# a cut end. (A gene that counts as cut can also be whole, and only shorter than its
+# reference protein; its stop codon then lies close by.) Both rules were tested on 12
+# public genomes, each cut at random places 70 times:
+#   at 1004 cut starts, looking for ATG found the real start 43 times, always of the same
+#   two genes. But 67 more models got false amino acids from the intron, and 139 lost
+#   real ones to an ATG inside the gene.
+#   at 721 cut ends, the real stop codon was there 65 times, always of the same three
+#   genes and within 5 codons. Looking that far gave false amino acids to 16 more models
+#   than not looking at all; looking up to 100 codons on, as for other genes, to 83 more,
+#   and it found no other real stop codon.
+STOP_SEARCH_CUT = 5
 
 # On a linear contig, a model this close to an end may be cut by it.
 EDGE = 100
@@ -706,7 +722,7 @@ def _drop_end_exon(model, exon):
     # reading frame the alignment gave them. That exon begins after the dropped
     # exon's bases, so its first whole codon starts (3 - dropped length % 3) % 3
     # bases into it (0, 1 or 2): those bases are trimmed off, and the coding
-    # sequence then starts on a whole codon again. fix_ends() then looks for the
+    # sequence then starts on a whole codon again. _fix_ends() then looks for the
     # start codon in that frame.
     # When that next exon is no longer than the bases to skip (it then has 1 or 2
     # bases), all its bases belong to a codon begun in the dropped exon: it is
@@ -806,8 +822,18 @@ def _fix_ends(model, sequence, code):
     (START_SEARCH_DOWN codons, within the first exon) for ATG.
     End: extend the last exon codon by codon (up to STOP_SEARCH codons) to the
     next stop codon.
+
+    Where a linear contig may have cut off the start of the gene (_cut_ends()), no
+    start codon is looked for. Where it may have cut off the end of the gene, a stop
+    codon is looked for only within STOP_SEARCH_CUT codons; without one, the model ends
+    with its last whole codon. The comment on that setting says why.
     """
     length = len(sequence)
+    # Only a circular contig is searched with a copy of its first bases added, so a
+    # search sequence as long as the contig itself means a linear contig.
+    start_cut, end_cut = False, False
+    if length == model.contig_length:
+        start_cut, end_cut = _cut_ends(model, model.contig_length)
     if model.strand == "+":
         text, exons = sequence, [list(e) for e in model.exons]
     else:
@@ -816,7 +842,7 @@ def _fix_ends(model, sequence, code):
     # The first codon is read from the spliced exons: a first exon of 1 or 2 bases
     # holds only part of it.
     first_codon = "".join(text[a - 1:b] for a, b in exons)[:3]
-    if first_codon != "ATG":
+    if first_codon != "ATG" and not start_cut:
         chosen = _upstream_start(text, first, {"ATG"}, code)
         if chosen is None and first_codon not in code.starts:
             chosen = _upstream_start(text, first, code.starts, code)
@@ -833,7 +859,12 @@ def _fix_ends(model, sequence, code):
     coding = "".join(text[a - 1:b] for a, b in exons)
     if coding[-3:] not in code.stops:
         end = exons[-1][1] - len(coding) % 3
-        for k in range(1, STOP_SEARCH + 1):
+        reach = STOP_SEARCH
+        if end_cut:
+            reach = STOP_SEARCH_CUT
+            if end >= exons[-1][0]:
+                exons[-1][1] = end          # whole codons only
+        for k in range(1, reach + 1):
             codon = text[end + 3 * k - 3:end + 3 * k]
             if len(codon) < 3:
                 break
@@ -843,6 +874,28 @@ def _fix_ends(model, sequence, code):
                 break
     exons = [tuple(e) for e in exons]
     model.exons = exons if model.strand == "+" else to_reverse(exons, length)
+
+
+def _cut_ends(model, contig_length):
+    """Whether a linear contig may have cut off the start of a gene, and whether it
+    may have cut off the end of the gene: (start cut, end cut).
+
+    That is so when more than 10 % of the reference protein did not align on that side
+    of the gene, and the contig stops close by (within one intron, up to 5 kb, plus
+    EDGE): the missing part may then lie on another contig.
+    """
+    missing_start = model.reference_from - 1
+    missing_end = model.reference_length - model.reference_to
+    to_left = model.start - 1
+    to_right = contig_length - model.end
+    # The start of a + strand gene faces the contig's start; that of a - strand
+    # gene, the contig's end.
+    from_gene_start = to_left if model.strand == "+" else to_right
+    from_gene_end = to_right if model.strand == "+" else to_left
+    reach = 5000 + EDGE
+    start_cut = missing_start > 0.1 * model.reference_length and from_gene_start <= reach
+    end_cut = missing_end > 0.1 * model.reference_length and from_gene_end <= reach
+    return start_cut, end_cut
 
 
 def _upstream_start(text, first, wanted, code):
@@ -940,6 +993,8 @@ def finish_models(models, sequences, contig_lengths, circular, code):
         protein = code.translate(coding)
         if coding[:3] not in code.starts:
             model.flags.append("no start codon at the start of the model")
+        elif coding[:3] != "ATG":
+            model.flags.append(f"starts with {coding[:3]}, not ATG: the true start may lie elsewhere")
         if coding[-3:] not in code.stops:
             model.flags.append("no stop codon at the end of the model")
         if "*" in protein[:-1]:
@@ -959,27 +1014,19 @@ def finish_models(models, sequences, contig_lengths, circular, code):
 def _partial_reasons(model, contig_length):
     """Why a model on a linear contig may be only part of its gene.
 
-    Either it reaches within EDGE bases of a contig end, or more than 10 % of
-    its reference protein did not align at the side that faces a contig end, and
-    that end is near enough (one intron, up to 5 kb, plus EDGE) to hold the
-    missing part.
+    Either it reaches within EDGE bases of a contig end, or a contig end may have cut
+    off its start or its end (_cut_ends()).
     """
     reasons = []
     if model.start <= EDGE or model.end > contig_length - EDGE:
         reasons.append("it reaches the end of the contig")
-    missing_start = model.reference_from - 1
-    missing_end = model.reference_length - model.reference_to
-    to_left = model.start - 1
-    to_right = contig_length - model.end
-    # The 5' end of a + strand gene faces the contig's start; of a - strand gene,
-    # the contig's end.
-    to_five_prime = to_left if model.strand == "+" else to_right
-    to_three_prime = to_right if model.strand == "+" else to_left
-    reach = 5000 + EDGE
-    if missing_start > 0.1 * model.reference_length and to_five_prime <= reach:
-        reasons.append(f"the first {missing_start} amino acids of the reference did not align")
-    if missing_end > 0.1 * model.reference_length and to_three_prime <= reach:
-        reasons.append(f"the last {missing_end} amino acids of the reference did not align")
+    start_cut, end_cut = _cut_ends(model, contig_length)
+    if start_cut:
+        missing = model.reference_from - 1
+        reasons.append(f"the first {missing} amino acids of the reference did not align")
+    if end_cut:
+        missing = model.reference_length - model.reference_to
+        reasons.append(f"the last {missing} amino acids of the reference did not align")
     return reasons
 
 

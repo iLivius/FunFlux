@@ -50,9 +50,11 @@ RRNL_MODEL = "INFERNAL1/a [1.1 | October 2013]\nNAME     rrnL-bact\nCLEN     292
 
 def protein_files(extra=None):
     """{gene: FASTA text}: one protein per gene, from two genomes in turn, so that
-    the 15 files hold 15 proteins of 2 genomes. extra adds records to a gene."""
+    the 15 files hold 15 proteins of 2 genomes. extra adds records to a gene. The
+    genes are named as in the archive, in lower case: nad4l, not nad4L."""
     files = {}
-    for number, gene in enumerate(refdata.CORE_GENES):
+    for number, core_gene in enumerate(refdata.CORE_GENES):
+        gene = core_gene.lower()
         accession = "NC_000001" if number % 2 == 0 else "NC_000002"
         species = "Botrytis cinerea" if number % 2 == 0 else "Fusarium graminearum"
         files[gene] = f">{accession}:{gene}-a-1-0-300 {species}\nMKLV\nAAG*\n"
@@ -106,8 +108,10 @@ def test_every_protein_is_written_with_its_gene_record_and_species(tmp_path, cap
     names = fasta_names(proteins)
     assert len(names) == 15
     assert names[0] == "atp6|NC_000001:atp6-a-1-0-300|Botrytis_cinerea"
-    # The gene is the part before the first "|", as the annotation reads it.
+    # The gene is the part before the first "|", as the annotation reads it; the
+    # archive's nad4l gets its usual name, nad4L.
     assert [name.split("|")[0] for name in names] == refdata.CORE_GENES
+    assert "nad4L|NC_000002:nad4l-a-1-0-300|Fusarium_graminearum" in names
     # The stop "*" at the end is removed; the sequence lines are joined.
     with open(proteins, encoding="utf-8") as handle:
         sequences = [line.strip() for line in handle if not line.startswith(">")]

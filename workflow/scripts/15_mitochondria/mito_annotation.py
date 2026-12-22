@@ -78,7 +78,9 @@ tools/ folder next to them.
 #                   maturases (group II introns) and of the polymerases of
 #                   mitochondrial plasmids: 15 Pfam families, with Pfam's own
 #                   gathering thresholds. Only the ORFs with such a domain are
-#                   reported, with the intron that holds them, if any.
+#                   reported, with the intron that holds them, if any. An ORF in
+#                   an intron is reported from its first whole codon inside the
+#                   intron (place_orfs() says why).
 # From these, the script writes the tables, works out each intron's place in its
 # gene's coding sequence ("after codon 143"), the base composition, the codon
 # usage, the gene order and a summary in plain sentences.
@@ -189,9 +191,11 @@ tools/ folder next to them.
 #     that gene get lower numbers.
 # When a gene search failed, the introns of those genes are missing too, so the
 # place of an ORF outside the introns found, and what an rRNA intron holds, are
-# marked as not known for that reason. A table from an earlier FunFlux step
-# that cannot be read is a different matter (a fault of FunFlux itself, or a file
-# changed by hand): the job stops with a "[FunFlux] ERROR" line.
+# marked as not known for that reason. An ORF in such an intron is given whole,
+# from stop codon to stop codon, and can begin before the intron. A table from an
+# earlier FunFlux step that cannot be read is a different matter (a fault of
+# FunFlux itself, or a file changed by hand): the job stops with a
+# "[FunFlux] ERROR" line.
 #
 # Every other message starts with "[FunFlux] NOTE"; the rule copies all these
 # lines from the log to the console.
@@ -246,9 +250,11 @@ import mito_gene_models as models_module
 # text). The longest gene of the test genomes spans 30.2 kb with its introns.
 EXTENSION = 50000
 
-# The shortest ORF reported: 240 bases between two stop codons, 80 codons. The
-# homing endonucleases and maturases of fungal mitochondrial introns are longer
-# (about 200 to 800 amino acids); a shorter limit would only add noise.
+# The shortest stretch searched for protein domains: 240 bases between two stop
+# codons, 80 codons. (Of a stretch that begins before its intron, the ORF table
+# leaves out that part, so it can give fewer.) The homing endonucleases and
+# maturases of fungal mitochondrial introns are longer (about 200 to 800 amino
+# acids); a shorter limit would only add noise.
 MIN_ORF_BP = 240
 
 # A cmsearch match counts when its E-value is at most this: Infernal's own
@@ -269,8 +275,8 @@ RRNA_MAX_GAP = 6000
 # longer.)
 RRNA_MIN_INTRON = models_module.MIN_INTRON
 
-# A match or an ORF lies "inside" an intron when at least this share of it lies
-# within the intron's borders.
+# A match, a gene or the protein domain of an ORF lies "inside" an intron when at least
+# this share of it lies within the intron's borders.
 INSIDE_SHARE = 0.5
 
 # The two rRNA models of MITOS2's reference data (their names inside the model
@@ -346,11 +352,21 @@ GENES_COLUMNS = ["gene", "product", "status", "contig", "strand", "start", "end"
 INTRONS_COLUMNS = ["gene", "intron", "contig", "strand", "start", "end", "length", "position_in_gene",
                    "group", "group_evidence", "borders_fit", "contents", "note"]
 # The ORFs with a domain of the 15 Pfam families, one row per ORF.
+#   start, end         from its first codon to its stop codon, the stop codon included
+#                      (on the - strand, the first codon is at end). The first codon is
+#                      the one after the stop codon before the ORF or, when that stop
+#                      codon lies before the intron, the first whole codon of the intron.
+#                      The true start codon is not known
+#   length_aa          amino acids, without the stop
 #   family             one name for the ORF (LAGLIDADG endonuclease, ...)
 #   pfam_domains       each family found, with its best domain E-value
-#   location           the intron that holds it, or "outside the introns"
+#   location           the intron that holds its best protein domain, or "outside the
+#                      introns"
+#   note               that it can be read on from the exon before its intron, that the
+#                      end of a linear contig may cut it, or that it crosses position 1;
+#                      otherwise -
 ORFS_COLUMNS = ["orf", "contig", "strand", "start", "end", "length_aa", "family", "pfam_domains",
-                "location"]
+                "location", "note"]
 # The tRNA genes, one row per gene.
 #   gene               trn + the amino acid's letter + the anticodon in RNA
 #                      letters, the usual form for mitochondrial genomes:
@@ -1013,7 +1029,8 @@ def join_rrna_matches(matches, contigs):
 
 @dataclass
 class ORF:
-    """One stretch between two stop codons from getorf, in search-sequence positions."""
+    """One ORF, in search-sequence positions: as getorf gives it, the stretch between
+    two stop codons; place_orfs() then sets its final start and end."""
     orf_id: str               # getorf's name: <contig>_<number>
     contig: str
     strand: str
@@ -1021,8 +1038,10 @@ class ORF:
     end: int
     length_aa: int
     domains: dict = field(default_factory=dict)   # {Pfam family: best domain E-value}
+    domain_place: tuple = (0, 0)    # first and last base of its best domain (lowest E-value)
     name: str = ""            # ORF1, ORF2, ... in the table
     location: str = ""        # the intron that holds it ("cob intron 3"), or empty
+    notes: list = field(default_factory=list)     # for the note column of the ORF table
 
 
 def find_orfs(contigs, args, code, tools_dir, warnings):
@@ -1062,11 +1081,13 @@ def find_orfs(contigs, args, code, tools_dir, warnings):
     if not run_tool("hmmsearch", command, tools_dir, args.sample, warnings,
                     "The ORF table keeps its header line only."):
         return [], False
-    domains = read_domains(domains_table)
+    domains, best_places = read_domains(domains_table)
     with_domains = []
     for orf in orfs:
         if orf.orf_id in domains:
             orf.domains = domains[orf.orf_id]
+            first, last = best_places[orf.orf_id]
+            orf.domain_place = domain_bases(orf, first, last)
             with_domains.append(orf)
     return drop_copies(with_domains, contigs), True
 
@@ -1108,11 +1129,23 @@ def read_getorf(path, contig_names):
     return orfs, unplaced
 
 
+def domain_bases(orf, first, last):
+    """The first and last base of a protein domain that covers the amino acids first to
+    last of an ORF as getorf gives it. An ORF on the - strand is read from its end."""
+    if orf.strand == "+":
+        return orf.start + 3 * (first - 1), orf.start + 3 * last - 1
+    return orf.end - 3 * last + 1, orf.end - 3 * (first - 1)
+
+
 def read_domains(path):
-    """hmmsearch's --domtblout table: {ORF: {family: best domain E-value}}. The
-    columns used are the ORF (1), the family (4) and the domain's independent
-    E-value (13); with --cut_ga only domains above Pfam's own threshold are in it."""
+    """hmmsearch's --domtblout table, as two dictionaries: the families of each ORF,
+    {ORF: {family: best domain E-value}}, and the place of its best domain of all,
+    {ORF: (first amino acid, last amino acid)}. The columns used are the ORF (1), the
+    family (4), the domain's independent E-value (13) and its place on the ORF (18 and
+    19); with --cut_ga only domains above Pfam's own threshold are in the table."""
     domains = {}
+    best_places = {}
+    lowest_evalues = {}
     with open(path, encoding="utf-8") as handle:
         for line in handle:
             if line.startswith("#") or not line.strip():
@@ -1122,7 +1155,10 @@ def read_domains(path):
             families = domains.setdefault(orf_id, {})
             if family not in families or evalue < families[family]:
                 families[family] = evalue
-    return domains
+            if orf_id not in lowest_evalues or evalue < lowest_evalues[orf_id]:
+                lowest_evalues[orf_id] = evalue
+                best_places[orf_id] = (int(fields[17]), int(fields[18]))
+    return domains, best_places
 
 
 def family_label(families):
@@ -1146,6 +1182,136 @@ def family_label(families):
     if "RNA_pol" in families:
         return "RNA polymerase (plasmid type)"
     return ", ".join(sorted(families))
+
+
+def place_orfs(orfs, introns, contigs_by_name):
+    """Give each ORF its intron and its final start and end, then number the ORFs.
+
+    getorf gives the whole stretch between two stop codons. For an ORF in an intron,
+    that stretch often begins in the exon before the intron, or even before the gene,
+    when none of the codons there is a stop in this reading frame. The endonuclease or
+    maturase itself is the part inside the intron, so the ORF is reported from there on.
+    (In the public records of the test genomes, 149 of the 167 genes in introns of
+    protein genes begin inside the intron too.) Every ORF then gets the stop codon that
+    ends it, so that its end is given in the same way as the end of a protein gene.
+    """
+    for orf in orfs:
+        contig = contigs_by_name[orf.contig]
+        intron = intron_of_orf(orf, introns, contig.length)
+        if intron is not None:
+            orf.location = intron.name
+            start_inside_intron(orf, intron, contig.length)
+        # Fewer than 3 bases of a linear contig lie before the first codon of the ORF: no stop
+        # codon fits there, so the end of the contig may have cut off the first part of the ORF.
+        bases_left = orf.start - 1 if orf.strand == "+" else contig.length - orf.end
+        if not contig.circular and bases_left < 3:
+            orf.notes.append("may be cut by the contig end: no stop codon before it")
+        add_stop_codon(orf, contig)
+        if orf.end > contig.length:
+            orf.notes.append("crosses position 1 of the circular contig")
+    orfs.sort(key=lambda orf: (orf.contig, orf.start))
+    for number, orf in enumerate(orfs, start=1):
+        orf.name = f"ORF{number}"
+
+
+def intron_of_orf(orf, introns, contig_length):
+    """The intron that holds the best protein domain of an ORF, or None.
+
+    It lies on the strand of the ORF and holds at least INSIDE_SHARE of the domain. The
+    whole stretch of the ORF would be a poor guide: after a long exon, most of it can lie
+    outside the intron. Two introns can hold the domain. When a wrong gene model stretches
+    over a neighbouring gene, the intron that holds more of the domain is taken. When one
+    intron lies inside another (a gene with an intron inside another gene's intron), both
+    hold it whole, and the shorter is taken.
+    """
+    best = None
+    best_shared = 0
+    for intron in introns:
+        if (intron.contig, intron.strand) != (orf.contig, orf.strand):
+            continue
+        place = (intron.start, intron.end)
+        if not is_inside(orf.domain_place, place, contig_length):
+            continue
+        shared = bases_shared(orf.domain_place, place, contig_length)
+        shorter = best is not None and intron.end - intron.start < best.end - best.start
+        if shared > best_shared or (shared == best_shared and shorter):
+            best = intron
+            best_shared = shared
+    return best
+
+
+def start_inside_intron(orf, intron, contig_length):
+    """Move the beginning of an ORF that begins before its intron to its first whole
+    codon inside the intron, and note whether it can be read on from the exon before.
+
+    The first ATG inside the intron would be the obvious start. But in about 4 of 10
+    intron ORFs of the test genomes, there was no ATG or it lay inside or after the
+    protein domain, so that starting there would cut the domain. The start codon
+    therefore counts as not known, and the whole part inside the intron is kept.
+
+    The note is for an ORF in the reading frame of the exon before the intron, with no
+    stop codon between them. Its protein can be made in one piece with the exon, without
+    a start codon of its own, as found for a maturase of Saccharomyces cerevisiae
+    (Lazowska et al. 1980, Cell 22: 333).
+    """
+    # How many bases of the ORF lie before the intron. On a circular contig, the ORF and
+    # the intron can be written one turn of the circle apart; the remainder of the division
+    # by the contig's length (%) takes whole turns out. When the ORF begins inside the
+    # intron, the difference is negative and % adds one contig length to it, so that the
+    # number is larger than the ORF itself: there is then nothing to move.
+    if orf.strand == "+":
+        bases_before = (intron.start - orf.start) % contig_length
+    else:
+        bases_before = (orf.end - intron.end) % contig_length
+    if bases_before == 0 or bases_before > orf.end - orf.start:
+        return
+    codons_to_skip = (bases_before + 2) // 3           # rounded up: whole codons only
+    if orf.strand == "+":
+        orf.start += 3 * codons_to_skip
+    else:
+        orf.end -= 3 * codons_to_skip
+    if intron.phase is None:                           # the exon's reading frame is not known
+        return
+    # Read on past its end, the exon would first complete its unfinished codon with 1 or 2
+    # bases of the intron (none when it ends with a whole codon). When its next codon then
+    # begins at the same base as the first codon of the ORF, both are in the same frame.
+    orf_offset = 3 * codons_to_skip - bases_before     # bases of the intron before that codon
+    exon_offset = (3 - intron.phase) % 3
+    if orf_offset == exon_offset:
+        orf.notes.append("in frame with the exon before the intron, no stop codon between them")
+
+
+def add_stop_codon(orf, contig):
+    """Extend an ORF by the stop codon that ends it, and work out its length. getorf's
+    stretch stops right before that codon. Only an ORF that runs off a linear contig has
+    none: it then stays as it is, and a note says so."""
+    has_stop = True
+    if orf.strand == "+":
+        if orf.end + 3 <= len(contig.search):
+            orf.end += 3
+        else:
+            has_stop = False
+    else:
+        # On the - strand, the stop codon lies to the left of the ORF. At the start of a
+        # circular contig, that is across position 1: the ORF is then read in the copy of
+        # the contig's start, one contig length further on.
+        if orf.start <= 3 and contig.circular:
+            orf.start += contig.length
+            orf.end += contig.length
+        if orf.start > 3:
+            orf.start -= 3
+        else:
+            has_stop = False
+    # start_inside_intron() can move the first codon of an ORF past position 1 of a circular
+    # contig. The ORF then lies wholly in the copy, and is written at the contig's start.
+    if orf.start > contig.length:
+        orf.start -= contig.length
+        orf.end -= contig.length
+    orf.length_aa = (orf.end - orf.start + 1) // 3
+    if has_stop:
+        orf.length_aa -= 1
+    else:
+        orf.notes.append("cut by the contig end: no stop codon at its end")
 
 
 # =============================================================================
@@ -1215,10 +1381,18 @@ class Intron:
     end: int
     position: str             # "after codon 143", or the rRNA pieces it lies between
     borders_fit: str
+    phase: int = None         # how many bases of an unfinished codon the exon before it
+                              # ends with (0, 1 or 2); None when the reading frame is not
+                              # known, and for an intron of an rRNA gene
     note: str = ""
     group: str = "unknown"
     evidence: str = "-"
     contents: list = field(default_factory=list)
+
+    @property
+    def name(self):
+        """The intron's name in the tables, such as "cob intron 3"."""
+        return f"{self.gene} intron {self.number}"
 
 
 def protein_gene_introns(model, contig, code):
@@ -1257,9 +1431,14 @@ def protein_gene_introns(model, contig, code):
             else:
                 note = ("right after codon 143, but codon 143 of the model is not glycine: the "
                         "codon numbering may be off; check the start of cob by hand")
+        # A stop codon in the gene before this intron means an error in the model (a
+        # frameshift, a missed exon). The count of the bases then no longer gives the
+        # reading frame of the exon.
+        if "*" in protein[:codon]:
+            phase = None
         introns.append(Intron(gene=model.gene, number=number, contig=model.contig,
                               strand=model.strand, start=start, end=end, position=position,
-                              borders_fit=borders_fit, note=note))
+                              borders_fit=borders_fit, phase=phase, note=note))
     return introns
 
 
@@ -1357,21 +1536,17 @@ def assign_intron_groups(intron_records, matches, contigs_by_name):
 
 
 def describe_introns(introns, orfs, gene_models, contigs_by_name):
-    """Fill in what each intron holds: the ORFs with a domain lying mostly
-    inside it on the same strand (an intron's own ORFs are read in its sense),
-    and the protein genes lying mostly inside it, on either strand (one on the
-    other strand is marked so). Each ORF also gets its location: the first
-    intron that holds it."""
+    """Fill in what each intron holds: the ORFs that place_orfs() placed in it, all
+    on its own strand (an intron's own ORFs are read in its sense), and the protein
+    genes lying mostly inside it, on either strand (one on the other strand is
+    marked so)."""
     for intron in introns:
         length = contigs_by_name[intron.contig].length
         span = (intron.start, intron.end)
         for orf in orfs:
-            if orf.contig == intron.contig and orf.strand == intron.strand \
-                    and is_inside((orf.start, orf.end), span, length):
+            if orf.location == intron.name:
                 intron.contents.append(f"{orf.name} ({family_label(set(orf.domains))}, "
                                        f"{orf.length_aa} aa)")
-                if not orf.location:
-                    orf.location = f"{intron.gene} intron {intron.number}"
         for model in gene_models.values():
             if model.status == "weak_match" or model.contig != intron.contig or model.gene == intron.gene:
                 continue
@@ -1442,6 +1617,7 @@ def orf_rows(orfs, contigs_by_name, genes_not_searched=()):
             "family": family_label(set(orf.domains)),
             "pfam_domains": domains,
             "location": orf.location or elsewhere,
+            "note": "; ".join(orf.notes) if orf.notes else "-",
         })
     return rows
 
@@ -2023,14 +2199,11 @@ def main(argv=None):
             "of the rRNA genes.")
         rrnas = join_rrna_matches(rrna_matches, contigs)
         orfs, orfs_searched = find_orfs(contigs, args, code, args.tools_dir, warnings)
-        orfs.sort(key=lambda orf: (orf.contig, orf.start))
-        for number, orf in enumerate(orfs, start=1):
-            orf.name = f"ORF{number}"
 
         # The introns: those of the protein genes found (weak matches left out:
-        # they are probably not genes) and those of the rRNA genes; then each
-        # intron's group (searched within the genome and on its own) and what it
-        # holds.
+        # they are probably not genes) and those of the rRNA genes. The ORFs can then
+        # be placed in them. Last, each intron's group (searched within the genome and
+        # on its own) and what it holds.
         introns = []
         for model in gene_models.values():
             if model.status != "weak_match":
@@ -2038,6 +2211,7 @@ def main(argv=None):
         for rrna in rrnas:
             if rrna.status == "gene":
                 introns.extend(rrna_introns(rrna))
+        place_orfs(orfs, introns, contigs_by_name)
         groups_searched = find_intron_groups(introns, contigs, contigs_by_name, args, args.tools_dir,
                                              warnings)
         describe_introns(introns, orfs, gene_models, contigs_by_name)

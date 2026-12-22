@@ -27,14 +27,17 @@ where Biopython is not installed. They cover:
                          goes; a start codon is found upstream, ATG before any
                          other start codon, and the first codon is read across a
                          splice junction; the end is extended to the next stop
-                         codon; a short gap is joined in the gene's own reading
-                         frame, also on the - strand
+                         codon; where the end of a linear contig cuts a gene,
+                         no start codon is looked for, and only a near stop
+                         codon is taken; a short gap is joined in the gene's
+                         own reading frame, also on the - strand
   6. mini-exons          a 12-base exon of the sensitive run is taken into an
                          intron of the base run when both new introns fit a rule
   7. the final checks    weak matches; genes that may be cut by a contig end; a
-                         model left wholly in the copy of a circular contig's
-                         start is moved back
-  8. names and places    the species and record of a reference protein; the
+                         start codon other than ATG; a model left wholly in the
+                         copy of a circular contig's start is moved back
+  8. names and places    the same gene names in the reference data; the
+                         species and record of a reference protein; the
                          positions of a circular contig's search sequence
 
 Why these tests matter: the gene models give the exon and intron coordinates of
@@ -336,8 +339,8 @@ def test_a_short_end_exon_that_only_touches_the_next_gene_is_kept():
     bases, 701-731) ends in the stop codon TAA, and its last base (731) is also
     the first base of the start codon of nad5. One shared base is not borrowing,
     so the exon stays."""
-    gene = model([(1, 400), (701, 731)], gene="nad4l")
-    models_before = {"nad4l": ("ctg1", [(1, 400), (701, 731)]),
+    gene = model([(1, 400), (701, 731)], gene="nad4L")
+    models_before = {"nad4L": ("ctg1", [(1, 400), (701, 731)]),
                      "nad5": ("ctg1", [(731, 2700)])}
     gm._drop_borrowed_end_exons(gene, models_before)
     assert gene.exons == [(1, 400), (701, 731)]
@@ -425,6 +428,89 @@ def test_a_start_codon_downstream_must_lie_wholly_in_the_first_exon():
     gm._fix_ends(gene, sequence, CODE4)
     assert gene.exons[0] == (1, 8)
     assert "start moved to a start codon" not in gene.flags
+
+
+# The next tests use one gene of 300 bases at 301-600 of a contig of 1000 bases, all C
+# except for the codons set in each test. Its alignment starts at amino acid 40 of 100
+# of the reference, or ends at amino acid 60, so the contig's end may have cut the rest
+# off. The first two tests also read the same gene on the - strand: the sequence is then
+# turned into its reverse complement, where 301-600 becomes 401-700.
+
+def ends_after_fixing(strand, changes, exon=(301, 600), copy_of_start=0, **reference):
+    """The gene's (start, end) after _fix_ends, given as positions of its own strand."""
+    contig = set_bases("C" * 1000, changes)
+    exons = [exon]
+    if strand == "-":
+        contig, exons = gm.reverse_complement(contig), gm.to_reverse(exons, 1000)
+    search = contig + contig[:copy_of_start]
+    gene = model(exons, strand=strand, contig_length=1000, **reference)
+    gm._fix_ends(gene, search, CODE4)
+    return gene.exons[0] if strand == "+" else gm.to_reverse(gene.exons, 1000)[0]
+
+
+@pytest.mark.parametrize("strand", ["+", "-"])
+@pytest.mark.parametrize("position, codon", [(271, "ATG"), (271, "ATA"), (313, "ATG")])
+def test_no_start_codon_is_looked_for_at_a_cut_start(strand, position, codon):
+    """A start codon lies 10 codons before the gene (271-273; ATA is one in code 4) or 4
+    codons inside it (313-315). A whole gene is made to start there. Where the start was
+    cut off, the bases before the gene belong to an intron and an ATG inside is an
+    ordinary methionine, so the gene stays as it aligned."""
+    changes = {position: codon, 598: "TAA"}
+    assert ends_after_fixing(strand, changes) == (position, 600)
+    assert ends_after_fixing(strand, changes, reference_from=40) == (301, 600)
+
+
+@pytest.mark.parametrize("strand", ["+", "-"])
+def test_at_a_cut_end_only_a_near_stop_codon_is_taken(strand):
+    """The next stop codon lies 6 codons after the gene (616-618). A whole gene is
+    extended to it. Where the end was cut off, it is a false stop in an intron, and
+    the gene stays as it aligned; a stop codon 5 codons on (613-615) is taken."""
+    sixth_codon = {301: "ATG", 616: "TAA"}
+    fifth_codon = {301: "ATG", 613: "TAA"}
+    assert ends_after_fixing(strand, sixth_codon) == (301, 618)
+    assert ends_after_fixing(strand, sixth_codon, reference_to=60) == (301, 600)
+    assert ends_after_fixing(strand, fifth_codon, reference_to=60) == (301, 615)
+
+
+def test_a_cut_gene_ends_on_a_whole_codon():
+    """The alignment stops two bases into a codon (602): without a stop codon near,
+    the gene ends with the last whole codon. A last exon of only two bases has no whole
+    codon to end with, and stays as it is."""
+    assert ends_after_fixing("+", {301: "ATG"}, exon=(301, 602), reference_to=60) == (301, 600)
+    gene = model([(301, 600), (801, 802)], contig_length=1000, reference_to=60)
+    gm._fix_ends(gene, set_bases("C" * 1000, {301: "ATG"}), CODE4)
+    assert gene.exons == [(301, 600), (801, 802)]
+
+
+def test_only_a_contig_end_near_the_gene_can_cut_it():
+    """A gene at 301-600 of a 20,000-base contig, with both ends of its reference
+    protein missing. Only the contig's start is within reach (one intron, 5 kb): that is
+    the side of the start of a + strand gene, and of the end of a - strand gene."""
+    missing_ends = {"reference_from": 40, "reference_to": 60}
+    assert gm._cut_ends(model([(301, 600)], strand="+", **missing_ends), 20000) == (True, False)
+    assert gm._cut_ends(model([(301, 600)], strand="-", **missing_ends), 20000) == (False, True)
+
+
+@pytest.mark.parametrize("start, missing, cut", [
+    (301, 10, (False, False)), (301, 11, (True, False)),            # more than a tenth of 100
+    (5101, 11, (True, False)), (5102, 11, (False, False)),          # within 5100 bases
+])
+def test_from_when_on_a_gene_counts_as_cut(start, missing, cut):
+    """The start of a + strand gene counts as cut when more than a tenth of its reference
+    protein (100 amino acids here) is missing before it, and at most 5100 bases of the
+    contig lie before it. The same holds for its end."""
+    before = model([(start, start + 299)], reference_from=missing + 1)
+    after = model([(20001 - start - 299, 20001 - start)], reference_to=100 - missing)
+    assert gm._cut_ends(before, 20000) == cut
+    assert gm._cut_ends(after, 20000) == cut[::-1]
+
+
+def test_a_gene_on_a_circular_contig_is_never_cut():
+    """The same alignment on a circle, which is searched with a copy of its first
+    bases added: the missing part cannot lie beyond an end, so the far start and stop
+    codons are taken as for a whole gene."""
+    codons = {271: "ATA", 616: "TAA"}
+    assert ends_after_fixing("+", codons, copy_of_start=500, reference_from=40, reference_to=60) == (271, 618)
 
 
 def test_a_short_gap_that_keeps_the_frame_is_joined():
@@ -517,6 +603,29 @@ def test_a_model_left_wholly_in_the_copy_of_a_circular_contig_is_moved_back():
     assert gene.status == "complete" and gene.flags == []
 
 
+def test_a_cut_gene_says_how_much_of_the_reference_is_missing():
+    sequence = set_bases("C" * 1000, {301: "ATG", 598: "TAA"})
+    gene = model([(301, 600)], reference_from=21, reference_to=70)
+    gm.finish_models({"cox3": gene}, {"ctg1": sequence}, {"ctg1": 1000}, {"ctg1": False}, CODE4)
+    assert gene.flags == ["may be cut by the contig end (partial gene): the first 20 amino acids of the "
+                          "reference did not align, the last 30 amino acids of the reference did not align"]
+
+
+@pytest.mark.parametrize("first_codon, flags", [
+    ("ATG", []),
+    ("TTG", ["starts with TTG, not ATG: the true start may lie elsewhere"]),
+    ("CCC", ["no start codon at the start of the model"]),
+])
+def test_a_first_codon_other_than_atg_is_flagged_once(first_codon, flags):
+    """TTG is a start codon of code 4, but nearly every fungal mitochondrial gene
+    starts with ATG, so the check column asks for a look. CCC is no start codon."""
+    gene = model([(101, 400)])
+    sequence = set_bases("C" * 1000, {101: first_codon, 398: "TAA"})
+    gm.finish_models({"cox3": gene}, {"ctg1": sequence}, {"ctg1": 1000}, {"ctg1": True}, CODE4)
+    assert gene.flags == flags
+    assert gene.status == "complete"
+
+
 def test_a_model_without_start_or_stop_and_with_an_inner_stop_is_flagged():
     sequence = set_bases("C" * 300, {151: "TAA"})
     gene = model([(1, 300)])
@@ -529,6 +638,14 @@ def test_a_model_without_start_or_stop_and_with_an_inner_stop_is_flagged():
 # =============================================================================
 # 8. Names and places
 # =============================================================================
+
+def test_the_reference_proteins_carry_the_same_gene_names():
+    """The gene of an alignment is read from the name that mito_reference_data.py gave the
+    reference protein. A gene written otherwise there (nad4l for nad4L) would be reported
+    as not found, without a message."""
+    import mito_reference_data
+    assert mito_reference_data.CORE_GENES == gm.CORE_GENES
+
 
 def test_species_and_record_of_a_reference_protein():
     name = "cox1|NC_037773:cox1-a-1-0-8277|Russula_compacta"

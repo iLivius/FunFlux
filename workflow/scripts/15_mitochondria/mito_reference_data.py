@@ -70,7 +70,7 @@ import tarfile
 # out. Endonucleases are found in another way: by their Pfam domains in the ORFs
 # (rule annotate_mitochondrion).
 CORE_GENES = ["atp6", "atp8", "atp9", "cob", "cox1", "cox2", "cox3", "nad1", "nad2",
-              "nad3", "nad4", "nad4l", "nad5", "nad6", "rps3"]
+              "nad3", "nad4", "nad4L", "nad5", "nad6", "rps3"]
 
 # Where the files sit inside the archive.
 PROTEIN_FILE = "refseq89f/featureProt/{gene}.fas"
@@ -134,7 +134,9 @@ def write_proteins(archive, path):
     count = 0
     with open(path, "w", encoding="utf-8") as out:
         for gene in CORE_GENES:
-            records = fasta_records(read_member(archive, PROTEIN_FILE.format(gene=gene)))
+            # The archive names its protein files in lower case: nad4L is in nad4l.fas.
+            member_name = PROTEIN_FILE.format(gene=gene.lower())
+            records = fasta_records(read_member(archive, member_name))
             if not records:
                 raise InputError(f"the archive holds no {gene} protein")
             for header, sequence in records:
