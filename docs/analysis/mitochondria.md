@@ -968,6 +968,9 @@ for example a screen table without its columns
 
 ### On the public test data { #genetic-code-test-data }
 
+These tests check that FunFlux finds the right genetic code, on real runs and from species names
+alone.
+
 The look-up was tried on the screen tables of six runs of *Botrytis cinerea* B05.10 and one of
 *Cordyceps cateniannulata* GXU-8616, all from the public data of the
 [validation page](../about/validation.md). All seven were made before this step existed, so their
@@ -1435,7 +1438,9 @@ The picture is one sentence when there is no map:
 - **In a figure.** A web browser shows an SVG drawing, and it stays sharp at any size. Inkscape and
   other drawing programs open it too: there you can move a name that is in the way, and save the
   drawing as PDF or PNG. Save your version under another name, because a later run can draw the map
-  again.
+  again. You may publish the map: gbdraw's licence (MIT) sets no condition on the pictures it
+  draws. Cite gbdraw ([Kawato 2026](https://doi.org/10.64898/2026.04.07.716863)) and FunFlux
+  ([Citation and references](../about/citation.md)).
 - **In other colours.** Change the colours in column 4 of
   `workflow/data/mitochondrion/map_colours.tsv`, in the FunFlux folder, to a code such as `#e55160`
   or a name such as `tomato`, and run the workflow again. Only the maps are drawn again.
