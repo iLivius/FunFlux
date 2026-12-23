@@ -161,9 +161,9 @@ contamination, and core_nt is at hand.
 With the default `parameters.decontamination.mode: off`, the screen removes no contig. It only
 splits off the confirmed mitochondrion, cuts it down to one copy of the genome where the evidence
 is clear ([One copy per contig](../analysis/mitochondria.md#one-copy)), looks up its genetic
-code ([The genetic code](../analysis/mitochondria.md#genetic-code)) and annotates it
+code ([The genetic code](../analysis/mitochondria.md#genetic-code)), annotates it and draws its map
 ([The annotation of the mitochondrial genome](../analysis/mitochondria.md#annotation)). The screen
-adds 11 jobs per sample, and one per output folder.
+adds 12 jobs per sample, and one per output folder.
 
 Without reads, the contigs are mapped against themselves only because BlobTools needs a BAM file.
 That coverage carries no information, and a contig is confirmed as mitochondrial by BLAST alone,

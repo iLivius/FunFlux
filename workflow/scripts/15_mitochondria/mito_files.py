@@ -471,6 +471,8 @@ def write_files(args, contigs, features, code_number, incomplete):
     else:
         remarks = ["No mitochondrial contig was set apart, so nothing was annotated (see the summary)."]
     if incomplete:
+        # Rule draw_mitochondrion_map looks for the word INCOMPLETE and its colon in the
+        # GenBank file, and then draws no map.
         remarks.append("INCOMPLETE: a tool failed, so something is missing here. The summary says what.")
     write_genbank(args.genbank, contigs, features, species, args.sample, code_number, remarks)
     write_gff3(args.gff3, contigs, features, species, code_number, remarks)

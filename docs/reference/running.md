@@ -72,7 +72,7 @@ The word after `[FunFlux]` tells the kind of line
 | Word | Meaning |
 |---|---|
 | `ERROR` | the run stops |
-| `WARNING` | the run goes on, but a step failed or was skipped, or something needs a look. Most warnings go only to the step's log. A few steps print theirs on the console too: `genemark_check`, when the GeneMark-ES licence key nears its end; `cut_mitochondria_to_one_copy` and `choose_mitochondrion`, when the mitochondrion needs checking; and the steps of the second assembly of the mitochondrion, when Flye, Medaka or Polypolish failed on it |
+| `WARNING` | the run goes on, but a step failed or was skipped, or something needs a look. Most warnings go only to the step's log. A few steps print theirs on the console too: `genemark_check`, when the GeneMark-ES licence key nears its end; `cut_mitochondria_to_one_copy` and `choose_mitochondrion`, when the mitochondrion needs checking; `mitochondrial_genetic_code`, when its genetic code is only the default or the sources disagree; the steps of the second assembly of the mitochondrion, when Flye, Medaka or Polypolish failed on it; `annotate_mitochondrion`, when a tool of its annotation failed; `draw_mitochondrion_map`, when there is no map for that reason or because gbdraw failed; and `mitochondrion_reference_data`, when a Pfam family is missing from the funannotate database |
 | `NOTE` | something worth knowing |
 | none of these | a routine summary |
 
@@ -126,10 +126,10 @@ resistance-mutation screen) off, the first run of one sample plans:
 
 | Mode | Per sample | Once per run | First run, one sample |
 |---|---|---|---|
-| `illumina` | 38 | 13 | 51 |
-| `longread` | 42, plus `find_ont_adapter`, `trim_ont_adapters` and `check_ont_trimming` for an ONT sample (unless `ont_adapter` is `off`), and `check_medaka_model`, `long_read_consensus` and `polish_mitochondrion_medaka` for an ONT sample with Medaka | 11 | 53 (PacBio HiFi) or 59 (ONT with Medaka) |
-| `hybrid` | 58, plus the same six for an ONT sample | 13 | 71 (PacBio HiFi) or 77 (ONT with Medaka) |
-| `contigs` | 21; the screen adds 11 | 10; 11 with the screen | 31; 43 with the screen |
+| `illumina` | 39 | 13 | 52 |
+| `longread` | 43, plus `find_ont_adapter`, `trim_ont_adapters` and `check_ont_trimming` for an ONT sample (unless `ont_adapter` is `off`), and `check_medaka_model`, `long_read_consensus` and `polish_mitochondrion_medaka` for an ONT sample with Medaka | 11 | 54 (PacBio HiFi) or 60 (ONT with Medaka) |
+| `hybrid` | 59, plus the same six for an ONT sample | 13 | 72 (PacBio HiFi) or 78 (ONT with Medaka) |
+| `contigs` | 21; the screen adds 12 | 10; 11 with the screen | 31; 44 with the screen |
 
 `illumina` and `hybrid` add `download_phix` and `build_phix` to the jobs that run once per run.
 The other once-per-run jobs are `normalize_funannotate_db`, `antismash_db` or
@@ -156,12 +156,12 @@ The optional steps change these counts in every mode:
 | AMR screen on | 1 more (`amr_chroquetas`) | `chroquetas_db` added |
 | `parameters.its.unite_identified_only: false` | | `unite_identified` left out |
 | `parameters.busco.lineage` names a lineage | | `busco_data` added |
-| `parameters.contigs.screen: true` (`contigs` mode only) | 11 more | `mitochondrion_reference_data` added |
+| `parameters.contigs.screen: true` (`contigs` mode only) | 12 more | `mitochondrion_reference_data` added |
 | `parameters.<mode>.ont_adapter: off` (ONT samples in `longread` and `hybrid`) | 3 fewer | |
 
 For example, the first run of one `contigs` sample without the screen plans 31 jobs, and 33 with
-the AMR screen on. A batch of one ONT sample, with Medaka, and one PacBio sample plans 101 jobs in
-`longread` mode and 135 in `hybrid` mode, and 104 and 138 with the AMR screen on. On a finished output folder, a dry run prints
+the AMR screen on. A batch of one ONT sample, with Medaka, and one PacBio sample plans 103 jobs in
+`longread` mode and 137 in `hybrid` mode, and 106 and 140 with the AMR screen on. On a finished output folder, a dry run prints
 `Nothing to be done (all requested files are present and up to date).`
 
 ## CPU cores and threads
@@ -238,7 +238,7 @@ licensed tools are installed by hand, as described on
 [Licensed and external tools](../getting-started/external-tools.md).
 
 Building needs network access, once per environment. A `contigs` run builds 15 environments by
-default and a `hybrid` run up to 29. The full list is on
+default and a `hybrid` run up to 30. The full list is on
 [Installation](../getting-started/installation.md#sdm-conda).
 
 The environments are stored in `.snakemake/conda/` of the launch folder. `--conda-prefix` stores
@@ -413,8 +413,8 @@ settings FunFlux passes to rules, and the first rule each one re-runs:
 | `directories.blast_db`, `parameters.nt_version`, `blast_max_target_seqs`, `blast_max_hsps` | `blast_contigs`; in `hybrid` also `blast_guide_contigs` |
 | `parameters.decontamination.*` | `select_contigs` |
 | `parameters.mitochondria.*`, except `genetic_code` and `reference_data_sha256` | `screen_mitochondria` |
-| `parameters.mitochondria.genetic_code` (or its old name, `parameters.amr.mito_genetic_code`) | `mitochondrial_genetic_code` (with the screen), then `annotate_mitochondrion`, and `amr_chroquetas` and `multiqc` (AMR screen on); nothing else |
-| `links.mitos2_refdata_link`, `parameters.mitochondria.reference_data_sha256` | `mitochondrion_reference_data`, then `annotate_mitochondrion` of every sample; nothing else |
+| `parameters.mitochondria.genetic_code` (or its old name, `parameters.amr.mito_genetic_code`) | `mitochondrial_genetic_code` (with the screen), then `annotate_mitochondrion` and `draw_mitochondrion_map`, and `amr_chroquetas` and `multiqc` (AMR screen on); nothing else |
+| `links.mitos2_refdata_link`, `parameters.mitochondria.reference_data_sha256` | `mitochondrion_reference_data`, then `annotate_mitochondrion` and `draw_mitochondrion_map` of every sample; nothing else |
 | `parameters.busco.lineage` | `busco_data` when a named lineage is not in `00.resources/busco/` yet, then `completeness` |
 | `parameters.contig_summary.telomere_motif`, `telomere_window`, `min_telomere_copies` | `telomere_units`, then `contig_summary` and `multiqc`; nothing else |
 | `parameters.contig_summary.min_rdna_units` | `contig_summary`, then `multiqc`; nothing else |
@@ -430,7 +430,7 @@ settings FunFlux passes to rules, and the first rule each one re-runs:
 | `parameters.masking_method`, `repeatmodeler_quick`, `repeatmodeler_ltrstruct`, `repeatmodeler_seed` | `repeat_masking` |
 | `directories.genemark_dir`, `parameters.genemark.mode` | `genemark_check` when GeneMark-ES is on after the change, otherwise `funannotate_prediction` |
 | `parameters.prediction.busco_db`, column 3 (proteins) of a sample's row in the annotation table | `funannotate_prediction` |
-| column 2 (species) or 4 (AUGUSTUS model) of a sample's row in the annotation table | `augustus_model_check`, then `funannotate_prediction`; for column 2 also `mitochondrial_genetic_code` and `annotate_mitochondrion` (with the screen) and `amr_chroquetas` (AMR screen on) |
+| column 2 (species) or 4 (AUGUSTUS model) of a sample's row in the annotation table | `augustus_model_check`, then `funannotate_prediction`; for column 2 also `mitochondrial_genetic_code`, `annotate_mitochondrion` and `draw_mitochondrion_map` (with the screen) and `amr_chroquetas` (AMR screen on) |
 | `parameters.prediction.augustus_optimize` | `augustus_model_check` of the samples whose column 4 is empty, then their `funannotate_prediction` |
 | `parameters.tiberius.mode` | from `off` to `on`: `tiberius_model` (when the model is not there yet), then `tiberius_prediction`; from `on` to `off`: `funannotate_prediction` |
 | `links.tiberius_model_link`, `parameters.tiberius.model_sha256` | `tiberius_model`, then `tiberius_prediction` of every sample |
@@ -481,9 +481,9 @@ rebuilt. The final results are the files every run makes sure exist:
 | Mode | Final results |
 |---|---|
 | every mode | `eval/quast/`, `eval/busco/`, `eval/contig_summary.tsv`, `eval/adapter_screen.tsv`, the seven ITS files, `contigs_clean.fasta`, `contigs_sort.fasta`, `contigs_mask.fasta`, `funannotate/`, `iprscan/interproscan_out.xml`, `eggnog/`, `antismash/`, `signalp6/prediction_results.txt` (SignalP 6 on) and `.cleanup_complete.txt` of every sample, `05.amr/{sample}/amr_summary.tsv` (AMR screen on), plus `00.resources/funannotate_db_paths.normalized.json` and `06.report/multiqc_report.html` |
-| `contigs` | also `contigs_final.fasta`; with the screen also `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_screen.tsv`, `mitochondria/mitochondrial_copies.tsv`, `mitochondria/mitochondrial_genetic_code.tsv` and the thirteen files of the annotation of the mitochondrial genome in `04.annotation/{sample}/mitochondrion/` |
-| `illumina` | also the five genome files and tables, always (`contigs_final.fasta`, `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_screen.tsv`, `mitochondria/mitochondrial_copies.tsv`, `mitochondria/mitochondrial_genetic_code.tsv`), and the thirteen files of `04.annotation/{sample}/mitochondrion/`; `01.reads/{sample}/illumina/{sample}_fastp.json` and `eval/qualimap/` |
-| `longread` | also the five genome files and tables and the thirteen mitochondrion annotation files of `illumina`, with `mitochondria/contigs_mitochondrial_cut.fasta` and `mitochondria/mitochondrial_choice.tsv`; `01.reads/{sample}/long/{sample}_filtered.fastq`, `raw_qc/`, `filtered_qc/`, for ONT samples `adapters/{sample}_adapter_check.tsv` (unless `ont_adapter: off`), `assembly_provenance.tsv`, `eval/qualimap/` and, for ONT samples with Medaka, `medaka/consensus.fasta` |
+| `contigs` | also `contigs_final.fasta`; with the screen also `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_screen.tsv`, `mitochondria/mitochondrial_copies.tsv`, `mitochondria/mitochondrial_genetic_code.tsv` and the fourteen files of the annotation of the mitochondrial genome in `04.annotation/{sample}/mitochondrion/`, its map among them |
+| `illumina` | also the five genome files and tables, always (`contigs_final.fasta`, `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_screen.tsv`, `mitochondria/mitochondrial_copies.tsv`, `mitochondria/mitochondrial_genetic_code.tsv`), and the fourteen files of `04.annotation/{sample}/mitochondrion/`; `01.reads/{sample}/illumina/{sample}_fastp.json` and `eval/qualimap/` |
+| `longread` | also the five genome files and tables and the fourteen mitochondrion annotation files of `illumina`, with `mitochondria/contigs_mitochondrial_cut.fasta` and `mitochondria/mitochondrial_choice.tsv`; `01.reads/{sample}/long/{sample}_filtered.fastq`, `raw_qc/`, `filtered_qc/`, for ONT samples `adapters/{sample}_adapter_check.tsv` (unless `ont_adapter: off`), `assembly_provenance.tsv`, `eval/qualimap/` and, for ONT samples with Medaka, `medaka/consensus.fasta` |
 | `hybrid` | all of the `longread` files plus the fastp JSON, the two selected read files, `polypolish/polished.fasta` and `guide/eval/qualimap/` |
 
 `--list-changes params` (or `code`, `input`) lists the output files whose parameters, code or

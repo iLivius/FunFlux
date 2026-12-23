@@ -264,7 +264,7 @@ other settings change the plan as follows:
 | SignalP 6 on | `install_signalp6` once, `signalp6_annotation` per sample |
 | `parameters.tiberius.mode: off` | no `tiberius_model`, and no `tiberius_prediction` and `tiberius_gff3` per sample |
 | `parameters.its.unite_identified_only: false` | no `unite_identified`: SINTAX classifies against the whole UNITE release |
-| `parameters.contigs.screen: true` | 11 per sample: `map_contigs`, `blast_contigs`, `blob_json`, `blob_table`, `select_contigs`, `screen_mitochondria`, `finalize_assembly`, `separate_mitochondria`, `cut_mitochondria_to_one_copy`, `mitochondrial_genetic_code`, `annotate_mitochondrion`; and `mitochondrion_reference_data` once |
+| `parameters.contigs.screen: true` | 12 per sample: `map_contigs`, `blast_contigs`, `blob_json`, `blob_table`, `select_contigs`, `screen_mitochondria`, `finalize_assembly`, `separate_mitochondria`, `cut_mitochondria_to_one_copy`, `mitochondrial_genetic_code`, `annotate_mitochondrion`, `draw_mitochondrion_map`; and `mitochondrion_reference_data` once |
 | `parameters.amr.chroquetas: on` | `chroquetas_db` once, `amr_chroquetas` per sample: the AMR screen for antifungal resistance mutations ([Antifungal resistance mutations](../analysis/amr.md)) |
 
 With the funannotate database present, a local antiSMASH database, and GeneMark-ES and SignalP 6
@@ -275,9 +275,9 @@ the mitochondrion from its own reads:
 | Mode | Jobs in the first run of one sample |
 |---|---|
 | `contigs`, the example | 31 |
-| `illumina` | 51 |
-| `longread` | 53 (PacBio HiFi) or 59 (ONT with Medaka) |
-| `hybrid` | 71 (PacBio HiFi) or 77 (ONT with Medaka) |
+| `illumina` | 52 |
+| `longread` | 54 (PacBio HiFi) or 60 (ONT with Medaka) |
+| `hybrid` | 72 (PacBio HiFi) or 78 (ONT with Medaka) |
 
 How these counts are made up is explained on [Running FunFlux](../reference/running.md#dry-run).
 

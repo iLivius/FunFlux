@@ -1,0 +1,10 @@
+# Which name gbdraw writes next to each gene of the map of the mitochondrial genome. Rule
+# draw_mitochondrion_map (rules/shared/15_mitochondria.smk) hands this table to gbdraw.
+#
+# One line per type of gene, with two columns, separated by a tab:
+#   1  the type of the gene in the GenBank file: CDS (a coding sequence), rRNA or tRNA
+#   2  the name to write: gene, the short name (cox1). Without this table, gbdraw writes the
+#      product instead (cytochrome c oxidase subunit 1)
+CDS	gene
+rRNA	gene
+tRNA	gene

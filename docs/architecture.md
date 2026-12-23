@@ -48,7 +48,7 @@ flowchart TD
     REASM --> MITO
     SPLIT --> FINAL([contigs_final.fasta<br/>nuclear genome])
     CON -->|screen off| FINAL
-    MITO --> MANN[mitochondrion annotation<br/>miniprot, tRNAscan-SE, Infernal<br/>04.annotation]
+    MITO --> MANN[mitochondrion annotation and map<br/>miniprot, tRNAscan-SE, Infernal, gbdraw<br/>04.annotation]
     MITO -.-> AMR[AMR screen, if on<br/>ChroQueTas with FungAMR<br/>05.amr]
     FINAL -.-> AMR
     FINAL --> ITS[ITS extraction<br/>SINTAX against UNITE<br/>03.taxonomy]

@@ -59,7 +59,8 @@ decides which of four front ends runs:
 04.annotation  funannotate clean and sort; tantan or RepeatModeler + RepeatMasker;
                Tiberius ‡ and funannotate predict (GeneMark-ES †); InterProScan,
                eggNOG-mapper, antiSMASH, SignalP 6 †; funannotate annotate
-               mitochondrial genome *: miniprot, tRNAscan-SE, Infernal, HMMER
+               mitochondrial genome *: miniprot, tRNAscan-SE, Infernal, HMMER;
+               gbdraw for its map
 05.amr         resistance mutations: ChroQueTas against FungAMR †
 06.report      MultiQC
 

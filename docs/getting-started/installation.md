@@ -42,7 +42,7 @@ Check that the computer meets these requirements before you install FunFlux:
 | Commands | `bash` and the GNU base commands (`sha256sum`, `md5sum` and the rest of coreutils, `find`, `grep`, `sed`, `awk`) on the machine's own `PATH`, outside conda. With the AMR screen on, also a `grep` that knows `-P` (GNU grep). No `python`, `perl`, `curl`, `tar` or `gzip` is needed. See [Commands outside the conda environments](#host-commands). |
 | CPU | the number in `resources.threads` (template: 24), given again as `--cores` |
 | Memory | at least 32 GB for one sample at a time with the default settings, and 64 GB to be comfortable. See [Memory](#memory). |
-| Disk | about 380 GB of databases. The conda environments take 20 to 27 GB for a `contigs` run, 27 GB with the screen and SignalP 6, and the read-based modes add 4 to 10 environments, not measured. The output takes in the order of 10 GB per sample in `contigs` mode, plus the reads and assembly files of the read-based modes, and about 3.5 GB more while a sample's genes are predicted. See [Disk](#disk). |
+| Disk | about 380 GB of databases. The conda environments take 20 to 28 GB for a `contigs` run, 28 GB with the screen and SignalP 6, and the read-based modes add 4 to 11 environments, not measured. The output takes in the order of 10 GB per sample in `contigs` mode, plus the reads and assembly files of the read-based modes, and about 3.5 GB more while a sample's genes are predicted. See [Disk](#disk). |
 | Network | conda packages and several database downloads, on the computer that runs Snakemake; inside the jobs, only BUSCO with the automatic lineage. See [Network access](#network). |
 
 ### Memory { #memory }
@@ -109,8 +109,8 @@ it.
 | eggNOG 5.0.2 data | 48 GB | `directories.eggnog_db` |
 | antiSMASH 8.0.4 databases | 9.4 GB | `00.resources/` of every output folder, or once in `directories.antismash_db` |
 | funannotate database, unpacked, archive included | 8.1 GB | `directories.funannotate_db` |
-| conda environments: the 19 of a `contigs` run with the screen, Tiberius and SignalP 6 | about 27 GB; the `download` environment among them takes 120 MB | `.snakemake/conda/`, or the folder given to `--conda-prefix` |
-| conda environments added by the read-based modes: 4 in `illumina`, 4 to 6 in `longread`, 8 to 10 in `hybrid` (fastplong for ONT samples, Medaka for ONT samples with Medaka), listed under [`--sdm conda`](#sdm-conda) | not measured | the same folder |
+| conda environments: the 20 of a `contigs` run with the screen, Tiberius and SignalP 6 | about 28 GB; the `download` environment among them takes 120 MB | `.snakemake/conda/`, or the folder given to `--conda-prefix` |
+| conda environments added by the read-based modes: 4 in `illumina`, 4 to 7 in `longread`, 8 to 11 in `hybrid` (fastplong for ONT samples, Medaka for ONT samples with Medaka), listed under [`--sdm conda`](#sdm-conda) | not measured | the same folder |
 | conda environment of the AMR screen (`chroquetas`), when it is on | about 2 GB | the same folder |
 | output of one sample, `contigs` mode | in the order of 10 GB | `directories.output_dir` |
 | output of one sample, read-based modes: the kept reads (`01.reads/`), the assembler's working folder, the read-mapping BAM, the polishing files | whole sample: 13 GB in `illumina`, 20 to 31 GB in `longread` and 38 GB in `hybrid` on the 42.6 Mb genome of *Botrytis cinerea* B05.10; 16 to 17 GB in `longread` and 29 GB in `hybrid` on the 32.7 Mb genome of *Cordyceps cateniannulata* GXU-8616, with PacBio HiFi reads | `directories.output_dir` |
@@ -371,6 +371,7 @@ The table lists each environment, the tools in it and the runs that build it.
 | `blobtools` | BlobTools 1.1.1 | the screen |
 | `minimap` | minimap2 2.30, samtools 1.21 | the screen in `contigs`, `longread` and `hybrid` mode (`illumina` maps with bowtie2); in `longread` and `hybrid` its samtools also measures the read depth for the contig summary (`contig_depth`) and collects the reads of the mitochondrion for its second assembly |
 | `mitochondrion` | BLAST+ 2.16.0 and Python 3.12.16, for the cut of the mitochondrial contigs to one copy and, in `longread` and `hybrid`, the choice between the cut and the second assembly of the mitochondrion; curl 8.23.0 and HMMER 3.4, for the download of MITOS2's reference data; miniprot 0.14, tRNAscan-SE 2.0.13, Infernal 1.1.5, HMMER, EMBOSS 6.6.0 and Biopython 1.87, for the annotation of the mitochondrial genome; about 2.4 GB | the screen, whatever `parameters.mitochondria.mode` says |
+| `gbdraw` | gbdraw 0.14.5, Python 3.12.16, for the map of the mitochondrial genome; about 0.7 GB | the screen, whatever `parameters.mitochondria.mode` says |
 | `signalp6` | Python 3.10, PyTorch 1.13.1 (CPU); SignalP 6 itself comes from your archive | `parameters.signalp6.mode` not `off` |
 | `tiberius` | Tiberius 1.1.8, TensorFlow 2.17.0 (CPU build), Python 3.12.15; about 2 GB | `parameters.tiberius.mode` `on`, the default |
 | `bowtie` | bowtie2 2.5.4, samtools 1.21, Python 3.14.6 | `illumina`, `hybrid` (PhiX removal, read mapping, read selection; in `illumina` also the read depth for the contig summary, `contig_depth`) |
@@ -388,14 +389,14 @@ The table lists each environment, the tools in it and the runs that build it.
 
 By default every mode builds the same 15 environments, the `always` rows and tiberius, most of
 them for the steps after the assembly. The screen and the read-based front ends add theirs to
-these 15, up to 29 in `hybrid`:
+these 15, up to 30 in `hybrid`:
 
 | Mode | Added | Environments |
 |---|---|---|
-| `contigs` with the screen | blobtools, minimap, mitochondrion | 18 |
-| `illumina` | blobtools, mitochondrion, bowtie, fastp, spades, qualimap | 21 |
-| `longread` | blobtools, minimap, mitochondrion, filtlong, nanoplot, qualimap, flye; hifiasm with `assembler: hifiasm`, the default; fastplong for ONT samples (unless `ont_adapter: off`); medaka for ONT samples with Medaka | 22 to 25 |
-| `hybrid` | the `longread` set plus bowtie, fastp, spades, polypolish | 26 to 29 |
+| `contigs` with the screen | blobtools, minimap, mitochondrion, gbdraw | 19 |
+| `illumina` | blobtools, mitochondrion, gbdraw, bowtie, fastp, spades, qualimap | 22 |
+| `longread` | blobtools, minimap, mitochondrion, gbdraw, filtlong, nanoplot, qualimap, flye; hifiasm with `assembler: hifiasm`, the default; fastplong for ONT samples (unless `ont_adapter: off`); medaka for ONT samples with Medaka | 23 to 26 |
+| `hybrid` | the `longread` set plus bowtie, fastp, spades, polypolish | 27 to 30 |
 
 In every mode, SignalP 6 adds signalp6 and the AMR screen adds chroquetas, while switching
 Tiberius off removes tiberius.

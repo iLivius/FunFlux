@@ -1,0 +1,23 @@
+# The exact package builds of this environment are fixed by gbdraw.linux-64.pin.txt next to this
+# file; Snakemake creates the environment from that list.
+#
+# What it is for. Rule draw_mitochondrion_map (rules/shared/15_mitochondria.smk) draws the map of
+# the mitochondrial genome with gbdraw, which turns a GenBank file into a picture of the genome,
+# as a circle or as rows. gbdraw brings 92 other packages (Python, pandas, numpy, fonts, drawing
+# libraries), so it has an environment of its own: the tools of the annotation, in
+# mitochondrion.yaml, keep the versions they were tested with.
+#
+# The list was made on 2026-12-22 (conda 26.9.4) with
+#   CONDA_ADD_PIP_AS_PYTHON_DEPENDENCY=false conda create -p <env> --override-channels \
+#       -c conda-forge -c bioconda python=3.12 gbdraw=0.14.5
+# and then conda list -p <env> --explicit wrote the list. The setting leaves out pip, which
+# conda otherwise adds to Python and nothing here uses; --override-channels makes conda use only
+# the two channels named after it, whatever the computer's conda settings list. An environment
+# rebuilt from the list holds the same 93 packages and draws the same map, byte for byte.
+name: gbdraw
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.12
+  - gbdraw=0.14.5

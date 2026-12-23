@@ -61,7 +61,7 @@ The stages, their tools and when they run:
 | Assembly | depends on the mode ([below](#the-four-modes)) | `illumina`, `longread`, `hybrid`; `contigs` mode starts from your assembly |
 | Contamination screen | BLAST against NCBI core_nt, BlobTools | always; in `contigs` mode only when the screen is switched on |
 | Mitochondrion screen | BLAST, with the assembler's evidence in the long-read modes | with the contamination screen |
-| Mitochondrion annotation | miniprot, tRNAscan-SE, Infernal, HMMER and EMBOSS find the protein, tRNA and rRNA genes, the introns, and the ORFs of homing endonucleases and maturases ([The annotation of the mitochondrial genome](analysis/mitochondria.md#annotation)) | with the contamination screen |
+| Mitochondrion annotation | miniprot, tRNAscan-SE, Infernal, HMMER and EMBOSS find the protein, tRNA and rRNA genes, the introns, and the ORFs of homing endonucleases and maturases; gbdraw draws the map ([The annotation of the mitochondrial genome](analysis/mitochondria.md#annotation)) | with the contamination screen |
 | Assembly QC | QUAST, BUSCO | always |
 | Contig summary | tidk finds the telomeres and BLAST+ screens for adapter sequence; one table per sample gives every contig of the draft a verdict ([Contig summary](analysis/contig-summary.md)) | always |
 | ITS taxonomy | ITSx, SINTAX against UNITE | always |

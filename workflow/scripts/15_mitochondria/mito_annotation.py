@@ -185,11 +185,12 @@ tools/ folder next to them.
 # =============================================================================
 # WHEN SOMETHING FAILS
 # =============================================================================
-# The annotation only reports; nothing later in the workflow depends on it. So a
-# tool that fails gives a "[FunFlux] WARNING" line (in the log, on the console and
-# in the summary) that names the tool and its log and says what is missing, and
-# the job still ends normally, so the rest of the run goes on. What is missing
-# is left out rather than shown as "none found":
+# The annotation only reports: nothing later in the workflow depends on it but the
+# map of the genome (rule draw_mitochondrion_map). So a tool that fails gives a
+# "[FunFlux] WARNING" line (in the log, on the console and in the summary) that
+# names the tool and its log and says what is missing, and the job still ends
+# normally, so the rest of the run goes on. What is missing is left out rather
+# than shown as "none found":
 #   * miniprot's base run, tRNAscan-SE, the rRNA search, getorf or hmmsearch:
 #     the table that only that tool fills keeps its header line alone, and the
 #     summary says "not searched" for that part;
@@ -202,7 +203,7 @@ tools/ folder next to them.
 # marked as not known for that reason. An ORF in such an intron is given whole,
 # from stop codon to stop codon, and can begin before the intron. What is missing
 # from the tables is missing from the GenBank, GFF3 and FASTA files too; the first
-# two then say INCOMPLETE at their top.
+# two then say INCOMPLETE at their top, and rule draw_mitochondrion_map draws no map.
 # A table from an earlier FunFlux step that cannot be read is a different matter (a
 # fault of FunFlux itself, or a file changed by hand): the job stops with a
 # "[FunFlux] ERROR" line.
@@ -2232,7 +2233,8 @@ def summary_text(sample, contigs, code, copies, gene_models, introns, orfs, trna
         lines.append("Warnings:")
         for text in warnings:
             lines.append(f"  {text}")
-        lines.append("  What is missing from the tables is missing from the GenBank, GFF3 and FASTA files too.")
+        lines.append("  What is missing from the tables is missing from the GenBank, GFF3 and FASTA files too, "
+                     "and no map is drawn.")
     return "\n".join(lines) + "\n"
 
 
@@ -2241,7 +2243,7 @@ def empty_summary(sample):
     return (f"Mitochondrial genome of {sample}: no mitochondrial contig was set apart from the "
             "assembly (none was confirmed by the screen, or parameters.mitochondria.mode is off or "
             "report), so there was nothing to annotate. The tables hold their header line "
-            "only, and the GenBank, GFF3 and FASTA files hold no gene.\n")
+            "only, the GenBank, GFF3 and FASTA files hold no gene, and there is no map.\n")
 
 
 # =============================================================================

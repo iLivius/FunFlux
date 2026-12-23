@@ -11,16 +11,17 @@
 #               on small test inputs (workflow/scripts/README.md lists the scripts), and the
 #               tests that read the rule files as text (every rule that starts Python, curl or
 #               tar gets it from a pinned conda environment; every download rule runs where
-#               Snakemake runs and is part of download_all). Then check_comment_references.py:
-#               every repository path, rule and config key that a comment names must exist.
+#               Snakemake runs and is part of download_all) or run the shell of one (the map of
+#               the mitochondrial genome). Then check_comment_references.py: every repository
+#               path, rule and config key that a comment names must exist.
 #   dry-runs    check_parse_time.py: Snakemake reads the workflow with many purpose-built
 #               configurations, on stand-in input files, and each must either plan the expected
 #               jobs or stop with the expected [FunFlux] message (the top of that script lists
 #               the groups of cases).
 #
 # None of the jobs builds a conda environment, downloads a database or runs an analysis tool,
-# so all three finish in minutes. The few tests that need a real tool (tidk, ChroQueTas, the
-# tools of the mitochondrion annotation) are skipped here. A green check therefore says that
+# so all three finish in minutes. The few tests that need a real tool (tidk, ChroQueTas, gbdraw,
+# the tools of the mitochondrion annotation) are skipped here. A green check therefore says that
 # the workflow's logic and its helper scripts behave as their tests expect; it does not
 # replace a run on real data.
 #

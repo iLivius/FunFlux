@@ -3,8 +3,8 @@
 # each mitochondrial contig down to one copy where the assembler put the genome into it
 # more than once. In the long-read modes, also assemble the mitochondrion again from its
 # own reads, and keep that new assembly when it is one clean circle of the same genome.
-# In every mode with the screen, also work out the genetic code of the mitochondrion, and
-# annotate the genes of the mitochondrial genome.
+# In every mode with the screen, also work out the genetic code of the mitochondrion,
+# annotate the genes of the mitochondrial genome, and draw its map.
 #
 # Why. A fungal cell carries two genomes: the nuclear genome (the chromosomes, tens of
 # megabases) and a small mitochondrial genome (usually some tens of kb) that exists in many
@@ -56,8 +56,8 @@
 #                                    the new assembly when it passes five checks,
 #                                    otherwise the cut's file as it is, and a table that
 #                                    says which, and why (MITO_CHOICE_TSV)
-# Two more in every mode with the screen, at the end of this file, annotate the
-# mitochondrial genome once its file (MITO_CONTIGS) is final:
+# Three more in every mode with the screen, at the end of this file, annotate the
+# mitochondrial genome once its file (MITO_CONTIGS) is final, and draw it:
 #   mitochondrion_reference_data     once per output folder: downloads MITOS2's reference
 #                                    data and takes the proteins and rRNA models of the
 #                                    fungal mitochondrial genes out of it; copies 15 Pfam
@@ -65,7 +65,9 @@
 #   annotate_mitochondrion           once per sample: finds the protein, rRNA and tRNA
 #                                    genes, the introns, and the ORFs of homing
 #                                    endonucleases and maturases, and writes thirteen
-#                                    files (MITO_ANNOTATION_FILES)
+#                                    files (all of MITO_ANNOTATION_FILES but the map)
+#   draw_mitochondrion_map           once per sample: draws the map of the genome from the
+#                                    annotation's GenBank file (MITO_MAP)
 #
 # The order matters. The list is made on the draft, before the contig selector runs, because
 # the selector (select_contigs in shared/10_decontam.smk) has to read it: it keeps the listed
@@ -131,10 +133,13 @@
 #                             the modes with reads) + the species of the annotation table +
 #                             the reference data of step 11 + Rfam's intron models
 #                             (MITO_INTRON_MODELS, shipped with FunFlux)
-#                             -> the thirteen files of MITO_ANNOTATION_FILES: the summary,
-#                                the tables of genes, introns, ORFs, tRNAs, rRNAs,
+#                             -> thirteen files, MITO_ANNOTATION_FILES without the map: the
+#                                summary, the tables of genes, introns, ORFs, tRNAs, rRNAs,
 #                                composition and codon usage, the gene order, and the genes
 #                                as GenBank, GFF3 and two FASTA files
+#  13. draw_mitochondrion_map MITO_GENBANK + MITO_GENES_TSV + the colours and names shipped
+#                             with FunFlux (MITO_MAP_COLOURS, MITO_MAP_NAMES)
+#                             -> MITO_MAP (the map, an SVG drawing)
 #
 # How a contig is called mitochondrial. The script,
 # workflow/scripts/15_mitochondria/mitochondria.py, never uses circularity or read depth
@@ -198,9 +203,9 @@
 # MITO_REFERENCE_PROTEINS, MITO_RRNA_MODELS, MITO_ORF_MODELS, MITO_REFERENCE_PROVENANCE,
 # MITO_INTRON_MODELS, MITO_ORF_FAMILY_LIST, MITOS2_REFDATA_URL, MITOS2_REFDATA_SHA256,
 # MITO_REFERENCE_SCRIPT, MITO_ANNOTATION_SCRIPT, MITO_ANNOTATION_CHOICE,
-# MITO_ANNOTATION_DEPTH, MITO_ANNOTATION_OPTIONAL_INPUTS, the thirteen output paths from
-# MITO_SUMMARY to MITO_CDS_FASTA, MITO_ANNOTATION_TOOLS_DIR), the funannotate database
-# (FUNANNOTATEDB, FUNANNOTATE_DB_MARKER), CONTIG_DEPTH and LOGS.
+# MITO_ANNOTATION_DEPTH, MITO_ANNOTATION_OPTIONAL_INPUTS, the fourteen output paths from
+# MITO_SUMMARY to MITO_MAP, MITO_ANNOTATION_TOOLS_DIR, MITO_MAP_COLOURS, MITO_MAP_NAMES), the
+# funannotate database (FUNANNOTATEDB, FUNANNOTATE_DB_MARKER), CONTIG_DEPTH and LOGS.
 #
 # conda: the path is written relative to THIS file (workflow/rules/shared/), so
 # "../../envs/python.yaml" climbs shared/ -> rules/ -> workflow/ and then goes into envs/.
@@ -212,7 +217,7 @@
 # The cut needs BLAST as well, so it runs in envs/mitochondrion.yaml, the environment of the
 # steps that work on the mitochondrial contigs after the split (BLAST+ and Python 3.12,
 # among others; the file lists them); so do choose_mitochondrion and the two rules of the
-# annotation. The other rules of the
+# annotation. The map has an environment of its own, gbdraw.yaml. The other rules of the
 # new assembly use the environments of the same tools in the main chain: minimap.yaml (for
 # samtools), filtlong.yaml, flye.yaml, medaka.yaml and polypolish.yaml.
 
@@ -1192,10 +1197,10 @@ if SCREEN:
                 """
 
 
-    # ═══════════ The annotation of the mitochondrial genome (every mode with the screen) ═══════════
+    # ═══════ The annotation of the mitochondrial genome and its map (every mode with the screen) ═══════
     # Why. The rules above set the mitochondrial genome apart, so that funannotate never sees
     # it: the nuclear gene predictors know neither the mitochondrial genetic code nor the
-    # group I and group II introns of mitochondrial genes. These two rules annotate it on its
+    # group I and group II introns of mitochondrial genes. These three rules annotate it on its
     # own. A fungal mitochondrial genome carries a well-known set of genes (up to 15 protein
     # genes, the two rRNA genes and about 25 tRNA genes, often split by introns that hold
     # genes of their own), so they are found by comparison with the same genes of other
@@ -1208,6 +1213,7 @@ if SCREEN:
     #                                 endonucleases, maturases or plasmid polymerases;
     #                                 a summary, tables, and the genes as GenBank, GFF3
     #                                 and FASTA files
+    #   draw_mitochondrion_map        once per sample: the map of the genome
     # MITOS2's software is not used, only its reference data. The result is an automatic
     # draft, to be checked by hand before it is published; the summary says so.
 
@@ -1371,21 +1377,22 @@ if SCREEN:
     #              then go to the tables and, through mito_files.py (also next to it), into
     #              the GenBank, GFF3 and FASTA files: one job writes both, so that they
     #              always agree.
-    # Produces:    the thirteen files of MITO_ANNOTATION_FILES (00_common.smk lists them) in
-    #              04.annotation/{sample}/mitochondrion/, and the tools' own outputs in its
-    #              tools/ folder (MITO_ANNOTATION_TOOLS_DIR). With no mitochondrial contig,
-    #              the tables hold their header line only, the GenBank, GFF3 and FASTA files
-    #              hold no gene, and the summary says why.
-    # Consumed by: no rule yet; the thirteen files are delivered, and rule all asks for them.
+    # Produces:    thirteen files in 04.annotation/{sample}/mitochondrion/ (00_common.smk
+    #              describes them, next to MITO_ANNOTATION_FILES), and the tools' own
+    #              outputs in its tools/ folder (MITO_ANNOTATION_TOOLS_DIR). With no
+    #              mitochondrial contig, the tables hold their header line only, the
+    #              GenBank, GFF3 and FASTA files hold no gene, and the summary says why.
+    # Consumed by: draw_mitochondrion_map (below) reads the GenBank file and the genes table.
+    #              All thirteen are delivered, and rule all asks for them.
     #
-    # A tool that fails does not stop the run: nothing else in the workflow reads these
-    # files, so the script prints a "[FunFlux] WARNING" line that says what is missing,
-    # leaves that part out of the tables (for most tools, their table keeps its header line
-    # only; the script's opening text lists each case) and of the other files, and says so in
-    # the summary; the GenBank and GFF3 files then say INCOMPLETE at their top. A table
-    # of an earlier step that it cannot read stops the job with a "[FunFlux] ERROR" line.
-    # The shell copies the NOTE, WARNING and ERROR lines from the log to the console, as the
-    # cut above does.
+    # A tool that fails does not stop the run, as only the map is made from these files: the
+    # script prints a "[FunFlux] WARNING" line that says what is missing, leaves that part
+    # out of the tables (for most tools, their table keeps its header line only; the
+    # script's opening text lists each case) and of the other files, and says so in the
+    # summary. The GenBank and GFF3 files then say INCOMPLETE at their top, and no map is
+    # drawn. A table of an earlier step that the script cannot read stops the job with a
+    # "[FunFlux] ERROR" line. The shell copies the NOTE, WARNING and ERROR lines from the
+    # log to the console, as the cut above does.
     #
     # Rfam's intron models ship with FunFlux, so they are wrapped in ancient(), as the
     # family list of the rule above is (the reason is given there).
@@ -1475,4 +1482,144 @@ if SCREEN:
             # the job with the script's own status.
             grep -F '[FunFlux]' {log} >&2 || true
             exit "$status"
+            """
+
+
+    # ───────────── draw_mitochondrion_map: the map of the mitochondrial genome ─────────────
+    # Takes in:    MITO_GENBANK, the genome with its genes, and MITO_GENES_TSV, the table that
+    #              says where cox1 lies (both from annotate_mitochondrion above); and two small
+    #              tables shipped with FunFlux: MITO_MAP_COLOURS, the colour of each group of
+    #              genes and the words of the legend, and MITO_MAP_NAMES, which name to write
+    #              next to a gene. These two are not wrapped in ancient(), unlike the shipped
+    #              files of the rules above: whoever changes a colour wants the maps drawn
+    #              again, and that takes about a second per sample.
+    # Does:        gbdraw draws the genes to scale, in one of two ways:
+    #                * a circle, when the genome is one contig that is a closed circle. It
+    #                  starts at the top with cox1, wherever the assembler opened the circle,
+    #                  so that the maps of two samples can be compared. The scale shows the
+    #                  positions of the tables;
+    #                * rows, one below the other at one scale, when the genome is in several
+    #                  contigs, or in one that nothing shows to be a circle: a circle would
+    #                  claim more than is known.
+    # Produces:    MITO_MAP, {sample}_mito_map.svg: a drawing that a web browser shows and a
+    #              drawing program such as Inkscape can change. When no map can be drawn, the
+    #              picture is one sentence that says why.
+    # Consumed by: no rule; the map is delivered, and rule all asks for it.
+    #
+    # There is no map in three cases:
+    #   * no mitochondrial contig was set apart. Nothing failed, so only the log says so;
+    #   * the annotation is incomplete, nearly always because one of its tools failed. Its
+    #     files then say INCOMPLETE at their top (the remark comes from write_files() in
+    #     mito_files.py), and a gene missing from a map would look like a gene that the
+    #     genome does not have;
+    #   * gbdraw itself failed.
+    # The last two give a "[FunFlux] WARNING" line on the console. The run goes on in every
+    # case, as no other step reads the map.
+    #
+    # Time and memory: about 1 second and 120 MB. Environment: envs/gbdraw.yaml, which holds
+    # gbdraw; grep, sed, awk and the basic file commands (mv, dirname, tee) come from the
+    # computer.
+    rule draw_mitochondrion_map:
+        input:
+            genbank = MITO_GENBANK,
+            genes = MITO_GENES_TSV,
+            colours = MITO_MAP_COLOURS,
+            names = MITO_MAP_NAMES,
+        output:
+            MITO_MAP,
+        conda:
+            "../../envs/gbdraw.yaml"
+        log:
+            LOGS + "/draw_mitochondrion_map_{sample}.log"
+        shell:
+            """
+            set -euo pipefail
+            : > {log}
+
+            # gbdraw refuses a path in which a file or folder has a name that Windows reserves,
+            # such as a sample called CON or a folder with a colon. So it works in the
+            # sample's folder and writes mito_map.svg there, which gets the sample's name at
+            # the end. (The other paths of this rule all start at the root folder, so they
+            # hold here too.)
+            cd "$(dirname {output:q})"
+
+            # The options that a circle and rows have in common. The comments between them
+            # say what each is for.
+            options=(
+                # gbdraw adds .svg to the name of the output itself. --overwrite replaces what
+                # an interrupted run may have left, and it is needed on file systems without
+                # hard links, which some clusters use
+                --gbk {input.genbank:q} --output mito_map --overwrite
+                --table {input.colours:q} --qualifier_priority {input.names:q}
+                # genes that overlap by more than 10 bases, such as an ORF and the gene whose
+                # intron holds it, beside each other instead of one on top of the other
+                --resolve_overlaps --feature_overlap_tolerance_bp 10
+                # no outlines, which would hide the colour of tRNA genes and of short exons
+                --block_stroke_width 0
+                --label_font_size 12
+            )
+
+            # The GenBank file has one LOCUS line per contig, which also says whether the
+            # contig is a closed circle. grep -c counts these lines; it ends with an error
+            # when there are none, which "|| true" passes over.
+            contigs=$(grep -c '^LOCUS ' {input.genbank:q} || true)
+            circles=$(grep -c '^LOCUS .* DNA  *circular ' {input.genbank:q} || true)
+
+            # no_map says why there is no map; it stays empty when one is drawn. failed is what
+            # it says when gbdraw stops with an error.
+            no_map=""
+            failed="gbdraw failed (its messages are in logs/draw_mitochondrion_map_{wildcards.sample}.log)"
+            if [ "$contigs" -eq 0 ]; then
+                no_map="no mitochondrial contig was set apart"
+            elif grep -q 'INCOMPLETE:' {input.genbank:q}; then
+                no_map="the annotation is incomplete (see the summary)"
+            elif [ "$contigs" -eq 1 ] && [ "$circles" -eq 1 ]; then
+                # One closed circle. Column 6 of the genes table is the lowest position of
+                # cox1. Without a cox1, or with only a weak match to it (the status in column
+                # 3), which is probably not the gene, the circle starts with position 1.
+                # --separate_strands with --track_type middle puts the genes of the + strand
+                # outside the circle and those of the - strand inside it. The three slots are,
+                # from outside to inside, the genes, the scale and the GC content. The gap of
+                # 40 pixels keeps the peaks of the GC content off the numbers of the scale.
+                start=$(awk -F'\\t' '$1 == "cox1" && $3 != "weak_match" {{print $6}}' {input.genes:q})
+                gbdraw circular "${{options[@]}}" \
+                    --display_start_coordinate "${{start:-1}}" \
+                    --separate_strands --track_type middle \
+                    --labels out --label_placement radial \
+                    --circular_track_slot features:features \
+                    --circular_track_slot ticks:ticks \
+                    --circular_track_slot gc_content:dinucleotide_content@outer_gap_px=40 \
+                    >> {log} 2>&1 || no_map="$failed"
+            else
+                # Rows. A long contig goes on in the next row (--wrap_length). All genes stand
+                # above the line of their contig (--track_layout), and the scale has numbers
+                # also when no contig needs a second row (--scale_style). --separate_strands is
+                # left out: with it, gbdraw 0.14.5 can draw a gene of one strand on top of a
+                # gene of the other. The point of a gene shows its strand. The title is the
+                # species, as the GenBank file gives it, and the sample.
+                species=$(awk '$1 == "ORGANISM" {{sub(/ *ORGANISM */, ""); print; exit}}' {input.genbank:q})
+                gbdraw linear "${{options[@]}}" \
+                    --plot_title "$species {wildcards.sample}, mitochondrion" \
+                    --plot_title_position top --plot_title_font_size 22 \
+                    --definition_font_size 14 --show_labels all --feature_height 24 \
+                    --track_layout above --wrap_length auto --scale_style ruler --legend bottom \
+                    >> {log} 2>&1 || no_map="$failed"
+            fi
+
+            if [ -z "$no_map" ]; then
+                mv mito_map.svg {output:q}
+            else
+                message="{wildcards.sample}: no map of the mitochondrial genome, because $no_map."
+                echo "<svg xmlns='http://www.w3.org/2000/svg' width='1600' height='80'><text x='20' y='45'>$message</text></svg>" > {output:q}
+                if [ "$contigs" -eq 0 ]; then
+                    echo "$message" >> {log}
+                else
+                    echo "[FunFlux] WARNING draw_mitochondrion_map $message" | tee -a {log} >&2
+                fi
+            fi
+
+            # A white sheet under the drawing: gbdraw leaves the background empty, and black
+            # letters cannot be read in a dark window. (& stands for the <svg ...> tag that
+            # was found: the sheet goes right after it.)
+            sed -i 's|<svg [^>]*>|&<rect width="100%" height="100%" fill="white"/>|' {output:q}
             """

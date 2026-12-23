@@ -1,0 +1,23 @@
+# The colours of the map of the mitochondrial genome, and the words of its legend. Rule
+# draw_mitochondrion_map (rules/shared/15_mitochondria.smk) hands this table to gbdraw.
+#
+# One line per group of genes, with five columns, separated by tabs:
+#   1  the type of the gene in the GenBank file: CDS (a coding sequence), rRNA or tRNA
+#   2  where gbdraw looks: gene, the name of the gene
+#   3  which names belong to the group: ^nad = names that begin with nad, ^cob$ = exactly cob,
+#      . = any name
+#   4  the colour
+#   5  the words in the legend
+#
+# The colours follow the usual ones of organelle maps (yellow for complex I, red for complex IV,
+# and so on), in shades that colour-blind readers can tell apart. To use others, change column 4
+# to a code such as #e55160 or a name such as tomato, and run FunFlux again: it then draws every
+# map again.
+CDS	gene	^nad	#f5d020	complex I (NADH dehydrogenase)
+CDS	gene	^cob$	#747d1d	complex III (cytochrome b)
+CDS	gene	^cox	#e55160	complex IV (cytochrome c oxidase)
+CDS	gene	^atp	#8edca8	ATP synthase
+CDS	gene	^rps3$	#ef9855	ribosomal protein S3
+CDS	gene	^ORF	#909ba3	ORFs (endonucleases, maturases, polymerases)
+rRNA	gene	.	#b064d5	rRNA genes
+tRNA	gene	.	#2c4293	tRNA genes

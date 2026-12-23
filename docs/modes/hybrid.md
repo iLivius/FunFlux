@@ -101,10 +101,11 @@ reads and, for ONT samples, polishes the assembly with Medaka. Polypolish then c
 | Mitochondrion assembled again from its reads | `collect_mitochondrial_reads`, `subsample_mitochondrial_reads`, `assemble_mitochondrion`, `polish_mitochondrion_medaka` (ONT with Medaka), `polish_mitochondrion_polypolish` | samtools 1.21, Filtlong 0.3.1, Flye 2.9.6, Medaka 2.2.2, Polypolish 0.6.1, bwa 0.7.19 | `mitochondria/reassembly/` |
 | Mitochondrion chosen | `choose_mitochondrion` | BLAST+ 2.16.0, FunFlux script | `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_choice.tsv` |
 | Mitochondrion annotation | `mitochondrion_reference_data` (once per output folder), `annotate_mitochondrion` | miniprot 0.14, tRNAscan-SE 2.0.13, Infernal 1.1.5, EMBOSS 6.6.0, HMMER 3.4, FunFlux script | `04.annotation/{sample}/mitochondrion/` |
+| Mitochondrion map | `draw_mitochondrion_map` | gbdraw 0.14.5 | `04.annotation/{sample}/mitochondrion/{sample}_mito_map.svg` |
 | Adapter screen of the long-read draft | `blast_adapters`, `screen_adapters` | BLAST+ 2.16.0, FunFlux script | `eval/adapter_blast.tsv`, `adapter_screen.tsv`, `adapter_screen_mqc.tsv` |
 
-Paths without a stage prefix are under `02.assembly/{sample}/`. One PacBio HiFi sample plans 71
-jobs, an ONT sample with Medaka 77, and the resistance-mutation screen adds 2
+Paths without a stage prefix are under `02.assembly/{sample}/`. One PacBio HiFi sample plans 72
+jobs, an ONT sample with Medaka 78, and the resistance-mutation screen adds 2
 ([Dry run](../reference/running.md#dry-run)). The threads of each step are listed on
 [CPU cores and threads](../reference/running.md#cpu-cores-and-threads).
 

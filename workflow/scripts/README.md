@@ -53,6 +53,10 @@ and the GenBank file, and are skipped where it is not installed. One test of `te
 made-up genome of 1.9 kb; it is skipped unless the programs of the mitochondrion
 environment (`envs/mitochondrion.yaml`) are on PATH.
 
+The rule that draws the map of the mitochondrial genome has no script, only a shell command.
+`miscellaneous/test_mito_map_rule.py` runs that command with a stand-in for gbdraw. It needs
+Biopython too, and one of its tests runs the real gbdraw where it is on PATH.
+
 ## Paths are declared once
 
 No rule spells out a script path. Each one is a constant in

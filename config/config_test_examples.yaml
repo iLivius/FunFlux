@@ -71,10 +71,10 @@
 #     one "Sample ... will be processed" line per sample. The longread and hybrid blocks also
 #     print, per sample, the tools it gets, such as
 #     "[FunFlux] SAM1: ont reads -> adapter check + fastplong, hifiasm --ont, minimap2 map-ont, Medaka.";
-#   * every block plans its mode's whole chain, up to multiqc: the illumina block 48 jobs
-#     (one sample), the longread block 87 (two samples, one of them with the Medaka model
-#     check, the ONT adapter steps and polishing), the hybrid block 119 (two samples), the
-#     plain contigs block 31 and the screen block 40, which adds the BLAST, BlobTools and
+#   * every block plans its mode's whole chain, up to multiqc: the illumina block 52 jobs
+#     (one sample), the longread block 103 (two samples, one of them with the Medaka model
+#     check, the ONT adapter steps and polishing), the hybrid block 137 (two samples), the
+#     plain contigs block 31 and the screen block 44, which adds the BLAST, BlobTools and
 #     mitochondrion jobs. The counts hold with Tiberius on and the UNITE reference filter
 #     on (both the default) and the AMR screen off (the default; on, it adds one job per
 #     run and one per sample); check_parse_time.py checks them.

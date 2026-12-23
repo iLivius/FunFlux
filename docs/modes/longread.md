@@ -138,10 +138,11 @@ it writes the genome files.
 | Mitochondrion assembled again from its reads | `collect_mitochondrial_reads`, `subsample_mitochondrial_reads`, `assemble_mitochondrion`, `polish_mitochondrion_medaka` (ONT with Medaka) | samtools 1.21, Filtlong 0.3.1, Flye 2.9.6, Medaka 2.2.2 | `mitochondria/reassembly/` |
 | Mitochondrion chosen | `choose_mitochondrion` | BLAST+ 2.16.0, FunFlux script | `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_choice.tsv` |
 | Mitochondrion annotation | `mitochondrion_reference_data` (once per output folder), `annotate_mitochondrion` | miniprot 0.14, tRNAscan-SE 2.0.13, Infernal 1.1.5, EMBOSS 6.6.0, HMMER 3.4, FunFlux script | `04.annotation/{sample}/mitochondrion/` |
+| Mitochondrion map | `draw_mitochondrion_map` | gbdraw 0.14.5 | `04.annotation/{sample}/mitochondrion/{sample}_mito_map.svg` |
 | Adapter screen of the draft | `blast_adapters`, `screen_adapters` | BLAST+ 2.16.0, FunFlux script | `eval/adapter_blast.tsv`, `adapter_screen.tsv`, `adapter_screen_mqc.tsv` |
 
-Paths without a stage prefix are under `02.assembly/{sample}/`. One PacBio HiFi sample plans 53
-jobs, an ONT sample with Medaka 59, and the AMR screen adds 2
+Paths without a stage prefix are under `02.assembly/{sample}/`. One PacBio HiFi sample plans 54
+jobs, an ONT sample with Medaka 60, and the AMR screen adds 2
 ([Dry run](../reference/running.md#dry-run)). The threads of each step are listed on
 [CPU cores and threads](../reference/running.md#cpu-cores-and-threads).
 

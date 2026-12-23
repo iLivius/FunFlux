@@ -69,7 +69,7 @@ filter cannot remove the mitochondrion before it is set apart. The split and the
 after polishing, and in the long-read modes the second assembly and the choice follow them. The
 genetic code needs only the screen table, so it is worked out any time after
 `screen_mitochondria`. The annotation comes last, once the mitochondrial genome and its genetic
-code are ready. The steps, in order:
+code are ready, and the map of the genome is drawn from it. The steps, in order:
 
 | Step | Rule | Reads | Writes, in `02.assembly/{sample}/` |
 |---|---|---|---|
@@ -83,6 +83,7 @@ code are ready. The steps, in order:
 | any time after 2 | `mitochondrial_genetic_code` | `mitochondria/mitochondrial_screen.tsv`; the NCBI taxonomy files `nodes.dmp` and `names.dmp` of the BLAST database folder; the species in the annotation table | `mitochondria/mitochondrial_genetic_code.tsv` ([The genetic code](#genetic-code)) |
 | once per output folder | `mitochondrion_reference_data` | MITOS2's reference data for fungi, downloaded; the Pfam file of the funannotate database | none here: `00.resources/mitochondrion/` ([The reference data](#annotation-reference-data)) |
 | 8 | `annotate_mitochondrion` | `contigs_mitochondrial.fasta`; the copy table, in `longread` and `hybrid` the choice table, and the genetic code table; the species in the annotation table; in the modes with reads, the read depth of each draft contig, `contaminants/{sample}_depth.tsv`; the reference data | none here: `04.annotation/{sample}/mitochondrion/` ([The annotation of the mitochondrial genome](#annotation)) |
+| 9 | `draw_mitochondrion_map` | the GenBank file and the genes table of step 8 | none here: the map, in the same folder ([The map](#annotation-map)) |
 
 In the long-read modes, `longread` and `hybrid`, Medaka (ONT samples, unless
 `medaka_model: false`) and Polypolish (`hybrid`) polish the kept contigs before
@@ -897,8 +898,8 @@ A number in `genetic_code` is used as it is, for every sample of the run, and `s
 so that a slip in the number shows ([Messages](#genetic-code-messages)). With `auto`, each sample
 gets its own code, but a number cannot be set per sample: to give one sample of a mixed batch a
 number of its own, run it on its own, with its own configuration and output folder. A changed
-`genetic_code` runs the look-up again, then `annotate_mitochondrion` and, when the AMR screen is
-on, `amr_chroquetas` and the MultiQC report; nothing else.
+`genetic_code` runs the look-up again, then `annotate_mitochondrion`, `draw_mitochondrion_map` and,
+when the AMR screen is on, `amr_chroquetas` and the MultiQC report; nothing else.
 
 The look-up reads `nodes.dmp` and `names.dmp`, the NCBI taxonomy files beside `core_nt`
 ([NCBI core_nt and taxonomy files](../getting-started/databases.md#core-nt)), so it needs nothing
@@ -1005,8 +1006,8 @@ fungal mitochondrial genome carries a well-known set of genes, though: up to 15 
 two rRNA genes and about 25 tRNA genes. FunFlux therefore finds them by comparison with the same
 genes of other fungi, with tools made to search for known genes. The result goes to
 `04.annotation/{sample}/mitochondrion/`, next to the annotation of the nuclear genome but made
-apart from it: a summary, tables, and the genes in GenBank, GFF3 and FASTA format for other
-programs.
+apart from it: a summary, tables, the genes in GenBank, GFF3 and FASTA format for other programs,
+and a map of the genome.
 
 The result is an automatic draft. It shows what the genome holds, how its genes are split by
 introns and in which order they lie, but check it by hand before you publish it or submit it to a
@@ -1161,13 +1162,14 @@ near the contig's end can be joined to the copy of a match near its start.
 | `{sample}_mito_gene_order.txt` | the order of the genes along each contig |
 | `{sample}_mito.gbk`, `{sample}_mito.gff3` | the genes, ORFs and introns in GenBank format, with the sequence, and in GFF3 format, without it ([The GenBank, GFF3 and FASTA files](#annotation-gene-files)) |
 | `{sample}_mito_proteins.faa`, `{sample}_mito_cds.fna` | the proteins of the protein genes and the ORFs, and their coding sequences, in FASTA format |
+| `{sample}_mito_map.svg` | the map of the genome, a picture ([The map](#annotation-map)) |
 | `tools/` | the tools' own files: the search sequences (`search.fasta`), miniprot's alignments (`miniprot_base.gff`, `miniprot_sensitive.gff`), tRNAscan-SE's table and the structures of the tRNAs (`trnascan.txt`, `trnascan.ss`) and the file that tells it which codons the genetic code reads differently from the standard code (`trnascan_code.txt`; none for code 1), cmsearch's tables (`rrna.tbl`, `introns.tbl`) and the file of the intron search, the search sequences followed by each intron on its gene's strand (`introns.fasta`), every ORF as getorf gives it, from stop codon to stop codon (`orfs.faa`), and the domains found (`orfs.domtbl`), and one log per tool run |
 
 Positions count from 1, on the + strand of the contig, and `start` is the smaller of the two,
 except for a feature that crosses position 1 of a circular contig. With no mitochondrial contig,
 because none was confirmed or `parameters.mitochondria.mode` is `off` or `report`, the tables hold
-their header line only, the GenBank and FASTA files are empty, the GFF3 file holds no gene, and the
-summary says why.
+their header line only, the GenBank and FASTA files are empty, the GFF3 file holds no gene, the map
+is one sentence that says so, and the summary says why.
 
 The summary of the B05.10 `hybrid` run described [below](#annotation-test-runs):
 
@@ -1397,6 +1399,90 @@ annotations for GenBank, found no error, only warnings, most of them about the u
 gave the same 481 proteins. GenomeTools found the GFF3 files valid, and EMBOSS read the GenBank
 files. The files were not opened in Artemis, SnapGene, Geneious or IGV.
 
+### The map { #annotation-map }
+
+`{sample}_mito_map.svg` shows the whole genome in one picture. Rule `draw_mitochondrion_map` makes
+it from the GenBank file with gbdraw 0.14.5, a program that draws annotated genomes to scale. This
+is the map of the B05.10 `hybrid` run described [below](#annotation-test-runs). Select it to open it
+larger:
+
+![Circular map of the mitochondrial genome of Botrytis cinerea B05.10, 82,375 bp, with all genes outside the circle, on the + strand. cox1, in ten exons with eight ORFs beside it, starts at the top. Clockwise follow nad4, cob in five exons, atp9, nad1, atp8, atp6, five tRNA genes, nad2, nad3, cox2, nad4L, nad5, the rRNA gene rns, nad6, cox3 in four exons, a cluster of nine tRNA genes, the rRNA gene rnl with rps3 in its intron, and eleven more tRNA genes. A grey ring inside shows the GC content, and a legend explains the colours.](../assets/mito_map_b0510.svg)
+
+| What you see | Meaning |
+|---|---|
+| A circle | the genome is one contig, read as circular ([Circular contigs](#annotation-circular)). `cox1` is at the top, wherever the assembler opened the circle, so that the maps of several samples can be compared. When `cox1` lies on the − strand, its end is at the top and the genes follow it anticlockwise, so read that map the other way round. Without `cox1`, position 1 is at the top |
+| Rows instead of a circle | the genome is in several contigs, or in one without evidence that it closes into a circle: the summary says how each contig was read, and why. All rows have the same scale, and a long contig goes on in the next row |
+| The numbers | positions on the contig, in thousands of bases: `50 kbp` is position 50,000 in the tables. On a circle, the mark without a number is position 1 |
+| A coloured block | a gene, or one exon of a gene with introns; a thin grey line joins the exons, and the name stands once, at the longest exon. The colours stand for the groups of genes in the legend |
+| The point of a block | the end of the gene, so it shows the direction in which the gene is read. In a gene with introns, only the last exon has one. A gene whose end is not known has none |
+| Blocks outside or inside the circle | the strand: genes on the + strand stand outside and point clockwise, genes on the − strand stand inside and point anticlockwise. In rows, only the point shows the strand: to the right for +, to the left for − |
+| Blocks on two or three rings, or on several levels in rows | genes that overlap by more than 10 bases, such as an ORF and the gene whose intron holds it. Which of them stands further out has no meaning |
+| The grey ring inside a circle | the GC content, in windows of 1,000 bases: outwards where it is above the average of the genome, inwards where it is below. The largest bump is equally high in every map, so compare the bumps of one map only with each other |
+
+The map is a draft like the annotation, and it does not show everything the files say: a gene that
+cannot be translated, or whose start is not known, looks like any other.
+
+The picture is one sentence when there is no map:
+
+| The sentence | What to do |
+|---|---|
+| `<sample>: no map of the mitochondrial genome, because no mitochondrial contig was set apart.` | see [When no mitochondrion is confirmed](#when-no-mitochondrion-is-confirmed). With `parameters.mitochondria.mode: off` or `report`, no contig is ever set apart ([Modes](#modes)) |
+| `... because the annotation is incomplete (see the summary).` | a tool of the annotation failed, and the summary says which. Run the annotation again once the tool works ([Messages](#annotation-messages)); the map is then drawn too. Until then there is none, because a gene missing from a map would look like a gene that the genome does not have |
+| `... because gbdraw failed (its messages are in logs/draw_mitochondrion_map_<sample>.log).` | read that log and fix the cause, such as a mistyped colour in `map_colours.tsv`. Then run the workflow again with `--forcerun draw_mitochondrion_map`: the job ended without an error, so Snakemake does not repeat it on its own |
+
+#### Using the map { #annotation-map-use }
+
+- **In a figure.** A web browser shows an SVG drawing, and it stays sharp at any size. Inkscape and
+  other drawing programs open it too: there you can move a name that is in the way, and save the
+  drawing as PDF or PNG. Save your version under another name, because a later run can draw the map
+  again.
+- **In other colours.** Change the colours in column 4 of
+  `workflow/data/mitochondrion/map_colours.tsv`, in the FunFlux folder, to a code such as `#e55160`
+  or a name such as `tomato`, and run the workflow again. Only the maps are drawn again.
+- **After a correction by hand.** gbdraw draws any GenBank file, so give it your corrected copy.
+  Install it in an environment of its own, and run it from the FunFlux folder with the options that
+  FunFlux uses.
+
+```bash
+conda create -n gbdraw -c conda-forge -c bioconda gbdraw=0.14.5
+conda activate gbdraw
+```
+
+=== "A circle"
+
+    ```bash
+    gbdraw circular --gbk corrected.gbk --output corrected_map --overwrite \
+        --table workflow/data/mitochondrion/map_colours.tsv \
+        --qualifier_priority workflow/data/mitochondrion/map_names.tsv \
+        --resolve_overlaps --feature_overlap_tolerance_bp 10 \
+        --block_stroke_width 0 --label_font_size 12 \
+        --display_start_coordinate 45551 \
+        --separate_strands --track_type middle \
+        --labels out --label_placement radial \
+        --circular_track_slot features:features --circular_track_slot ticks:ticks \
+        --circular_track_slot gc_content:dinucleotide_content@outer_gap_px=40
+    ```
+
+    `45551` is the position at the top: put the `start` of `cox1` in your genes table there.
+
+=== "Rows"
+
+    ```bash
+    gbdraw linear --gbk corrected.gbk --output corrected_map --overwrite \
+        --table workflow/data/mitochondrion/map_colours.tsv \
+        --qualifier_priority workflow/data/mitochondrion/map_names.tsv \
+        --resolve_overlaps --feature_overlap_tolerance_bp 10 \
+        --block_stroke_width 0 --label_font_size 12 \
+        --plot_title "Botrytis cinerea B0510, mitochondrion" --plot_title_position top \
+        --plot_title_font_size 22 --definition_font_size 14 \
+        --show_labels all --feature_height 24 --track_layout above \
+        --wrap_length auto --scale_style ruler --legend bottom
+    ```
+
+    `--plot_title` is the line above the rows: put your species and sample there.
+
+Both write `corrected_map.svg`. Its background is empty, where FunFlux adds a white one.
+
 ### What to check { #annotation-checks }
 
 The `check` column of the genes table lists what was changed or found on each gene model. Some
@@ -1484,11 +1570,11 @@ it to the console. For the B05.10 `hybrid` run:
 A sample without a mitochondrial contig gets
 `[FunFlux] NOTE annotate_mitochondrion <sample>: no mitochondrial contig, so nothing was annotated.`
 
-A tool that fails does not stop the run, because no other step reads the annotation. A WARNING
-line names the tool and its log in `tools/`, and says what is missing; the summary repeats it
-under `Warnings:`. What the tool would have found is left out, so that a search that failed is
-not mistaken for one that found nothing. When miniprot's main run, tRNAscan-SE, the rRNA search,
-getorf or hmmsearch fails:
+A tool that fails does not stop the run, because no later step needs the annotation, except the
+map. A WARNING line names the tool and its log in `tools/`, and says what is missing; the summary
+repeats it under `Warnings:`. What the tool would have found is left out, so that a search that
+failed is not mistaken for one that found nothing. When miniprot's main run, tRNAscan-SE, the rRNA
+search, getorf or hmmsearch fails:
 
 - a table that only this tool fills holds its header line only; in a table it shares with other
   tools, its rows are left out or a column says so (the table below gives each case);
@@ -1498,10 +1584,11 @@ getorf or hmmsearch fails:
   they are the protein or the rRNA genes) and `between the genes`, and the gene order file says
   at its top which genes were not searched; a failed ORF search changes neither file;
 - the GenBank, GFF3 and FASTA files lack these genes too, and the first two say `INCOMPLETE` at
-  their top.
+  their top;
+- no map is drawn ([The map](#annotation-map)).
 
 When the sensitive miniprot run or the intron search fails, only what its row below says is
-missing. The GenBank and GFF3 files say `INCOMPLETE` then as well.
+missing. The GenBank and GFF3 files say `INCOMPLETE` then as well, and no map is drawn.
 
 | Line | What is missing |
 |---|---|
@@ -1523,6 +1610,10 @@ Otherwise read the tool's log and fix the cause. Either way, run the workflow ag
 `--forcerun annotate_mitochondrion`: the job ended without an error, so Snakemake does not repeat
 it on its own.
 
+The map has a line of its own, `[FunFlux] WARNING draw_mitochondrion_map <sample>: no map of the
+mitochondrial genome, because ...`, when the annotation is incomplete or gbdraw failed
+([The map](#annotation-map)).
+
 A table of an earlier step that cannot be read stops the job with one line,
 `[FunFlux] ERROR annotate_mitochondrion <sample>: <file>: <problem>`, for example
 `the column(s) circle, flags are missing`. It means a table cut short, for example on a full disk,
@@ -1534,9 +1625,10 @@ or changed by hand ([Troubleshooting](../troubleshooting.md#other-stops-in-the-s
 |---|---|---|---|
 | `mitochondrion_reference_data`, once per output folder | 15 to 20 seconds in the tests, most of it the download of about 2 MB | small | 5.2 MB in `00.resources/mitochondrion/` |
 | `annotate_mitochondrion`, per sample | about 5 minutes for the 82 kb genome of B05.10 and 3.5 minutes for a 25 kb genome, with 4 threads | at most about 5 GB, nearly all of it for cmsearch with the rRNA models | about 17 MB per sample, nearly all of it miniprot's two alignment files in `tools/` |
+| `draw_mitochondrion_map`, per sample | about 1 second | about 120 MB | 0.1 to 0.2 MB |
 
-On a cluster, `annotate_mitochondrion` is a light step: it asks for no memory, and
-`--default-resources mem_mb=8000` covers it
+On a cluster, these are light steps: they ask for no memory, and
+`--default-resources mem_mb=8000` covers them
 ([How the settings reach Slurm](../reference/running.md#cluster-resources)).
 
 ### On the public test data { #annotation-test-data }
@@ -1688,8 +1780,8 @@ FunFlux has it.
 
 `contigs_mitochondrial.fasta` is then empty, and a mitochondrion that was assembled stays in
 `contigs_final.fasta` and is annotated as nuclear. The annotation of the mitochondrial genome has
-nothing to annotate: its tables hold their header line only, and its GenBank, GFF3 and FASTA files
-hold no gene. The screen table shows why:
+nothing to annotate: its tables hold their header line only, its GenBank, GFF3 and FASTA files
+hold no gene, and there is no map. The screen table shows why:
 
 | Finding | Meaning | What to do |
 |---|---|---|
@@ -1730,8 +1822,9 @@ Each sample keeps these files after the run:
 | `logs/mitochondrial_genetic_code_{sample}.log` | yes | the line with the code, and the WARNING lines of the checks ([Messages](#genetic-code-messages)) |
 | `logs/collect_mitochondrial_reads_{sample}.log`, `logs/subsample_mitochondrial_reads_{sample}.log`, `logs/assemble_mitochondrion_{sample}.log`, `logs/polish_mitochondrion_medaka_{sample}.log`, `logs/polish_mitochondrion_polypolish_{sample}.log` | yes, in `longread` and `hybrid`, where the step runs | read counts, and the tools' own messages |
 | `logs/choose_mitochondrion_{sample}.log` | yes, in `longread` and `hybrid` | the NOTE line, and the WARNING line of the flag |
-| `04.annotation/{sample}/mitochondrion/` | yes | the annotation of the mitochondrial genome: the summary, seven tables, the gene order, the genes in GenBank, GFF3 and FASTA format, and the tools' own files ([The files](#annotation-files)) |
+| `04.annotation/{sample}/mitochondrion/` | yes | the annotation of the mitochondrial genome: the summary, seven tables, the gene order, the genes in GenBank, GFF3 and FASTA format, the map, and the tools' own files ([The files](#annotation-files)) |
 | `logs/annotate_mitochondrion_{sample}.log` | yes | the NOTE line, and a WARNING line for each tool that failed ([Messages](#annotation-messages)) |
+| `logs/draw_mitochondrion_map_{sample}.log` | yes | gbdraw's messages, or why there is no map ([The map](#annotation-map)) |
 
 The reference data of the annotation are in `00.resources/mitochondrion/`, once per output
 folder ([The reference data](#annotation-reference-data)), and their log is

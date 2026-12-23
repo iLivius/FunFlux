@@ -1267,8 +1267,8 @@ def test_no_mitochondrial_contig_gives_header_only_tables(tmp_path, capsys):
     assert anno.main(argv) == 0
     with open(os.path.join(out, "SAM1_mito_genes.tsv"), encoding="utf-8") as handle:
         assert handle.read() == "\t".join(anno.GENES_COLUMNS) + "\n"
-    with open(os.path.join(out, "SAM1_mito_summary.tsv"), encoding="utf-8") as handle:
-        assert "no mitochondrial contig was set apart" in handle.read()
+    summary = read_output(out, "SAM1_mito_summary.tsv")
+    assert "no mitochondrial contig was set apart" in summary and "there is no map" in summary
     for name in ("SAM1_mito.gbk", "SAM1_mito_proteins.faa", "SAM1_mito_cds.fna"):
         assert read_output(out, name) == ""
     assert read_output(out, "SAM1_mito.gff3").startswith("##gff-version 3\n# No mitochondrial contig")
@@ -1300,7 +1300,8 @@ def test_every_tool_missing_gives_warnings_and_empty_tables(tmp_path, capsys, mo
     assert "rRNA genes: not searched (cmsearch failed; see Warnings)." in summary
     assert "maturase or polymerase domain: not searched (see Warnings)." in summary
     assert "Warnings:\n  miniprot_base could not be started" in summary
-    assert summary.endswith("missing from the tables is missing from the GenBank, GFF3 and FASTA files too.\n")
+    assert summary.endswith("missing from the tables is missing from the GenBank, GFF3 and FASTA files too, "
+                            "and no map is drawn.\n")
     assert "INCOMPLETE" in read_output(out, "SAM1_mito.gbk") and "INCOMPLETE" in read_output(out, "SAM1_mito.gff3")
     assert ("NOTE annotate_mitochondrion SAM1: protein genes not searched, introns not searched, ORFs "
             "not searched, tRNAs not searched, rRNA genes not searched") in printed

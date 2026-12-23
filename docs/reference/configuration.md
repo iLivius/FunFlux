@@ -455,8 +455,8 @@ A changed genetic code, reference data address or checksum re-runs only these st
 
 | Change | Re-runs |
 |---|---|
-| `genetic_code` | `mitochondrial_genetic_code`, then `annotate_mitochondrion` and, when the AMR screen is on, `amr_chroquetas` and MultiQC |
-| `links.mitos2_refdata_link` or `reference_data_sha256` | `mitochondrion_reference_data`, then `annotate_mitochondrion` of every sample |
+| `genetic_code` | `mitochondrial_genetic_code`, then `annotate_mitochondrion`, `draw_mitochondrion_map` and, when the AMR screen is on, `amr_chroquetas` and MultiQC |
+| `links.mitos2_refdata_link` or `reference_data_sha256` | `mitochondrion_reference_data`, then `annotate_mitochondrion` and `draw_mitochondrion_map` of every sample |
 
 ### `busco`
 
@@ -719,9 +719,9 @@ A change re-runs the following steps:
 
 | Change | Re-runs |
 |---|---|
-| `mitochondria.genetic_code` (or the older `mito_genetic_code`) | with the contamination and mitochondrion screen, `mitochondrial_genetic_code` and `annotate_mitochondrion`; then `amr_chroquetas` and MultiQC |
+| `mitochondria.genetic_code` (or the older `mito_genetic_code`) | with the contamination and mitochondrion screen, `mitochondrial_genetic_code`, `annotate_mitochondrion` and `draw_mitochondrion_map`; then `amr_chroquetas` and MultiQC |
 | `links.chroquetas_link`, `chroquetas_script_sha256` or `chroquetas_db_sha256` | `chroquetas_db`, then `amr_chroquetas` of every sample |
-| the species, column 2 of the annotation table | `amr_chroquetas` of that sample and, with the contamination and mitochondrion screen, its `mitochondrial_genetic_code` and `annotate_mitochondrion`; also the gene prediction and everything after it, because funannotate reads the species too |
+| the species, column 2 of the annotation table | `amr_chroquetas` of that sample and, with the contamination and mitochondrion screen, its `mitochondrial_genetic_code`, `annotate_mitochondrion` and `draw_mitochondrion_map`; also the gene prediction and everything after it, because funannotate reads the species too |
 
 The `amr` keys and the link re-run only the AMR steps and the report, while a new species
 re-runs the whole annotation.
