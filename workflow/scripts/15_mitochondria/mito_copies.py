@@ -140,16 +140,16 @@ contig: what was found, what was done, and why.
 # of it. The two hit tables (mitochondrial_self_hits.tsv and
 # mitochondrial_nuclear_hits.tsv), the uncut contigs and the table this script
 # writes sit in the sample's mitochondria folder, 02.assembly/<sample>/
-# mitochondria/. Where the one-copy file goes depends on the mode:
-#   * illumina and contigs mode: it is the mitochondrial genome file,
-#     contigs_mitochondrial.fasta, one level up in 02.assembly/<sample>/, where
-#     every later step looks for it;
-#   * longread and hybrid mode: it is mitochondria/contigs_mitochondrial_cut.fasta.
-#     There the mitochondrial reads are also assembled again on their own, and
-#     mito_choice.py writes contigs_mitochondrial.fasta: the new assembly when it
-#     is one clean circle of the same genome, otherwise this file as it is.
-# Contig names and FASTA header lines are not changed, so the later steps find
-# the same names.
+# mitochondria/, and so does the one-copy file, contigs_mitochondrial_cut.fasta.
+# What happens to it next depends on the mode:
+#   * longread and hybrid mode: the mitochondrial reads are also assembled again on
+#     their own, and mito_choice.py keeps the new assembly when it is one clean
+#     circle of the same genome, otherwise this file as it is;
+#   * illumina and contigs mode: it goes on as it is.
+# Last, mito_opening.py lets a closed circle begin just before the gene cox1 and
+# writes the mitochondrial genome file, contigs_mitochondrial.fasta, one level up in
+# 02.assembly/<sample>/, where every later step looks for it. Contig names and FASTA
+# header lines are not changed, so the later steps find the same names.
 #
 # Both hit tables are BLAST's tabular output (-outfmt 6) with these nine
 # columns, in this order:
@@ -1310,9 +1310,7 @@ def build_parser():
     cut_parser.add_argument("--table", required=True, help="the table to write")
     cut_parser.add_argument("--one-copy-fasta", required=True,
                             help="the contigs to write, one copy each or as they came "
-                                 "(contigs_mitochondrial.fasta in illumina and contigs mode, "
-                                 "contigs_mitochondrial_cut.fasta in longread and hybrid "
-                                 "mode)")
+                                 "(contigs_mitochondrial_cut.fasta)")
     cut_parser.add_argument("--sample", required=True,
                             help="the sample name, written in every line for the console")
     cut_parser.set_defaults(function=cut)

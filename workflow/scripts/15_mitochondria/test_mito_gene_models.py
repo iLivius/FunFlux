@@ -31,7 +31,8 @@ where Biopython is not installed. They cover:
                          splice junction; the end is extended to the next stop
                          codon; where the end of a linear contig cuts a gene,
                          no start codon is looked for, and only a near stop
-                         codon is taken; a gap of N ends both searches; without
+                         codon is taken; on a circle both searches go round
+                         position 1; a gap of N ends both searches; without
                          a stop codon the gene ends on a whole codon; a short
                          gap is joined in the gene's own reading frame, also on
                          the - strand
@@ -278,6 +279,7 @@ def test_a_short_end_exon_across_an_intron_that_fits_no_rule_is_dropped():
     gm._drop_unspliced_end_exons(gene, sequence)
     assert gene.exons == [(1, 400)]
     assert gene.flags == ["last exon 701-740 dropped (its intron fits no splice rule)"]
+    assert not gene.first_exon_dropped
 
 
 def test_dropping_the_first_exon_keeps_the_reading_frame():
@@ -291,10 +293,12 @@ def test_dropping_the_first_exon_keeps_the_reading_frame():
     gm._drop_unspliced_end_exons(plus, sequence)
     assert plus.exons == [(302, 500)]
     assert plus.flags == ["first exon 1-40 dropped (its intron fits no splice rule)"]
+    assert plus.first_exon_dropped
     minus = model([(100, 300), (561, 600)], strand="-")
     gm._drop_unspliced_end_exons(minus, sequence)
     assert minus.exons == [(100, 298)]
     assert minus.flags == ["first exon 561-600 dropped (its intron fits no splice rule)"]
+    assert minus.first_exon_dropped
 
 
 def test_an_exon_of_one_or_two_bases_after_the_dropped_first_exon_goes_too():
@@ -509,6 +513,30 @@ def test_at_a_cut_end_only_a_near_stop_codon_is_taken(strand):
     assert ends_after_fixing(strand, sixth_codon) == (301, 618)
     assert ends_after_fixing(strand, sixth_codon, reference_to=60) == (301, 600)
     assert ends_after_fixing(strand, fifth_codon, reference_to=60) == (301, 615)
+
+
+@pytest.mark.parametrize("strand, codons, flag", [
+    ("+", {995: "ATG", 307: "TAA"}, "start moved to a start codon"),
+    ("-", {995: "TTA", 307: "CAT"}, "end extended to the next stop codon"),     # TAA and ATG, read backwards
+])
+def test_on_a_circle_both_searches_go_round_position_1(strand, codons, flag):
+    """A gene at 10-309 of a circle of 1000 bases. Its start codon (+ strand) or its stop codon
+    (- strand) lies five codons further, at 995-997, near the end of the contig. The gene is
+    extended to it and then crosses position 1. A straight line has nothing before position 1,
+    and in a circle without that codon the gene stays where it was."""
+    contig = set_bases("C" * 1000, codons) if strand == "+" else set_bases("G" * 1000, codons)
+    gene = model([(10, 309)], strand=strand, contig_length=1000)
+    gm._fix_ends(gene, contig + contig[:700], CODE4)
+    assert gene.exons == [(995, 1309)]
+    assert gene.flags == [flag]
+    gene = model([(10, 309)], strand=strand, contig_length=1000)
+    gm._fix_ends(gene, contig, CODE4)
+    assert gene.exons == [(10, 309)]
+    del codons[995]
+    contig = set_bases("C" * 1000, codons) if strand == "+" else set_bases("G" * 1000, codons)
+    gene = model([(10, 309)], strand=strand, contig_length=1000)
+    gm._fix_ends(gene, contig + contig[:700], CODE4)
+    assert gene.exons == [(10, 309)]
 
 
 def test_a_gap_in_a_scaffold_ends_both_searches():

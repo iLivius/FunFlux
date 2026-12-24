@@ -4,8 +4,8 @@
 NEW in FunFlux 2.2.0; every mode with the contamination and mitochondrion
 screen. Run by rule annotate_mitochondrion (15_mitochondria.smk), once per
 sample, on the mitochondrial contigs that the screen set apart from the nuclear
-genome (after the cut to one copy and, in the long-read modes, the choice of the
-new assembly). It finds the protein genes with their exons and introns, the tRNA
+genome (after the cut to one copy, in the long-read modes the choice of the new
+assembly, and the opening of a circle at cox1). It finds the protein genes with their exons and introns, the tRNA
 and rRNA genes, the group of each intron and the ORFs of homing endonucleases and
 maturases, and writes seven tables, the gene order, a summary and, with
 mito_files.py, the genes as GenBank, GFF3 and FASTA files (thirteen files in all)
@@ -91,8 +91,10 @@ tools/ folder next to them.
 # =============================================================================
 # CIRCULAR CONTIGS: THE SEARCH SEQUENCE
 # =============================================================================
-# A mitochondrial genome is usually a circle, and position 1 of a circular contig
-# is just where the assembler opened it: a gene can run across it. The tools read
+# A mitochondrial genome is usually a circle. Rule open_mitochondrion_at_cox1
+# (mito_opening.py) lets it begin 50 bases before cox1, where a gene is rarely cut;
+# a circle on which the beginning of cox1 was not found still begins where the
+# assembler opened it. So a gene can still run across position 1. The tools read
 # a contig as a straight line, so they would see such a gene as two pieces at
 # the two ends of the contig. Each circular contig is therefore searched as its
 # sequence followed by a copy of its first EXTENSION bases (the whole contig, when
@@ -144,6 +146,9 @@ tools/ folder next to them.
 # =============================================================================
 #   in  --contigs              contigs_mitochondrial.fasta: the mitochondrial
 #                              genome (empty when no contig was confirmed)
+#   in  --opening-table        mitochondrial_opening.tsv (rule
+#                              open_mitochondrion_at_cox1): its note says where each
+#                              circle begins and why, for the summary
 #   in  --copies-table         mitochondrial_copies.tsv (rule
 #                              cut_mitochondria_to_one_copy): the columns contig,
 #                              circle and flags are read
@@ -422,6 +427,7 @@ class Contig:
     circular: bool
     topology_reason: str      # why it counts as circular or linear, for the summary
     search: str = ""          # the contig, or (circular) the contig + a copy of its start
+    beginning: str = ""       # where a circle begins and why, for the summary
 
     @property
     def length(self):
@@ -521,8 +527,9 @@ def drop_copies(items, contigs):
 def read_table_rows(path, needed_columns):
     """The rows of a tab-separated table with a header line, as dictionaries.
 
-    Stops with an InputError when a needed column is missing (a table of an
-    earlier step that this script cannot use).
+    Stops with an InputError when a needed column is missing, or a row ends before
+    it, as in a file cut short by a full disk (a table of an earlier step that this
+    script cannot use).
     """
     with open(path, encoding="utf-8", newline="") as handle:
         reader = csv.DictReader(handle, delimiter="\t")
@@ -530,7 +537,11 @@ def read_table_rows(path, needed_columns):
         missing = [column for column in needed_columns if column not in columns]
         if missing:
             raise InputError(f"{path}: the column(s) {', '.join(missing)} are missing")
-        return list(reader)
+        rows = list(reader)
+    for number, row in enumerate(rows, start=2):
+        if any(row[column] is None for column in needed_columns):
+            raise InputError(f"{path}: line {number} is cut short")
+    return rows
 
 
 def read_genetic_code(path):
@@ -2119,6 +2130,8 @@ def summary_text(sample, contigs, code, copies, gene_models, introns, orfs, trna
     lines.append(f"Genome: {len(contigs)} {word}, {total} bp in total, GC {gc_percent:.1f} %.")
     for contig in contigs:
         lines.append(f"  {contig.name} ({contig.length} bp): {contig.topology_reason}.")
+        if contig.beginning:
+            lines.append(f"    Its beginning: {contig.beginning}.")
     if copies is None:
         lines.append("Copy number: not worked out (no read depth for this sample, or the "
                      "mitochondrial contig is missing from the depth table).")
@@ -2270,6 +2283,7 @@ def build_parser():
     parser.add_argument("--sample", required=True, help="the sample name, for the messages and the files")
     parser.add_argument("--species", required=True, help="the species, for the GenBank and GFF3 files")
     parser.add_argument("--contigs", required=True, help="contigs_mitochondrial.fasta")
+    parser.add_argument("--opening-table", required=True, help="mitochondrial_opening.tsv")
     parser.add_argument("--copies-table", required=True, help="mitochondrial_copies.tsv")
     # The two optional inputs may be given with nothing after them: the rule hands
     # each its path, or an empty value in the modes without that file, and Snakemake
@@ -2337,6 +2351,8 @@ def main(argv=None):
         code = models_module.GeneticCode(code_info["number"])
         copies_rows = read_table_rows(args.copies_table, ["contig", "circle", "flags"])
         choice_rows = read_table_rows(args.choice_table, ["kept"]) if args.choice_table else []
+        opening_rows = read_table_rows(args.opening_table, ["contig", "note"])
+        beginnings = {row["contig"]: row["note"] for row in opening_rows}
         names = [name for name, _sequence in records]
         topology = decide_topology(names, copies_rows, choice_rows)
         copies = None
@@ -2355,6 +2371,7 @@ def main(argv=None):
             contig = Contig(name=name, sequence=sequence, circular=circular, topology_reason=reason)
             if circular:
                 contig.search = sequence + sequence[:min(len(sequence), EXTENSION)]
+                contig.beginning = beginnings.get(name, "")
             else:
                 contig.search = sequence
             contigs.append(contig)

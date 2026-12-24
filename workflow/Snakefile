@@ -272,6 +272,7 @@ rule all:
 #   * the UNITE ITS reference, unless directories.unite_db names your own copy;
 #   * the telomere repeat database;
 #   * the Illumina adapter records of NCBI UniVec, for the contig adapter screen;
+#   * MITOS2's reference data for the mitochondrial genome, in every run with the screen;
 #   * the Tiberius fungi model, when Tiberius is on;
 #   * ChroQueTas and its FungAMR database, when the AMR screen is on;
 #   * the antiSMASH database (about 9 GB), unless directories.antismash_db names your

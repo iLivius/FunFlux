@@ -43,9 +43,10 @@ flowchart TD
     SCREEN -->|no polishing| ALL
     ALL --> SPLIT[mitochondrion split]
     SPLIT --> CUT[mitochondrion cut<br/>to one copy]
-    CUT -->|contigs, illumina| MITO([contigs_mitochondrial.fasta])
+    CUT -->|contigs, illumina| OPEN[a circle opened<br/>before the gene cox1]
     CUT -->|longread, hybrid| REASM[second assembly of the<br/>mitochondrial reads, and the<br/>choice between it and the cut]
-    REASM --> MITO
+    REASM --> OPEN
+    OPEN --> MITO([contigs_mitochondrial.fasta])
     SPLIT --> FINAL([contigs_final.fasta<br/>nuclear genome])
     CON -->|screen off| FINAL
     MITO --> MANN[mitochondrion annotation and map<br/>miniprot, tRNAscan-SE, Infernal, gbdraw<br/>04.annotation]
@@ -92,11 +93,12 @@ Between the draft and the genome files, each step works on the file the step bef
 | 7 | Polypolish correction with the Illumina pairs | `polypolish/polished.fasta` | `hybrid` |
 | 8 | End of the front end: a copy of the last file written above | `contigs_all.fasta` | with the screen |
 | 9 | Mitochondrion split | `contigs_final.fasta`, `mitochondria/contigs_mitochondrial_uncut.fasta` | with the screen |
-| 10 | Mitochondrion cut: each mitochondrial contig cut down to one copy of its genome where the evidence is clear ([One copy per contig](analysis/mitochondria.md#one-copy)) | `contigs_mitochondrial.fasta` (in `longread` and `hybrid`: `mitochondria/contigs_mitochondrial_cut.fasta`), `mitochondria/mitochondrial_copies.tsv` | with the screen |
-| 11 | Second assembly of the mitochondrial reads (Flye, then Medaka and Polypolish where they polish the genome), and the choice between it and the cut ([A second assembly from the reads](analysis/mitochondria.md#reassembly)) | `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_choice.tsv` | `longread`, `hybrid` |
+| 10 | Mitochondrion cut: each mitochondrial contig cut down to one copy of its genome where the evidence is clear ([One copy per contig](analysis/mitochondria.md#one-copy)) | `mitochondria/contigs_mitochondrial_cut.fasta`, `mitochondria/mitochondrial_copies.tsv` | with the screen |
+| 11 | Second assembly of the mitochondrial reads (Flye, then Medaka and Polypolish where they polish the genome), and the choice between it and the cut ([A second assembly from the reads](analysis/mitochondria.md#reassembly)) | `mitochondria/contigs_mitochondrial_chosen.fasta`, `mitochondria/mitochondrial_choice.tsv` | `longread`, `hybrid` |
+| 12 | Opening: a mitochondrial contig that is a closed circle begins just before the gene `cox1` ([Where a circle begins](analysis/mitochondria.md#opening)) | `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_opening.tsv` | with the screen |
 
 `logs/finalize_assembly_{sample}.log` names the file that became `contigs_all.fasta`. In `contigs`
-mode without the screen, the contig filter writes `contigs_final.fasta` directly, and rows 2 to 11
+mode without the screen, the contig filter writes `contigs_final.fasta` directly, and rows 2 to 12
 do not run.
 
 Three of these files are read by more than the next step:
@@ -186,7 +188,7 @@ the scripts behave the same on every computer:
 
 | The rule | The Python |
 |---|---|
-| has a tool environment (the Medaka model check, the telomere search, the contig summary, the ITS steps, the check of the InterProScan result, the SignalP 6 installation, the AMR screen, and the cut, choice and annotation of the mitochondrion) | the pinned Python of that environment |
+| has a tool environment (the Medaka model check, the telomere search, the contig summary, the ITS steps, the check of the InterProScan result, the SignalP 6 installation, the AMR screen, and the cut, choice, opening and annotation of the mitochondrion) | the pinned Python of that environment |
 | has none of its own (the contig selector, the mitochondrion screen and split, the look-up of the mitochondrial genetic code, the assembler's evidence table, the repair of the funannotate database paths, the AUGUSTUS model check) | the `python` environment: Python 3.12.15 and nothing else |
 
 Snakemake's own Python, in the launcher environment, only reads the configuration and runs

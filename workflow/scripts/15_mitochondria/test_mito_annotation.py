@@ -1217,7 +1217,9 @@ def script_arguments(folder, contigs_path, copies_path, code_path, introns="intr
     models, which a test can point to the real ones (os.path.join keeps an
     absolute path as it is)."""
     out = os.path.join(folder, "out")
-    argv = ["--sample", "SAM1", "--species", "Botrytis cinerea", "--contigs", str(contigs_path), "--copies-table", str(copies_path),
+    argv = ["--sample", "SAM1", "--species", "Botrytis cinerea", "--contigs", str(contigs_path),
+            "--opening-table", os.path.join(folder, "mitochondrial_opening.tsv"),
+            "--copies-table", str(copies_path),
             "--choice-table", "--genetic-code-table", str(code_path), "--depth-table",
             "--proteins", os.path.join(folder, "proteins.faa"),
             "--rrna-models", os.path.join(folder, "rrna.cm"),
@@ -1243,11 +1245,14 @@ def read_output(out, name):
 
 def write_inputs(folder, sequence, name="ctg1", code=4):
     """The input files of the script, made up: one contig (none when sequence is
-    empty), the copy check's table with the columns the script reads, the genetic
-    code, one reference protein, and three files that are not models (enough for
-    the tests in which the tools are missing or are expected to fail)."""
+    empty), the opening's and the copy check's tables with the columns the script
+    reads, the genetic code, one reference protein, and three files that are not
+    models (enough for the tests in which the tools are missing or are expected to
+    fail)."""
     contigs_path = folder / "contigs_mitochondrial.fasta"
     contigs_path.write_text(f">{name}\n{sequence}\n" if sequence else "", encoding="utf-8")
+    (folder / "mitochondrial_opening.tsv").write_text(
+        f"contig\tnote\n{name}\topened 50 bases before cox1 (made up)\n", encoding="utf-8")
     copies_path = folder / "mitochondrial_copies.tsv"
     copies_path.write_text(f"contig\tcircle\tflags\n{name}\tclosed_by_assembler\t\n", encoding="utf-8")
     code_path = folder / "mitochondrial_genetic_code.tsv"
@@ -1273,6 +1278,19 @@ def test_no_mitochondrial_contig_gives_header_only_tables(tmp_path, capsys):
         assert read_output(out, name) == ""
     assert read_output(out, "SAM1_mito.gff3").startswith("##gff-version 3\n# No mitochondrial contig")
     assert "[FunFlux] NOTE annotate_mitochondrion SAM1: no mitochondrial contig" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("circle, told", [("closed_by_assembler", True), ("not_shown", False)])
+def test_the_summary_says_where_a_circle_begins(tmp_path, monkeypatch, circle, told):
+    """The note of the opening's table stands under the contig, for a circle only: a linear
+    contig keeps the ends it has. (No tool is needed, so none is on the PATH.)"""
+    monkeypatch.setenv("PATH", str(tmp_path))
+    contigs_path, copies_path, code_path = write_inputs(tmp_path, "ACGT" * 300)
+    copies_path.write_text(f"contig\tcircle\tflags\nctg1\t{circle}\t\n", encoding="utf-8")
+    argv, out = script_arguments(str(tmp_path), contigs_path, copies_path, code_path)
+    assert anno.main(argv) == 0
+    summary = read_output(out, "SAM1_mito_summary.tsv")
+    assert ("    Its beginning: opened 50 bases before cox1 (made up).\n" in summary) == told
 
 
 def test_every_tool_missing_gives_warnings_and_empty_tables(tmp_path, capsys, monkeypatch):

@@ -7,9 +7,10 @@ reads the mitochondrion screen's table (which contigs are mitochondrial, and the
 taxonomy ID of the organism each one matched best), the NCBI taxonomy (nodes.dmp
 and names.dmp, from the BLAST database folder), the species named in the
 annotation table, and the setting parameters.mitochondria.genetic_code. It writes
-a table of one row: the code, its name, and where it came from. The annotation of
-the mitochondrial genome (rule annotate_mitochondrion) reads that table and, for
-its run on the same genome, the AMR screen.
+a table of one row: the code, its name, and where it came from. The opening of a
+circular genome at cox1 (rule open_mitochondrion_at_cox1) and the annotation of the
+mitochondrial genome (rule annotate_mitochondrion) read that table and, for its run
+on the same genome, the AMR screen.
 """
 
 # =============================================================================

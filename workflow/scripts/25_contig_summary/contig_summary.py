@@ -186,8 +186,9 @@ INPUTS
                          table of what it found at every contig end (see TELOMERES).
                          Required; a row for a contig that is not in the draft stops
                          the script, a contig without rows has no telomere.
-    --mito-contigs       MITO_CONTIGS, the mitochondrial contig(s) after the cut to one
-                         copy (FASTA, possibly empty). Only the names are read.
+    --mito-contigs       MITO_CONTIGS_UNOPENED, the finished mitochondrial contig(s) before
+                         a circle is opened at cox1 (FASTA, possibly empty). Only the
+                         names are read, and the opening does not change them.
     --decisions          CONTIG_DECISIONS, the contamination screen's audit table:
                          columns contig, assigned_genus, action (keep/remove), reason.
     --mito-screen        MITO_SCREEN_TSV, the mitochondrion screen's report: columns
@@ -400,10 +401,9 @@ def read_fasta(path):
 def read_fasta_names(path):
     """Return the set of contig names in a FASTA file, without reading the sequences.
 
-    Takes in:  --mito-contigs, the mitochondrial genome file, contigs_mitochondrial.fasta
-               (from the cut to one copy, or in longread and hybrid from the choice between
-               the cut and the second assembly). It is empty when no contig was confirmed,
-               which gives an empty set.
+    Takes in:  --mito-contigs, the finished mitochondrial contigs (from the cut to one copy,
+               or in longread and hybrid from the choice between the cut and the second
+               assembly). It is empty when no contig was confirmed, which gives an empty set.
     Does:      collects the first word of every ">" header line.
     Produces:  a set of names.
     Used by:   run(); the names mark contigs as mitochondrion in decide(), and as

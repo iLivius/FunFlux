@@ -364,8 +364,9 @@ parameters:
                                         #   min_flye_coverage_ratio). Allowed: above 0.
     very_strong_qcov: 70       # long-read modes: percent coverage at which a direct hit confirms the contig on its own.
                                #   Allowed: above 0, at most 100.
-    genetic_code: auto         # The genetic code of the mitochondrial genome, read by the annotation of the
-                               #   mitochondrial genome and by the AMR screen (for its run on cytochrome b).
+    genetic_code: auto         # The genetic code of the mitochondrial genome, read by the opening of a circular
+                               #   genome at cox1, by the annotation of the mitochondrial genome and by the AMR
+                               #   screen (for its run on cytochrome b).
                                #   Fungal mitochondria read some codons differently from the nucleus: code 4
                                #   (mold mitochondrial) in most fungi, code 3 (yeast mitochondrial) in
                                #   Saccharomyces and most of its relatives.

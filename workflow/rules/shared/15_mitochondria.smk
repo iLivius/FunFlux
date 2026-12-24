@@ -3,8 +3,9 @@
 # each mitochondrial contig down to one copy where the assembler put the genome into it
 # more than once. In the long-read modes, also assemble the mitochondrion again from its
 # own reads, and keep that new assembly when it is one clean circle of the same genome.
-# In every mode with the screen, also work out the genetic code of the mitochondrion,
-# annotate the genes of the mitochondrial genome, and draw its map.
+# In every mode with the screen, also work out the genetic code of the mitochondrion, let
+# a circular genome begin just before the gene cox1, annotate the genes of the
+# mitochondrial genome, and draw its map.
 #
 # Why. A fungal cell carries two genomes: the nuclear genome (the chromosomes, tens of
 # megabases) and a small mitochondrial genome (usually some tens of kb) that exists in many
@@ -32,16 +33,14 @@
 #                          contig with itself and with the nuclear genome, cuts it down
 #                          to one copy of the genome where the evidence is clear, flags
 #                          whatever it cannot settle, and writes the one-copy contigs
-#                          (MITO_CUT_FASTA) and a table (MITO_COPIES_TSV). In illumina
-#                          and contigs mode that file is the mitochondrial genome file
-#                          (MITO_CONTIGS).
+#                          (MITO_CONTIGS_CUT) and a table (MITO_COPIES_TSV).
 #   mitochondrial_genetic_code
 #                          runs any time after the screen, as it needs only the screen's
 #                          report. It looks the mitochondrial genetic code of the sample up
 #                          in the NCBI taxonomy (code 4 in most fungi, 3 in Saccharomyces
 #                          and its relatives), unless parameters.mitochondria.genetic_code
 #                          gives a number, and writes it to a table (MITO_GENETIC_CODE_TSV)
-#                          that the AMR screen and the annotation read.
+#                          that the AMR screen, the opening and the annotation read.
 # Six more in the long-read modes (longread and hybrid), which assemble the mitochondrion
 # again from its own reads, as a second opinion on the cut (the section "The mitochondrion
 # assembled again from its own reads", below, says why):
@@ -52,16 +51,19 @@
 #   polish_mitochondrion_medaka      Medaka polishes the result (ONT samples with Medaka)
 #   polish_mitochondrion_polypolish  Polypolish polishes it with the Illumina pairs
 #                                    (hybrid)
-#   choose_mitochondrion             writes the mitochondrial genome file (MITO_CONTIGS):
-#                                    the new assembly when it passes five checks,
-#                                    otherwise the cut's file as it is, and a table that
-#                                    says which, and why (MITO_CHOICE_TSV)
-# Three more in every mode with the screen, at the end of this file, annotate the
-# mitochondrial genome once its file (MITO_CONTIGS) is final, and draw it:
+#   choose_mitochondrion             keeps the new assembly when it passes five checks,
+#                                    otherwise the cut's file as it is
+#                                    (MITO_CONTIGS_CHOSEN), and writes a table that says
+#                                    which, and why (MITO_CHOICE_TSV)
+# Four more in every mode with the screen, at the end of this file, finish the
+# mitochondrial genome file (MITO_CONTIGS), annotate it and draw it:
 #   mitochondrion_reference_data     once per output folder: downloads MITOS2's reference
 #                                    data and takes the proteins and rRNA models of the
 #                                    fungal mitochondrial genes out of it; copies 15 Pfam
 #                                    families from the funannotate database
+#   open_mitochondrion_at_cox1       once per sample: writes the mitochondrial genome file
+#                                    (MITO_CONTIGS), in which a closed circle begins just
+#                                    before the gene cox1
 #   annotate_mitochondrion           once per sample: finds the protein, rRNA and tRNA
 #                                    genes, the introns, and the ORFs of homing
 #                                    endonucleases and maturases, and writes thirteen
@@ -92,9 +94,8 @@
 #                             -> MITO_SELF_HITS (BLAST of each contig against itself)
 #                                + MITO_NUCLEAR_HITS (BLAST of each contig against the
 #                                  nuclear genome)
-#                                + MITO_CUT_FASTA (one copy of the genome per contig, or the
-#                                  contig as it came, flagged): MITO_CONTIGS in illumina and
-#                                  contigs mode, MITO_CONTIGS_CUT in the long-read modes
+#                                + MITO_CONTIGS_CUT (one copy of the genome per contig, or
+#                                  the contig as it came, flagged)
 #                                + MITO_COPIES_TSV (one row per contig: what was found, what
 #                                  was done, and the flags)
 #   A side branch, after step 1:
@@ -120,25 +121,33 @@
 #                                of the new assembly against itself and against the cut's
 #                                file) + MITO_REASSEMBLY_CUT_SELF_HITS (BLAST of the cut's
 #                                file against itself: versions of the genome, or pieces)
-#                                + MITO_CONTIGS (the new assembly, or the cut's file as it is)
+#                                + MITO_CONTIGS_CHOSEN (the new assembly, or the cut's file
+#                                  as it is)
 #                                + MITO_CHOICE_TSV (one row per sample: what was kept, and why)
-# Last, in every mode, once the mitochondrial genome file is final:
+# Last, in every mode, once the sequence of the mitochondrial genome is final:
 #  11. mitochondrion_reference_data
 #                             the MITOS2 reference data (downloaded) + Pfam-A.hmm of the
 #                             funannotate database
 #                             -> MITO_REFERENCE_PROTEINS + MITO_RRNA_MODELS + MITO_ORF_MODELS
 #                                + MITO_REFERENCE_PROVENANCE (once per output folder)
-#  12. annotate_mitochondrion MITO_CONTIGS + MITO_COPIES_TSV (and MITO_CHOICE_TSV in the
-#                             long-read modes) + MITO_GENETIC_CODE_TSV (+ CONTIG_DEPTH in
-#                             the modes with reads) + the species of the annotation table +
-#                             the reference data of step 11 + Rfam's intron models
-#                             (MITO_INTRON_MODELS, shipped with FunFlux)
+#  12. open_mitochondrion_at_cox1
+#                             MITO_CONTIGS_UNOPENED (the file of step 10 in the long-read
+#                             modes, otherwise that of step 5) + MITO_COPIES_TSV (and
+#                             MITO_CHOICE_TSV in the long-read modes) +
+#                             MITO_GENETIC_CODE_TSV + the proteins of step 11
+#                             -> MITO_CONTIGS (the mitochondrial genome) + MITO_OPENING_TSV
+#                                (one row per contig: where it begins now, and why)
+#  13. annotate_mitochondrion MITO_CONTIGS + MITO_COPIES_TSV (and MITO_CHOICE_TSV in the
+#                             long-read modes) + MITO_OPENING_TSV + MITO_GENETIC_CODE_TSV (+
+#                             CONTIG_DEPTH in the modes with reads) + the species of the
+#                             annotation table + the reference data of step 11 + Rfam's
+#                             intron models (MITO_INTRON_MODELS, shipped with FunFlux)
 #                             -> thirteen files, MITO_ANNOTATION_FILES without the map: the
 #                                summary, the tables of genes, introns, ORFs, tRNAs, rRNAs,
 #                                composition and codon usage, the gene order, and the genes
 #                                as GenBank, GFF3 and two FASTA files
-#  13. draw_mitochondrion_map MITO_GENBANK + MITO_GENES_TSV + the colours and names shipped
-#                             with FunFlux (MITO_MAP_COLOURS, MITO_MAP_NAMES)
+#  14. draw_mitochondrion_map MITO_GENBANK + the colours and names shipped with FunFlux
+#                             (MITO_MAP_COLOURS, MITO_MAP_NAMES)
 #                             -> MITO_MAP (the map, an SVG drawing)
 #
 # How a contig is called mitochondrial. The script,
@@ -187,8 +196,9 @@
 # These names come from 00_common.smk, where each is defined once and never worked out
 # again: SCREEN, HAS_LONG_READS, IS_HYBRID, BLASTOUT, DRAFT_CONTIGS, ASSEMBLY_EVIDENCE,
 # MITO_SCREEN_TSV, CONFIRMED_MITO_IDS, CONTIGS_ALL, FINAL_CONTIGS, MITO_CONTIGS_UNCUT,
-# MITO_CONTIGS, MITO_CONTIGS_CUT, MITO_CUT_FASTA, MITO_SELF_HITS, MITO_NUCLEAR_HITS,
-# MITO_COPIES_TSV, MITO_GENETIC_CODE_TSV, the paths of the new assembly
+# MITO_CONTIGS, MITO_CONTIGS_CUT, MITO_CONTIGS_CHOSEN, MITO_CONTIGS_UNOPENED,
+# MITO_SELF_HITS, MITO_NUCLEAR_HITS, MITO_COPIES_TSV, MITO_OPENING_TSV,
+# MITO_GENETIC_CODE_TSV, the paths of the new assembly
 # (MITO_REASSEMBLY_DIR, MITO_READS_ALL, MITO_READS, MITO_FLYE_DIR, MITO_FLYE_FASTA,
 # MITO_FLYE_INFO, MITO_MEDAKA_DIR, MITO_MEDAKA_FASTA, MITO_POLYPOLISH_DIR,
 # MITO_POLYPOLISH_FASTA, MITO_REASSEMBLY_SELF_HITS, MITO_REASSEMBLY_CUT_HITS,
@@ -202,8 +212,9 @@
 # the paths and settings of the annotation (MITO_REFERENCE_ARCHIVE,
 # MITO_REFERENCE_PROTEINS, MITO_RRNA_MODELS, MITO_ORF_MODELS, MITO_REFERENCE_PROVENANCE,
 # MITO_INTRON_MODELS, MITO_ORF_FAMILY_LIST, MITOS2_REFDATA_URL, MITOS2_REFDATA_SHA256,
-# MITO_REFERENCE_SCRIPT, MITO_ANNOTATION_SCRIPT, MITO_ANNOTATION_CHOICE,
-# MITO_ANNOTATION_DEPTH, MITO_ANNOTATION_OPTIONAL_INPUTS, the fourteen output paths from
+# MITO_REFERENCE_SCRIPT, MITO_OPENING_SCRIPT, MITO_ANNOTATION_SCRIPT,
+# MITO_ANNOTATION_CHOICE, MITO_ANNOTATION_DEPTH, MITO_ANNOTATION_OPTIONAL_INPUTS, the
+# fourteen output paths from
 # MITO_SUMMARY to MITO_MAP, MITO_ANNOTATION_TOOLS_DIR, MITO_MAP_COLOURS, MITO_MAP_NAMES), the
 # funannotate database (FUNANNOTATEDB, FUNANNOTATE_DB_MARKER), CONTIG_DEPTH and LOGS.
 #
@@ -216,8 +227,9 @@
 # `python3`, or an old Python, would stop the job).
 # The cut needs BLAST as well, so it runs in envs/mitochondrion.yaml, the environment of the
 # steps that work on the mitochondrial contigs after the split (BLAST+ and Python 3.12,
-# among others; the file lists them); so do choose_mitochondrion and the two rules of the
-# annotation. The map has an environment of its own, gbdraw.yaml. The other rules of the
+# among others; the file lists them); so do choose_mitochondrion, the opening and the two
+# rules of the annotation. The map has an environment of its own, gbdraw.yaml. The other
+# rules of the
 # new assembly use the environments of the same tools in the main chain: minimap.yaml (for
 # samtools), filtlong.yaml, flye.yaml, medaka.yaml and polypolish.yaml.
 
@@ -374,10 +386,9 @@ if SCREEN:
     #              rule funannotate_preprocess (shared/40_annotation.smk), and, with the AMR
     #              screen on, rule amr_chroquetas (shared/50_amr.smk) for the nuclear targets.
     #              Rule cut_mitochondria_to_one_copy below reads both files: it cuts
-    #              MITO_CONTIGS_UNCUT down to one copy. Its result becomes MITO_CONTIGS, the
-    #              file that the later steps read for the mitochondrial genome, directly in
-    #              illumina and contigs mode, and through rule choose_mitochondrion in the
-    #              long-read modes.
+    #              MITO_CONTIGS_UNCUT down to one copy. Further rules below make
+    #              MITO_CONTIGS from it, the file that the later steps read for the
+    #              mitochondrial genome.
     #
     # Notes: the input is CONTIGS_ALL; the nuclear genome goes to the sample's assembly folder
     # as contigs_final.fasta, the uncut mitochondrial contigs to its mitochondria folder as
@@ -461,13 +472,8 @@ if SCREEN:
     #                 (--cuts, from MITO_CUTS in 00_common.smk). Contig names and FASTA header
     #                 lines stay as they were. The script's opening text gives every rule and
     #                 the reason for each limit.
-    # Produces:    MITO_CUT_FASTA: one copy per contig (or the contig as it came, flagged);
-    #              an empty file when there is no mitochondrial contig. In illumina and
-    #              contigs mode this is MITO_CONTIGS, the mitochondrial genome file itself.
-    #              In the long-read modes it is MITO_CONTIGS_CUT, in the mitochondria folder,
-    #              and rule choose_mitochondrion (below) writes MITO_CONTIGS: this file as it
-    #              is, or the new assembly of the mitochondrial reads when that passes every
-    #              check.
+    # Produces:    MITO_CONTIGS_CUT: one copy per contig (or the contig as it came, flagged);
+    #              an empty file when there is no mitochondrial contig.
     #              MITO_COPIES_TSV: one row per contig (a header line alone when there is no
     #              mitochondrial contig): the call, the number of copies, the length of one
     #              copy, where the copies differ and which version matches the nuclear genome,
@@ -477,17 +483,15 @@ if SCREEN:
     #              sentences.
     #              MITO_SELF_HITS and MITO_NUCLEAR_HITS: the BLAST matches, kept as the
     #              evidence behind each decision.
-    # Consumed by: MITO_CONTIGS (whichever rule writes it) by the contig summary (rule
-    #              contig_summary, shared/25_contig_summary.smk, for the contig names), by
-    #              rule annotate_mitochondrion (below, which finds its genes) and,
-    #              with the AMR screen on, rule amr_chroquetas (shared/50_amr.smk, for
-    #              cytochrome b, which the mitochondrion encodes); it is a delivered file,
-    #              which rule all asks for. In the long-read modes MITO_CONTIGS_CUT is read
-    #              by rule subsample_mitochondrial_reads (for the genome length) and rule
-    #              choose_mitochondrion (below), and is delivered too.
-    #              MITO_COPIES_TSV is a delivered file, which rule all asks for; two rules
-    #              read it as well: choose_mitochondrion (the copy_length and flags columns)
-    #              and annotate_mitochondrion (contig, circle and flags).
+    # Consumed by: MITO_CONTIGS_CUT in illumina and contigs mode by rule
+    #              open_mitochondrion_at_cox1 (below), which writes the mitochondrial genome
+    #              file (MITO_CONTIGS) from it; in the long-read modes by rule
+    #              subsample_mitochondrial_reads (for the genome length) and rule
+    #              choose_mitochondrion (both below), and there it is a delivered file too.
+    #              MITO_COPIES_TSV is a delivered file, which rule all asks for; three rules
+    #              read it as well: choose_mitochondrion (the copy_length and flags columns),
+    #              open_mitochondrion_at_cox1 and annotate_mitochondrion (contig, circle and
+    #              flags).
     #
     # Flags. Whatever needs a person's eye gets a word in the table's flags column, a sentence
     # in its note column, and a "[FunFlux] WARNING" line in the log and on the console:
@@ -508,7 +512,7 @@ if SCREEN:
             self_hits = MITO_SELF_HITS,
             nuclear_hits = MITO_NUCLEAR_HITS,
             table = MITO_COPIES_TSV,
-            one_copy = MITO_CUT_FASTA,
+            one_copy = MITO_CONTIGS_CUT,
         params:
             script = MITO_COPIES_SCRIPT,
             cuts = MITO_CUTS,
@@ -575,9 +579,10 @@ if SCREEN:
     # the code of most fungi, TGA means tryptophan instead of a stop; Saccharomyces and most
     # of its relatives in the Saccharomycetaceae use code 3, which also reads ATA as
     # methionine and CTN as threonine. Every step that translates mitochondrial genes needs
-    # the right code: the annotation of the mitochondrial genome (annotate_mitochondrion,
-    # below) and the AMR screen, for cytochrome b (shared/50_amr.smk). This rule works the
-    # code out once per sample, so that both use the same one.
+    # the right code: the opening at cox1 (open_mitochondrion_at_cox1, below), the annotation
+    # of the mitochondrial genome (annotate_mitochondrion, below) and the AMR screen, for
+    # cytochrome b (shared/50_amr.smk). This rule works the code out once per sample, so that
+    # all three use the same one.
     #
     # Takes in:    MITO_SCREEN_TSV, the report of screen_mitochondria above: which contigs are
     #              confirmed as mitochondrial, and the taxonomy ID of each one's best BLAST
@@ -605,9 +610,10 @@ if SCREEN:
     # Produces:    MITO_GENETIC_CODE_TSV: one row (sample, genetic_code, code_name, source,
     #              organism, taxid, note). source says where the code came from: setting,
     #              best_hit, species, genus or default.
-    # Consumed by: rule annotate_mitochondrion (below) and, when the AMR screen is on, rule
-    #              amr_chroquetas (shared/50_amr.smk), for its run on the mitochondrial
-    #              genome. It is a delivered file, which rule all asks for.
+    # Consumed by: rules open_mitochondrion_at_cox1 and annotate_mitochondrion (below) and,
+    #              when the AMR screen is on, rule amr_chroquetas (shared/50_amr.smk), for its
+    #              run on the mitochondrial genome. It is a delivered file, which rule all
+    #              asks for.
     #
     # The rule runs whatever parameters.mitochondria.mode says. With off no contig is
     # examined, so the code comes from the species; with report the confirmed contigs stay in
@@ -681,8 +687,7 @@ if SCREEN:
     # line, and the cut's result is kept.
     #
     # The rules exist only in the long-read modes (HAS_LONG_READS, 00_common.smk): illumina
-    # and contigs mode have no long reads, and there the cut writes the mitochondrial genome
-    # file itself (MITO_CUT_FASTA is then MITO_CONTIGS).
+    # and contigs mode have no long reads, and there the cut's file goes on as it is.
     if HAS_LONG_READS:
 
         # ── Which polished file each step reads, per sample ──
@@ -785,7 +790,7 @@ if SCREEN:
 
 
         # ───────────── subsample_mitochondrial_reads: about 100 times the genome length ─────────────
-        # Takes in:    MITO_READS_ALL (above), and MITO_CUT_FASTA, the cut's one-copy file
+        # Takes in:    MITO_READS_ALL (above), and MITO_CONTIGS_CUT, the cut's one-copy file
         #              (rule cut_mitochondria_to_one_copy above), whose total length stands
         #              for the length of the genome.
         # Does:        works out the target, MITO_REASSEMBLY_DEPTH (100) times that length in
@@ -805,7 +810,7 @@ if SCREEN:
         rule subsample_mitochondrial_reads:
             input:
                 reads = MITO_READS_ALL,
-                one_copy = MITO_CUT_FASTA,
+                one_copy = MITO_CONTIGS_CUT,
             output:
                 reads = MITO_READS,
             params:
@@ -1088,8 +1093,8 @@ if SCREEN:
         #                 with "reassembled_from_reads" after the name in the header line;
         #                 otherwise it copies the cut's file unchanged. The script's opening
         #                 text gives the reason for each check and limit.
-        # Produces:    MITO_CONTIGS: the mitochondrial genome file (the new assembly, or the
-        #              cut's file); an empty file when there is no mitochondrial contig.
+        # Produces:    MITO_CONTIGS_CHOSEN: the new assembly, or the cut's file; an empty file
+        #              when there is no mitochondrial contig.
         #              MITO_CHOICE_TSV: one row per sample (a header line alone when there is
         #              no mitochondrial contig): what was kept, the reason in one word, the
         #              measures of the new assembly, the cut's contigs left out as versions,
@@ -1097,10 +1102,10 @@ if SCREEN:
         #              MITO_REASSEMBLY_CUT_SELF_HITS, MITO_REASSEMBLY_SELF_HITS and
         #              MITO_REASSEMBLY_CUT_HITS: the BLAST matches, kept as the evidence
         #              behind the choice.
-        # Consumed by: MITO_CONTIGS by the contig summary, the annotation and the AMR screen
-        #              (rule cut_mitochondria_to_one_copy above lists them); it is a delivered
-        #              file. MITO_CHOICE_TSV is a delivered file, which rule all asks for;
-        #              rule annotate_mitochondrion reads its kept column.
+        # Consumed by: MITO_CONTIGS_CHOSEN by rule open_mitochondrion_at_cox1 (below), which
+        #              writes the mitochondrial genome file (MITO_CONTIGS) from it.
+        #              MITO_CHOICE_TSV is a delivered file, which rule all asks for; that rule
+        #              and annotate_mitochondrion read its kept column.
         #
         # Flag. A new assembly that is one clean circle (the first three checks pass) but
         # disagrees with the cut in its sequence or its length gets the flag
@@ -1123,7 +1128,7 @@ if SCREEN:
                 self_hits = MITO_REASSEMBLY_SELF_HITS,
                 cut_hits = MITO_REASSEMBLY_CUT_HITS,
                 table = MITO_CHOICE_TSV,
-                fasta = MITO_CONTIGS,
+                fasta = MITO_CONTIGS_CHOSEN,
             params:
                 script = MITO_CHOICE_SCRIPT,
                 polishing = mito_polishing,
@@ -1200,14 +1205,16 @@ if SCREEN:
     # ═══════ The annotation of the mitochondrial genome and its map (every mode with the screen) ═══════
     # Why. The rules above set the mitochondrial genome apart, so that funannotate never sees
     # it: the nuclear gene predictors know neither the mitochondrial genetic code nor the
-    # group I and group II introns of mitochondrial genes. These three rules annotate it on its
-    # own. A fungal mitochondrial genome carries a well-known set of genes (up to 15 protein
-    # genes, the two rRNA genes and about 25 tRNA genes, often split by introns that hold
-    # genes of their own), so they are found by comparison with the same genes of other
-    # fungi rather than by gene prediction:
+    # group I and group II introns of mitochondrial genes. These four rules finish its file
+    # and annotate it on its own. A fungal mitochondrial genome carries a well-known set of
+    # genes (up to 15 protein genes, the two rRNA genes and about 25 tRNA genes, often split by
+    # introns that hold genes of their own), so they are found by comparison with the same
+    # genes of other fungi rather than by gene prediction:
     #   mitochondrion_reference_data  once per output folder: the reference proteins and rRNA
     #                                 models from MITOS2's fungal reference data, and 15 Pfam
     #                                 families from the funannotate database
+    #   open_mitochondrion_at_cox1    once per sample: the mitochondrial genome file, in
+    #                                 which a closed circle begins just before cox1
     #   annotate_mitochondrion        once per sample: the genes, the introns and their
     #                                 groups, the ORFs with a protein domain of homing
     #                                 endonucleases, maturases or plasmid polymerases;
@@ -1248,7 +1255,8 @@ if SCREEN:
     #              licence, the number of proteins, the Pfam release and the families
     #              copied), all in 00.resources/mitochondrion/. They stay, so a later run into
     #              the same output folder does not download again.
-    # Consumed by: annotate_mitochondrion (below), for every sample.
+    # Consumed by: open_mitochondrion_at_cox1 (the proteins of cox1) and
+    #              annotate_mitochondrion, both below, for every sample.
     #
     # Environment: envs/mitochondrion.yaml, which holds curl, Python and HMMER (hmmfetch);
     # sha256sum, date, grep, head, sed, tee and the basic file commands (mkdir, mv, rm,
@@ -1349,12 +1357,98 @@ if SCREEN:
             """
 
 
+    # ───────────── open_mitochondrion_at_cox1: where a circular genome begins ─────────────
+    # Takes in:    MITO_CONTIGS_UNOPENED, the finished mitochondrial contigs (what rule
+    #              choose_mitochondrion kept in the long-read modes, otherwise the cut's file;
+    #              empty when no contig was confirmed); MITO_COPIES_TSV and, in the long-read
+    #              modes, MITO_CHOICE_TSV, which together say which contigs are closed circles
+    #              (MITO_ANNOTATION_CHOICE holds its path there and is empty in the other
+    #              modes); MITO_GENETIC_CODE_TSV, the code to translate with; and
+    #              MITO_REFERENCE_PROTEINS, of which it uses the proteins of cox1 (rule
+    #              mitochondrion_reference_data above).
+    # Why:         a circle has no first base, so the assembler writes it from wherever it
+    #              opened it, often from inside a gene, and on either strand. The genes would
+    #              then be cut in two, and two samples could not be compared.
+    # Does:        python mito_opening.py (MITO_OPENING_SCRIPT). miniprot aligns the cox1
+    #              proteins of about 300 fungi to each circle, and the circle is written again
+    #              from 50 bases before cox1 on, in the direction of the gene (as its reverse
+    #              complement when cox1 lies on the - strand). No base changes. A contig stays
+    #              as it is when it is not shown to be a circle, when it has no cox1, or when
+    #              the beginning of cox1 is not found. The script's opening text gives the
+    #              reasons and the tests behind the 50 bases.
+    # Produces:    MITO_CONTIGS, the mitochondrial genome file: the same contigs with the same
+    #              names, circles opened before cox1; an empty file when there is no
+    #              mitochondrial contig. MITO_OPENING_TSV: one row per contig (a header line
+    #              alone when there is none): opened at cox1 or left as it was, which position
+    #              of the earlier file is position 1 now, and why.
+    # Consumed by: MITO_CONTIGS by rule annotate_mitochondrion (below, which finds its genes),
+    #              by the contig summary (rule contig_summary, shared/25_contig_summary.smk,
+    #              for the contig names) and, with the AMR screen on, by rule amr_chroquetas
+    #              (shared/50_amr.smk, for cytochrome b, which the mitochondrion encodes).
+    #              Rule annotate_mitochondrion reads MITO_OPENING_TSV for its summary. Both
+    #              are delivered files, which rule all asks for.
+    #
+    # A miniprot that fails does not stop the run: the contigs pass unchanged, with a
+    # "[FunFlux] WARNING" line. Each circle also gets a "[FunFlux] NOTE" line that says where
+    # it was opened; the shell copies these lines from the log to the console, as the cut does.
+    #
+    # Time and memory: a few seconds on one thread and about 100 MB. Environment:
+    # envs/mitochondrion.yaml, which holds miniprot and Biopython. Biopython loads numpy, whose
+    # maths library (OpenBLAS) would start one thread per CPU core; OPENBLAS_NUM_THREADS=1
+    # keeps it to one.
+    rule open_mitochondrion_at_cox1:
+        input:
+            contigs = MITO_CONTIGS_UNOPENED,
+            copies_table = MITO_COPIES_TSV,
+            # The table of the choice in the long-read modes; an empty list, which means no
+            # input, in the others.
+            choice_table = MITO_ANNOTATION_CHOICE or [],
+            genetic_code = MITO_GENETIC_CODE_TSV,
+            proteins = MITO_REFERENCE_PROTEINS,
+        output:
+            fasta = MITO_CONTIGS,
+            table = MITO_OPENING_TSV,
+        params:
+            script = MITO_OPENING_SCRIPT,
+            choice_table = MITO_ANNOTATION_CHOICE,
+        conda:
+            "../../envs/mitochondrion.yaml"
+        log:
+            LOGS + "/open_mitochondrion_at_cox1_{sample}.log"
+        shell:
+            """
+            set -euo pipefail
+            export OPENBLAS_NUM_THREADS=1
+
+            # Keep the script's exit status instead of letting a failure end the shell at
+            # once, so that the grep below still copies its ERROR line to the console (the
+            # cut above does the same).
+            status=0
+            python {params.script:q} \
+                --sample {wildcards.sample:q} \
+                --contigs {input.contigs:q} \
+                --copies-table {input.copies_table:q} \
+                --choice-table {params.choice_table:q} \
+                --genetic-code-table {input.genetic_code:q} \
+                --proteins {input.proteins:q} \
+                --threads {threads} \
+                --table {output.table:q} \
+                --fasta {output.fasta:q} > {log} 2>&1 || status=$?
+
+            # Copy the NOTE and WARNING lines, or the ERROR line, to the console, then end
+            # the job with the script's own status.
+            grep -F '[FunFlux]' {log} >&2 || true
+            exit "$status"
+            """
+
+
     # ───────────── annotate_mitochondrion: the genes of the mitochondrial genome ─────────────
-    # Takes in:    MITO_CONTIGS, the mitochondrial genome (the cut's file or, in the long-read
-    #              modes, the file rule choose_mitochondrion wrote; empty when no contig was
-    #              confirmed); MITO_COPIES_TSV, the cut's table, and in the long-read modes
-    #              MITO_CHOICE_TSV, the choice's table, which together say which contigs are
-    #              closed circles; MITO_GENETIC_CODE_TSV, the code to translate with (rule
+    # Takes in:    MITO_CONTIGS, the mitochondrial genome (rule open_mitochondrion_at_cox1
+    #              above; empty when no contig was confirmed); MITO_OPENING_TSV, its table,
+    #              which says where each circle begins, for the summary; MITO_COPIES_TSV, the
+    #              cut's table, and in the long-read modes MITO_CHOICE_TSV, the choice's
+    #              table, which together say which contigs are closed circles;
+    #              MITO_GENETIC_CODE_TSV, the code to translate with (rule
     #              mitochondrial_genetic_code above); in the modes with reads CONTIG_DEPTH,
     #              the read depth of every contig of the draft (rule contig_depth,
     #              shared/10_decontam.smk), for the copy number of the genome; the reference
@@ -1372,7 +1466,8 @@ if SCREEN:
     #              the tRNA genes; cmsearch for the rRNA genes and for the group of each
     #              intron; getorf and hmmsearch for the ORFs of homing endonucleases and
     #              maturases. A circular contig is searched with a copy of its first 50 kb
-    #              added after its end, so that a gene across position 1 is found whole.
+    #              added after its end, so that a gene across position 1 is found whole
+    #              (rare since the circle begins before cox1).
     #              The script's opening text explains each step and the circle. The genes
     #              then go to the tables and, through mito_files.py (also next to it), into
     #              the GenBank, GFF3 and FASTA files: one job writes both, so that they
@@ -1382,8 +1477,8 @@ if SCREEN:
     #              outputs in its tools/ folder (MITO_ANNOTATION_TOOLS_DIR). With no
     #              mitochondrial contig, the tables hold their header line only, the
     #              GenBank, GFF3 and FASTA files hold no gene, and the summary says why.
-    # Consumed by: draw_mitochondrion_map (below) reads the GenBank file and the genes table.
-    #              All thirteen are delivered, and rule all asks for them.
+    # Consumed by: draw_mitochondrion_map (below) reads the GenBank file. All thirteen are
+    #              delivered, and rule all asks for them.
     #
     # A tool that fails does not stop the run, as only the map is made from these files: the
     # script prints a "[FunFlux] WARNING" line that says what is missing, leaves that part
@@ -1409,6 +1504,7 @@ if SCREEN:
     rule annotate_mitochondrion:
         input:
             contigs = MITO_CONTIGS,
+            opening_table = MITO_OPENING_TSV,
             copies_table = MITO_COPIES_TSV,
             genetic_code = MITO_GENETIC_CODE_TSV,
             proteins = MITO_REFERENCE_PROTEINS,
@@ -1454,6 +1550,7 @@ if SCREEN:
                 --sample {wildcards.sample:q} \
                 --species {params.species:q} \
                 --contigs {input.contigs:q} \
+                --opening-table {input.opening_table:q} \
                 --copies-table {input.copies_table:q} \
                 --choice-table {params.choice_table:q} \
                 --genetic-code-table {input.genetic_code:q} \
@@ -1486,18 +1583,17 @@ if SCREEN:
 
 
     # ───────────── draw_mitochondrion_map: the map of the mitochondrial genome ─────────────
-    # Takes in:    MITO_GENBANK, the genome with its genes, and MITO_GENES_TSV, the table that
-    #              says where cox1 lies (both from annotate_mitochondrion above); and two small
-    #              tables shipped with FunFlux: MITO_MAP_COLOURS, the colour of each group of
-    #              genes and the words of the legend, and MITO_MAP_NAMES, which name to write
-    #              next to a gene. These two are not wrapped in ancient(), unlike the shipped
-    #              files of the rules above: whoever changes a colour wants the maps drawn
-    #              again, and that takes about a second per sample.
+    # Takes in:    MITO_GENBANK, the genome with its genes (from annotate_mitochondrion above);
+    #              and two small tables shipped with FunFlux: MITO_MAP_COLOURS, the colour of
+    #              each group of genes and the words of the legend, and MITO_MAP_NAMES, which
+    #              name to write next to a gene. These two are not wrapped in ancient(), unlike
+    #              the shipped files of the rules above: whoever changes a colour wants the
+    #              maps drawn again, and that takes about a second per sample.
     # Does:        gbdraw draws the genes to scale, in one of two ways:
-    #                * a circle, when the genome is one contig that is a closed circle. It
-    #                  starts at the top with cox1, wherever the assembler opened the circle,
-    #                  so that the maps of two samples can be compared. The scale shows the
-    #                  positions of the tables;
+    #                * a circle, when the genome is one contig that is a closed circle.
+    #                  Position 1 is at the top, and just after it cox1 (rule
+    #                  open_mitochondrion_at_cox1 above), so that the maps of two samples can
+    #                  be compared. The scale shows the positions of the tables;
     #                * rows, one below the other at one scale, when the genome is in several
     #                  contigs, or in one that nothing shows to be a circle: a circle would
     #                  claim more than is known.
@@ -1522,7 +1618,6 @@ if SCREEN:
     rule draw_mitochondrion_map:
         input:
             genbank = MITO_GENBANK,
-            genes = MITO_GENES_TSV,
             colours = MITO_MAP_COLOURS,
             names = MITO_MAP_NAMES,
         output:
@@ -1574,16 +1669,12 @@ if SCREEN:
             elif grep -q 'INCOMPLETE:' {input.genbank:q}; then
                 no_map="the annotation is incomplete (see the summary)"
             elif [ "$contigs" -eq 1 ] && [ "$circles" -eq 1 ]; then
-                # One closed circle. Column 6 of the genes table is the lowest position of
-                # cox1. Without a cox1, or with only a weak match to it (the status in column
-                # 3), which is probably not the gene, the circle starts with position 1.
+                # One closed circle.
                 # --separate_strands with --track_type middle puts the genes of the + strand
                 # outside the circle and those of the - strand inside it. The three slots are,
                 # from outside to inside, the genes, the scale and the GC content. The gap of
                 # 40 pixels keeps the peaks of the GC content off the numbers of the scale.
-                start=$(awk -F'\\t' '$1 == "cox1" && $3 != "weak_match" {{print $6}}' {input.genes:q})
                 gbdraw circular "${{options[@]}}" \
-                    --display_start_coordinate "${{start:-1}}" \
                     --separate_strands --track_type middle \
                     --labels out --label_placement radial \
                     --circular_track_slot features:features \

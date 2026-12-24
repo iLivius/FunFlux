@@ -419,7 +419,7 @@ percentage of the contig that its best direct hit covers.
 | `min_direct_blast_qcov` | 35 | a number above 0 and at most 100 | screen | Without assembler evidence (`illumina` and `contigs` mode, and the `hybrid` guide), a direct hit with `qcovs` at or above this value confirms the contig, and a weaker one makes it a `mitochondrial_candidate`. With assembler evidence, it is the minimum that depth or circularity must back up. |
 | `min_assembler_coverage_ratio` | 3.0 | a number above 0 | `longread`, `hybrid` | Contig depth divided by the median contig depth, as reported by the assembler (Flye depth, hifiasm `rd:i`). A direct hit at or above `min_direct_blast_qcov`, plus a ratio at or above this value or a clean circle (circular, not a repeat, not an alternative copy), confirms the contig. Another name, `min_flye_coverage_ratio`, is also accepted, with a NOTE. When both are set, `min_assembler_coverage_ratio` wins and the other is ignored without a message. |
 | `very_strong_qcov` | 70 | a number above 0 and at most 100 | `longread`, `hybrid` | A direct hit at or above this value confirms the contig without depth or circularity. |
-| `genetic_code` | `auto` | `auto` (any case, or an empty value), or the number of an NCBI genetic code, 1-6, 9-16 or 21-33 (7, 8 and 17-20 are not NCBI codes, and the programs that translate refuse them) | all | The genetic code of the mitochondrion. In FunFlux 2.2.0 two steps read it: the annotation of the mitochondrial genome and the mitochondrial run of the AMR screen. With `auto` and the screen, rule `mitochondrial_genetic_code` looks the code up in the NCBI taxonomy for each sample: from the organism of the best direct hit, else from the species of the annotation table or its genus, else code 4, the code of most fungi, with a WARNING. Without the screen, `auto` gives code 3 to the four Saccharomycetaceae of the AMR database and code 4 to every other species. A number sets that code for every sample. See [The genetic code](../analysis/mitochondria.md#genetic-code). |
+| `genetic_code` | `auto` | `auto` (any case, or an empty value), or the number of an NCBI genetic code, 1-6, 9-16 or 21-33 (7, 8 and 17-20 are not NCBI codes, and the programs that translate refuse them) | all | The genetic code of the mitochondrion. In FunFlux 2.2.0 three steps read it: the opening of a circular genome at `cox1`, the annotation of the mitochondrial genome and the mitochondrial run of the AMR screen. With `auto` and the screen, rule `mitochondrial_genetic_code` looks the code up in the NCBI taxonomy for each sample: from the organism of the best direct hit, else from the species of the annotation table or its genus, else code 4, the code of most fungi, with a WARNING. Without the screen, `auto` gives code 3 to the four Saccharomycetaceae of the AMR database and code 4 to every other species. A number sets that code for every sample. See [The genetic code](../analysis/mitochondria.md#genetic-code). |
 | `reference_data_sha256` | the checksum of MITOS2's archive `refseq89f.tar.bz2` | 64 hexadecimal characters (capitals are accepted) | screen | The SHA-256 that the file downloaded from [`links.mitos2_refdata_link`](#links) must have, checked by rule `mitochondrion_reference_data` before it is used. A mismatch stops the run, and the file is kept with `.failed` added to its name, for you to look at; the next run downloads it again. The default address names a Zenodo record, whose files never change, and a copy of the archive at another address has the same checksum, so this stays as it is. FunFlux reads no MITOS2 set other than refseq89f. |
 
 The assembler evidence comes from the hifiasm or Flye assembly of `longread` and `hybrid` mode.
@@ -455,8 +455,8 @@ A changed genetic code, reference data address or checksum re-runs only these st
 
 | Change | Re-runs |
 |---|---|
-| `genetic_code` | `mitochondrial_genetic_code`, then `annotate_mitochondrion`, `draw_mitochondrion_map` and, when the AMR screen is on, `amr_chroquetas` and MultiQC |
-| `links.mitos2_refdata_link` or `reference_data_sha256` | `mitochondrion_reference_data`, then `annotate_mitochondrion` and `draw_mitochondrion_map` of every sample |
+| `genetic_code` | `mitochondrial_genetic_code`, then `open_mitochondrion_at_cox1`, `annotate_mitochondrion`, `draw_mitochondrion_map` and, when the AMR screen is on, `amr_chroquetas` and MultiQC |
+| `links.mitos2_refdata_link` or `reference_data_sha256` | `mitochondrion_reference_data`, then `open_mitochondrion_at_cox1`, `annotate_mitochondrion` and `draw_mitochondrion_map` of every sample and, when the AMR screen is on, `amr_chroquetas` and MultiQC |
 
 ### `busco`
 
@@ -719,9 +719,9 @@ A change re-runs the following steps:
 
 | Change | Re-runs |
 |---|---|
-| `mitochondria.genetic_code` (or the older `mito_genetic_code`) | with the contamination and mitochondrion screen, `mitochondrial_genetic_code`, `annotate_mitochondrion` and `draw_mitochondrion_map`; then `amr_chroquetas` and MultiQC |
+| `mitochondria.genetic_code` (or the older `mito_genetic_code`) | with the contamination and mitochondrion screen, `mitochondrial_genetic_code`, `open_mitochondrion_at_cox1`, `annotate_mitochondrion` and `draw_mitochondrion_map`; then `amr_chroquetas` and MultiQC |
 | `links.chroquetas_link`, `chroquetas_script_sha256` or `chroquetas_db_sha256` | `chroquetas_db`, then `amr_chroquetas` of every sample |
-| the species, column 2 of the annotation table | `amr_chroquetas` of that sample and, with the contamination and mitochondrion screen, its `mitochondrial_genetic_code`, `annotate_mitochondrion` and `draw_mitochondrion_map`; also the gene prediction and everything after it, because funannotate reads the species too |
+| the species, column 2 of the annotation table | `amr_chroquetas` of that sample and, with the contamination and mitochondrion screen, its `mitochondrial_genetic_code`, `open_mitochondrion_at_cox1`, `annotate_mitochondrion` and `draw_mitochondrion_map`; also the gene prediction and everything after it, because funannotate reads the species too |
 
 The `amr` keys and the link re-run only the AMR steps and the report, while a new species
 re-runs the whole annotation.

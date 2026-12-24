@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Choose the mitochondrial genome file: the new assembly of the mitochondrial
-reads, or the cut contig(s).
+"""Choose the mitochondrial genome: the new assembly of the mitochondrial reads,
+or the cut contig(s).
 
 NEW in FunFlux 2.2.0; longread and hybrid mode only. The script reads the cut's
 one-copy file and table (rule cut_mitochondria_to_one_copy), the new assembly of
@@ -9,8 +9,10 @@ Flye's table of contigs, the reads Flye assembled, and three BLAST tables: the n
 assembly against itself and against the cut file, and the cut file against itself
 (which tells contigs that are pieces of the genome from contigs that are versions of
 it). It keeps the new assembly when it is one circular copy of the same genome, as
-long as the one copy the cut found; otherwise it keeps the cut file unchanged. It writes the mitochondrial genome file
-(contigs_mitochondrial.fasta) and a table of one row: what was kept, and why.
+long as the one copy the cut found; otherwise it keeps the cut file unchanged. It
+writes what it kept (contigs_mitochondrial_chosen.fasta) and a table of one row: what
+was kept, and why. Rule open_mitochondrion_at_cox1 then makes the mitochondrial genome
+file from it.
 """
 
 # =============================================================================
@@ -123,7 +125,8 @@ long as the one copy the cut found; otherwise it keeps the cut file unchanged. I
 #                                                                              v
 #                                                            this script ------+
 #                                                                              |
-#        contigs_mitochondrial.fasta (the new assembly, or the cut file)  <----+
+#        mitochondria/contigs_mitochondrial_chosen.fasta                   <----+
+#             (the new assembly, or the cut file) --> mito_opening.py           |
 #        mitochondria/mitochondrial_choice.tsv (one row per sample)        <----+
 #
 # Rule choose_mitochondrion (rules/shared/15_mitochondria.smk) runs all of it;
@@ -736,8 +739,8 @@ def build_parser():
                         help="the polishing that followed Flye, for the table and the note")
     parser.add_argument("--table", required=True, help="the table to write")
     parser.add_argument("--fasta", required=True,
-                        help="the mitochondrial genome file to write "
-                             "(contigs_mitochondrial.fasta)")
+                        help="the file to write what was kept into "
+                             "(contigs_mitochondrial_chosen.fasta)")
     parser.add_argument("--sample", required=True,
                         help="the sample name, for the table and the console lines")
     return parser

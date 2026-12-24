@@ -252,6 +252,7 @@ def test_the_reader_finds_the_rules_that_run_python():
         "choose_mitochondrion": "../../envs/mitochondrion.yaml",
         "mitochondrial_genetic_code": "../../envs/python.yaml",
         "mitochondrion_reference_data": "../../envs/mitochondrion.yaml",
+        "open_mitochondrion_at_cox1": "../../envs/mitochondrion.yaml",
         "annotate_mitochondrion": "../../envs/mitochondrion.yaml",
         "normalize_funannotate_db": "../../envs/python.yaml",
         "augustus_model_check": "../../envs/python.yaml",

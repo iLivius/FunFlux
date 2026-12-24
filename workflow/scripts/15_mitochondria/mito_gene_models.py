@@ -2,7 +2,8 @@
 """Gene models of the protein genes of a mitochondrial genome, from miniprot.
 
 NEW in FunFlux 2.2.0. Not run on its own: mito_annotation.py (rule
-annotate_mitochondrion, 15_mitochondria.smk) imports it. It turns miniprot's
+annotate_mitochondrion, 15_mitochondria.smk) imports it, and mito_opening.py (rule
+open_mitochondrion_at_cox1), which needs the place of one gene. It turns miniprot's
 alignments of reference proteins into one model per gene, with its exons and
 introns, and writes the splice-site file miniprot is given.
 """
@@ -214,11 +215,11 @@ EDGE = 100
 # gene.
 WEAK_MATCH = 0.25
 
-COMPLEMENT = str.maketrans("ACGTRYKMSWBDHVN", "TGCAYRMKSWVHDBN")
+COMPLEMENT = str.maketrans("ACGTRYKMSWBDHVNacgtrykmswbdhvn", "TGCAYRMKSWVHDBNtgcayrmkswvhdbn")
 
 
 def reverse_complement(sequence):
-    """The reverse complement of a DNA string (upper case)."""
+    """The reverse complement of a DNA string; upper and lower case are kept."""
     return sequence.translate(COMPLEMENT)[::-1]
 
 
@@ -441,6 +442,9 @@ class GeneModel:
     mini_exons: int = 0       # how many exons borrow_mini_exons() added
     status: str = "complete"  # complete, partial or weak_match
     contig_length: int = 0    # the contig's own length, for the positions in the flags
+    # The clean-up dropped the exon where the gene began (_drop_end_exon()), so the beginning of
+    # the gene is not certain. mito_opening.py reads it.
+    first_exon_dropped: bool = False
     # Whether the gene really starts and ends where the model does. finish_models() sets both,
     # and the GenBank, GFF3 and FASTA files mark an end that is not known (mito_files.py).
     start_known: bool = True  # it starts with ATG, and no contig end may have cut off its start
@@ -752,6 +756,7 @@ def _drop_end_exon(model, exon):
     model.exons = [e for e in model.exons if e != exon]
     if exon != five_prime or not model.exons:
         return
+    model.first_exon_dropped = True
     skip = (3 - (exon[1] - exon[0] + 1) % 3) % 3
     while skip:
         # The exon where the gene now starts.
@@ -853,6 +858,7 @@ def _fix_ends(model, sequence, code):
     exon of 1 or 2 bases holds none, and stays as it is).
     Neither search crosses a gap of N in a scaffold, because the sequence in the gap,
     and so the reading frame beyond it, is not known.
+    On a circular contig neither search stops at position 1 (_reaches_position_1() says how).
 
     Where a linear contig may have cut off the start of the gene (_cut_ends()), no
     start codon is looked for. Where it may have cut off the end of the gene, a stop
@@ -865,10 +871,14 @@ def _fix_ends(model, sequence, code):
     start_cut, end_cut = False, False
     if length == model.contig_length:
         start_cut, end_cut = _cut_ends(model, model.contig_length)
+    # A gene close to position 1 of a circle is looked at in the copy, moved there by the length
+    # of the contig, and moved back at the end when it still lies in the copy as a whole.
+    moved_by = model.contig_length if _reaches_position_1(model, length) else 0
+    placed = [(start + moved_by, end + moved_by) for start, end in model.exons]
     if model.strand == "+":
-        text, exons = sequence, [list(e) for e in model.exons]
+        text, exons = sequence, [list(e) for e in placed]
     else:
-        text, exons = reverse_complement(sequence), [list(e) for e in to_reverse(model.exons, length)]
+        text, exons = reverse_complement(sequence), [list(e) for e in to_reverse(placed, length)]
     first = exons[0][0]
     # The first codon is read from the spliced exons: a first exon of 1 or 2 bases
     # holds only part of it.
@@ -902,7 +912,26 @@ def _fix_ends(model, sequence, code):
                 model.flags.append("end extended to the next stop codon")
                 break
     exons = [tuple(e) for e in exons]
-    model.exons = exons if model.strand == "+" else to_reverse(exons, length)
+    if model.strand == "-":
+        exons = to_reverse(exons, length)
+    if moved_by and exons[0][0] > model.contig_length:
+        exons = [(start - moved_by, end - moved_by) for start, end in exons]
+    model.exons = exons
+
+
+def _reaches_position_1(model, length):
+    """Whether a gene on a circular contig lies so close to position 1 that the search for
+    its start codon (+ strand) or its stop codon (- strand) runs past it.
+
+    On a circle, the bases before position 1 are the last bases of the contig. In the search
+    sequence, length bases long, they stand right before the copy of the contig's first
+    bases. So _fix_ends() looks at such a gene in that copy; without this, a cox1 that begins
+    a few bases after position 1 could be given a start codon too far into the gene. The copy
+    must hold the whole gene and the bases searched after it.
+    """
+    circular = 0 < model.contig_length < length
+    reach = 3 * max(START_SEARCH_UP, STOP_SEARCH)
+    return circular and model.start <= reach and model.end + model.contig_length + reach <= length
 
 
 def _cut_ends(model, contig_length):

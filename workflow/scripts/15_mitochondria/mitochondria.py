@@ -61,10 +61,11 @@ apart as the sample's mitochondrion.
 #                                     the mitochondrial contig(s) as they are (empty
 #                                     when none) -> rule cut_mitochondria_to_one_copy
 #                                     (mito_copies.py) cuts each down to one copy of
-#                                     the genome and writes contigs_mitochondrial.fasta,
-#                                     a deliverable, which the contig summary, the
-#                                     annotation (rule annotate_mitochondrion) and the
-#                                     optional AMR screen (for cytochrome b) read
+#                                     the genome; the rules after it make
+#                                     contigs_mitochondrial.fasta, a deliverable,
+#                                     which the contig summary, the annotation (rule
+#                                     annotate_mitochondrion) and the optional AMR
+#                                     screen (for cytochrome b) read
 #
 # The two evidence subcommands serve the long-read modes: rule assembly_evidence
 # (rules/longread/20_assembly.smk, and its copy rules/hybrid/40_long_assembly.smk)

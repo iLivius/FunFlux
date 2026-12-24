@@ -35,7 +35,9 @@
 #   contigs_all.fasta --> rule separate_mitochondria --> contigs_final.fasta + the mitochondrial contigs,
 #     which rule cut_mitochondria_to_one_copy cuts down to one copy --> mitochondria/contigs_mitochondrial_cut.fasta;
 #     rule choose_mitochondrion then keeps that file or the mitochondrion assembled again from
-#     its own reads --> contigs_mitochondrial.fasta (both rules in shared/15_mitochondria.smk)
+#     its own reads --> mitochondria/contigs_mitochondrial_chosen.fasta; last, rule
+#     open_mitochondrion_at_cox1 lets a closed circle begin just before the gene cox1
+#     --> contigs_mitochondrial.fasta (all in shared/15_mitochondria.smk)
 #
 # Who gets Medaka is decided once, when Snakemake reads the workflow: MEDAKA_SAMPLES
 # (00_common.smk, section 13) holds the ONT samples of the batch when

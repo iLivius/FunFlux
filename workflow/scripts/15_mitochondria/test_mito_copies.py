@@ -10,10 +10,10 @@ copy 1's version is nuclear DNA. Like BLAST, every self-hit table lists each
 off-diagonal match twice, once from each side. The last tests run the real
 blastn on made-up genomes, and are skipped where blastn is not installed.
 
-Why these tests matter: the script writes the one-copy file that becomes
-contigs_mitochondrial.fasta, the file every later mitochondrial step reads
-(directly in illumina and contigs mode; in the long-read modes unless a new
-assembly of the mitochondrial reads replaces it). A false "more than one copy"
+Why these tests matter: the script writes the one-copy file from which
+contigs_mitochondrial.fasta is made, the file every later mitochondrial step reads
+(in the long-read modes unless a new assembly of the mitochondrial reads replaces
+it; a closed circle is then only opened at another base). A false "more than one copy"
 would cut a genome in half; a missed one leaves every gene twice; keeping the
 wrong copy keeps nuclear DNA in the mitochondrial genome; and a flag that does
 not fire hides a problem from the person reading the results.

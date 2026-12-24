@@ -2,18 +2,16 @@
 
 What this test protects
 -----------------------
-The rule (workflow/rules/shared/15_mitochondria.smk) is a piece of shell that reads two files
-of the mitochondrial annotation, decides how to draw the genome, and runs gbdraw. It relies on
-details of these files: in the GenBank file, the LOCUS line of each contig with the word
-"circular" and, when something was not searched for, the word INCOMPLETE; in the genes table,
-the column with the start of cox1 and the status of a weak match. If the annotation scripts
-changed one of them, the rule would still draw a map, but a wrong one (a genome in pieces as
-one circle, for example), without any message.
+The rule (workflow/rules/shared/15_mitochondria.smk) is a piece of shell that reads the GenBank
+file of the mitochondrial annotation, decides how to draw the genome, and runs gbdraw. It relies
+on two details of this file: the LOCUS line of each contig, with the word "circular", and, when
+something was not searched for, the word INCOMPLETE. If the annotation scripts changed one of
+them, the rule would still draw a map, but a wrong one (a genome in pieces as one circle, for
+example), without any message.
 
-So this test writes the two files with the annotation's own functions, runs the rule's shell on
-them, and checks what comes out:
-  * one closed circle is drawn as a circle that starts with cox1, or with position 1 when there
-    is no cox1;
+So this test writes the file with the annotation's own functions, runs the rule's shell on it,
+and checks what comes out:
+  * one closed circle is drawn as a circle, with position 1 at the top;
   * a linear contig, or several contigs, are drawn as rows, with the species and the sample as
     the title;
   * with no contig, with an incomplete annotation, or when gbdraw fails, the picture is one
@@ -49,9 +47,6 @@ from test_python_environments import REPO_ROOT, RULES_DIR, read_rules  # noqa: E
 sys.path.insert(0, os.path.join(REPO_ROOT, "workflow", "scripts", "15_mitochondria"))
 import mito_annotation as anno  # noqa: E402
 import mito_files as files  # noqa: E402
-import mito_gene_models as gm  # noqa: E402
-
-CODE = gm.GeneticCode(4)          # the code of most fungi
 
 # The two tables shipped with FunFlux that the rule hands to gbdraw.
 COLOURS = os.path.join(REPO_ROOT, "workflow", "data", "mitochondrion", "map_colours.tsv")
@@ -107,30 +102,13 @@ def contig(name="ctg1", circular=True):
                        search=sequence)
 
 
-def write_genes_table(path, contigs, cox1_identity):
-    """The genes table, as the annotation writes it, with a cox1 at 301 to 900 of the first
-    contig. cox1_identity is the share of its amino acids that equal the reference (a low one
-    makes it a weak match); with None, no cox1 was found, and the table says so."""
-    models = {}
-    if cox1_identity is not None:
-        first = contigs[0]
-        models["cox1"] = gm.GeneModel(gene="cox1", contig=first.name, strand="+", exons=[(301, 900)],
-                                      reference="cox1|NC_000001:cox1-a|Testus_primus",
-                                      identity=cox1_identity, reference_from=1, reference_to=200,
-                                      reference_length=200)
-        gm.finish_models(models, {first.name: first.search}, {first.name: first.length},
-                         {first.name: first.circular}, CODE)
-    rows = anno.gene_rows(models, {one.name: one for one in contigs}, CODE)
-    anno.write_table(path, anno.GENES_COLUMNS, rows)
-
-
-def draw(folder, contigs, cox1_identity=0.9, incomplete=False, gbdraw_fails=False, real_gbdraw=False):
-    """Write the two input files, run the shell of the rule, and give back the picture, the
+def draw(folder, contigs, incomplete=False, gbdraw_fails=False, real_gbdraw=False):
+    """Write the GenBank file, run the shell of the rule, and give back the picture, the
     options gbdraw got (None when it was not started), and the text on the console. The job
     must end normally in every case."""
     folder = str(folder)
     os.makedirs(folder, exist_ok=True)
-    genbank, genes = folder + "/SAM1_mito.gbk", folder + "/SAM1_mito_genes.tsv"
+    genbank = folder + "/SAM1_mito.gbk"
     paths = SimpleNamespace(species="Testus_primus", sample="SAM1", genbank=genbank,
                             gff3=folder + "/x.gff3", proteins_fasta=folder + "/x.faa",
                             cds_fasta=folder + "/x.fna")
@@ -138,13 +116,12 @@ def draw(folder, contigs, cox1_identity=0.9, incomplete=False, gbdraw_fails=Fals
                          contig_length=1200, strand="+", pieces=[(301, 900)], tool="miniprot",
                          product="cytochrome c oxidase subunit 1", coding="ATG" * 200, protein="M" * 200)
     files.write_files(paths, contigs, [cox1], code_number=4, incomplete=incomplete)
-    write_genes_table(genes, contigs, cox1_identity)
 
     # The rule's names for its files, as Snakemake would fill them in.
     picture_path = folder + "/SAM1_mito_map.svg"
     command = FillAsSnakemake().format(
         shell_of_the_rule(),
-        input=SimpleNamespace(genbank=genbank, genes=genes, colours=COLOURS, names=NAMES),
+        input=SimpleNamespace(genbank=genbank, colours=COLOURS, names=NAMES),
         output=picture_path, log=folder + "/map.log", wildcards=SimpleNamespace(sample="SAM1"))
 
     options_file = folder + "/options.txt"
@@ -177,28 +154,20 @@ def value_of(options, name):
 # What is drawn
 # =============================================================================
 
-def test_one_closed_circle_is_drawn_as_a_circle_that_starts_with_cox1(tmp_path):
-    """The start is the one of the genes table. The picture gets its white sheet, right after
-    its <svg ...> tag, no other picture is left in the folder, and nothing goes to the console.
+def test_one_closed_circle_is_drawn_as_a_circle(tmp_path):
+    """gbdraw puts position 1 at the top by itself, and rule open_mitochondrion_at_cox1 has put
+    cox1 just after it, so no option says where to start. The picture gets its white sheet, right
+    after its <svg ...> tag, no other picture is left in the folder, and nothing goes to the console.
     gbdraw runs in the sample's folder: every sample has the same plain name for its drawing, so
     two samples drawn at the same time in one folder would get each other's map."""
     picture, options, console = draw(tmp_path, [contig()])
     assert options[0] == "circular" and "--separate_strands" in options
-    assert value_of(options, "--display_start_coordinate") == "301"
+    assert "--display_start_coordinate" not in options
     assert value_of(options, "--table") == COLOURS and value_of(options, "--qualifier_priority") == NAMES
     assert picture.startswith('<svg width="10" height="10">' + WHITE_SHEET)
     assert [path.name for path in tmp_path.glob("*.svg")] == ["SAM1_mito_map.svg"]
     assert value_of(options, "started in") == str(tmp_path)
     assert console == ""
-
-
-@pytest.mark.parametrize("cox1_identity", [None, 0.1])
-def test_a_circle_without_cox1_starts_with_position_1(tmp_path, cox1_identity):
-    """No cox1 was found, or only a weak match (10 % of the amino acids equal), which is probably
-    not the gene and is not on the map either."""
-    _picture, options, _console = draw(tmp_path, [contig()], cox1_identity=cox1_identity)
-    assert options[0] == "circular"
-    assert value_of(options, "--display_start_coordinate") == "1"
 
 
 @pytest.mark.parametrize("contigs", [
@@ -223,7 +192,7 @@ def test_a_linear_contig_and_several_contigs_are_drawn_as_rows(tmp_path, contigs
 
 def test_without_a_contig_the_picture_says_so(tmp_path):
     """Nothing failed, so nothing goes to the console, and gbdraw is not started."""
-    picture, options, console = draw(tmp_path, [], cox1_identity=None)
+    picture, options, console = draw(tmp_path, [])
     assert "SAM1: no map of the mitochondrial genome, because no mitochondrial contig was set apart." in picture
     assert WHITE_SHEET in picture
     assert options is None and console == ""

@@ -99,13 +99,14 @@ reads and, for ONT samples, polishes the assembly with Medaka. Polypolish then c
 | Mitochondrion cut to one copy | `cut_mitochondria_to_one_copy` | BLAST+ 2.16.0, FunFlux script | `mitochondria/contigs_mitochondrial_cut.fasta`, `mitochondria/mitochondrial_copies.tsv` |
 | Mitochondrial genetic code | `mitochondrial_genetic_code` | FunFlux script, Python 3.12, NCBI taxonomy | `mitochondria/mitochondrial_genetic_code.tsv` |
 | Mitochondrion assembled again from its reads | `collect_mitochondrial_reads`, `subsample_mitochondrial_reads`, `assemble_mitochondrion`, `polish_mitochondrion_medaka` (ONT with Medaka), `polish_mitochondrion_polypolish` | samtools 1.21, Filtlong 0.3.1, Flye 2.9.6, Medaka 2.2.2, Polypolish 0.6.1, bwa 0.7.19 | `mitochondria/reassembly/` |
-| Mitochondrion chosen | `choose_mitochondrion` | BLAST+ 2.16.0, FunFlux script | `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_choice.tsv` |
+| Mitochondrion chosen | `choose_mitochondrion` | BLAST+ 2.16.0, FunFlux script | `mitochondria/contigs_mitochondrial_chosen.fasta`, `mitochondria/mitochondrial_choice.tsv` |
+| Mitochondrion opened at `cox1` | `open_mitochondrion_at_cox1` | miniprot 0.14, FunFlux script | `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_opening.tsv` |
 | Mitochondrion annotation | `mitochondrion_reference_data` (once per output folder), `annotate_mitochondrion` | miniprot 0.14, tRNAscan-SE 2.0.13, Infernal 1.1.5, EMBOSS 6.6.0, HMMER 3.4, FunFlux script | `04.annotation/{sample}/mitochondrion/` |
 | Mitochondrion map | `draw_mitochondrion_map` | gbdraw 0.14.5 | `04.annotation/{sample}/mitochondrion/{sample}_mito_map.svg` |
 | Adapter screen of the long-read draft | `blast_adapters`, `screen_adapters` | BLAST+ 2.16.0, FunFlux script | `eval/adapter_blast.tsv`, `adapter_screen.tsv`, `adapter_screen_mqc.tsv` |
 
-Paths without a stage prefix are under `02.assembly/{sample}/`. One PacBio HiFi sample plans 72
-jobs, an ONT sample with Medaka 78, and the resistance-mutation screen adds 2
+Paths without a stage prefix are under `02.assembly/{sample}/`. One PacBio HiFi sample plans 73
+jobs, an ONT sample with Medaka 79, and the resistance-mutation screen adds 2
 ([Dry run](../reference/running.md#dry-run)). The threads of each step are listed on
 [CPU cores and threads](../reference/running.md#cpu-cores-and-threads).
 
@@ -271,9 +272,13 @@ many alignments the filter kept and how many positions were changed.
 
 `contigs_all.fasta` is then `polished.fasta`, and `separate_mitochondria` splits it into
 `contigs_final.fasta` and the mitochondrial contigs, which `cut_mitochondria_to_one_copy` cuts to
-one copy where the evidence is clear. `choose_mitochondrion` then writes
-`contigs_mitochondrial.fasta`: the second assembly of the mitochondrial reads when it passes its
-checks, otherwise the cut contigs. One QUAST report holds
+one copy where the evidence is clear. `choose_mitochondrion` keeps the second assembly of the
+mitochondrial reads when it passes its checks, otherwise the cut contigs. Last,
+`open_mitochondrion_at_cox1` writes `contigs_mitochondrial.fasta`. In it, a closed circle begins just before the gene `cox1`,
+where the beginning of that gene is found
+([Where a circle begins](../analysis/mitochondria.md#opening)).
+
+One QUAST report holds
 the screened guide (`guide/contaminants/contigs_decontam.fasta`, label `{sample}_guide`) and the
 final genome (`{sample}`).
 
@@ -316,7 +321,7 @@ stops the run. `links.phix_link` and `directories.blast_db` are required. Every 
     ├── hifiasm/ or flye/                 the assembler's own files
     ├── assembly.fasta  assembly_evidence.tsv  assembly_provenance.tsv
     ├── {sample}_medaka_model.txt         ONT samples with Medaka
-    ├── contaminants/  mitochondria/      screen of the long-read assembly; mitochondria/ also holds contigs_mitochondrial_uncut.fasta, contigs_mitochondrial_cut.fasta, mitochondrial_copies.tsv, mitochondrial_self_hits.tsv, mitochondrial_nuclear_hits.tsv, mitochondrial_choice.tsv and reassembly/ (the second assembly)
+    ├── contaminants/  mitochondria/      screen of the long-read assembly; mitochondria/ also holds contigs_mitochondrial_uncut.fasta, contigs_mitochondrial_cut.fasta, mitochondrial_copies.tsv, mitochondrial_self_hits.tsv, mitochondrial_nuclear_hits.tsv, contigs_mitochondrial_chosen.fasta, mitochondrial_choice.tsv, mitochondrial_genetic_code.tsv, mitochondrial_opening.tsv and reassembly/ (the second assembly)
     ├── medaka/consensus.fasta            ONT samples with Medaka
     ├── polypolish/polished.fasta         working files temporary
     ├── contigs_all.fasta  contigs_final.fasta  contigs_mitochondrial.fasta

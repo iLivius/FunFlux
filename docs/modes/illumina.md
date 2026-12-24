@@ -95,13 +95,14 @@ screened. The last step writes the nuclear genome, which QC, the ITS search and 
 | Read depth per contig | `contig_depth` | samtools 1.21 | `contaminants/{sample}_depth.tsv` |
 | Screen | `blast_contigs`, `blob_json`, `blob_table`, `screen_mitochondria`, `select_contigs` | BLAST+ 2.16.0, BlobTools 1.1.1 | `contaminants/`, `mitochondria/` |
 | Genome files | `finalize_assembly`, `separate_mitochondria` | | `contigs_all.fasta`, `contigs_final.fasta`, `mitochondria/contigs_mitochondrial_uncut.fasta` |
-| Mitochondrion cut to one copy | `cut_mitochondria_to_one_copy` | BLAST+ 2.16.0, FunFlux script | `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_copies.tsv` |
+| Mitochondrion cut to one copy | `cut_mitochondria_to_one_copy` | BLAST+ 2.16.0, FunFlux script | `mitochondria/contigs_mitochondrial_cut.fasta`, `mitochondria/mitochondrial_copies.tsv` |
 | Mitochondrial genetic code | `mitochondrial_genetic_code` | FunFlux script, Python 3.12, NCBI taxonomy | `mitochondria/mitochondrial_genetic_code.tsv` |
+| Mitochondrion opened at `cox1` | `open_mitochondrion_at_cox1` | miniprot 0.14, FunFlux script | `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_opening.tsv` |
 | Mitochondrion annotation | `mitochondrion_reference_data` (once per output folder), `annotate_mitochondrion` | miniprot 0.14, tRNAscan-SE 2.0.13, Infernal 1.1.5, EMBOSS 6.6.0, HMMER 3.4, FunFlux script | `04.annotation/{sample}/mitochondrion/` |
 | Mitochondrion map | `draw_mitochondrion_map` | gbdraw 0.14.5 | `04.annotation/{sample}/mitochondrion/{sample}_mito_map.svg` |
 | Adapter screen of the draft | `blast_adapters`, `screen_adapters` | BLAST+ 2.16.0, FunFlux script | `eval/adapter_blast.tsv`, `adapter_screen.tsv`, `adapter_screen_mqc.tsv` |
 
-Paths without a stage prefix are under `02.assembly/{sample}/`. One sample plans 52 jobs, 54 with
+Paths without a stage prefix are under `02.assembly/{sample}/`. One sample plans 53 jobs, 55 with
 the AMR screen on ([Dry run](../reference/running.md#dry-run)). The threads of each step are
 listed on [CPU cores and threads](../reference/running.md#cpu-cores-and-threads).
 
@@ -222,9 +223,11 @@ The screen runs on `contigs_filt.fasta`, in four steps:
 mitochondrial contigs. SPAdes closes a circle with an overlap of its two ends, which has the
 length of SPAdes' longest word, the largest k in `parameters.spades_kmers`: 127 bp by default.
 `cut_mitochondria_to_one_copy` removes that overlap when the two ends are identical, and leaves
-anything else for you to look at, with a flag. It writes
-`contigs_mitochondrial.fasta`, an empty file when no contig was confirmed
-([One copy per contig](../analysis/mitochondria.md#one-copy)).
+anything else for you to look at, with a flag
+([One copy per contig](../analysis/mitochondria.md#one-copy)). Then `open_mitochondrion_at_cox1`
+writes `contigs_mitochondrial.fasta`, an empty file when no contig was confirmed. In it, a closed circle begins just before the gene `cox1`,
+where the beginning of that gene is found
+([Where a circle begins](../analysis/mitochondria.md#opening)).
 
 [Decontamination](../analysis/decontamination.md) and [Mitochondria](../analysis/mitochondria.md)
 describe the screen in detail. [BLAST hit depth](../methods/blast-hit-depth.md) explains why BLAST
@@ -259,7 +262,7 @@ Up to `02.assembly`, the output folder of this mode looks like this:
     ├── spades/                           SPAdes output, including the unfiltered contigs.fasta
     ├── contigs_filt.fasta                after the 500 bp / 2x filter
     ├── contaminants/                     BAM and its index, depth table, BLAST table, BlobTools table, decisions, composition, contigs.list, contigs_decontam.fasta
-    ├── mitochondria/                     mitochondrial_screen.tsv, confirmed_mitochondrial.ids, contigs_mitochondrial_uncut.fasta, mitochondrial_copies.tsv, mitochondrial_self_hits.tsv, mitochondrial_nuclear_hits.tsv
+    ├── mitochondria/                     mitochondrial_screen.tsv, confirmed_mitochondrial.ids, contigs_mitochondrial_uncut.fasta, contigs_mitochondrial_cut.fasta, mitochondrial_copies.tsv, mitochondrial_self_hits.tsv, mitochondrial_nuclear_hits.tsv, mitochondrial_genetic_code.tsv, mitochondrial_opening.tsv
     ├── contigs_all.fasta                 screened assembly, mitochondrion included
     ├── contigs_final.fasta               nuclear genome: QUAST, BUSCO, ITS and annotation read this
     ├── contigs_mitochondrial.fasta       confirmed mitochondrial contigs, each cut to one copy

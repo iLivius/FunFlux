@@ -575,8 +575,8 @@ The table lists what each change runs again.
 
 | Change | Runs again |
 |---|---|
-| `parameters.mitochondria.genetic_code` | with the contamination and mitochondrion screen, `mitochondrial_genetic_code` of every sample; then `amr_chroquetas` of every sample, and the report |
-| column 2 of the annotation table, the species | `amr_chroquetas` of that sample and, with the contamination and mitochondrion screen, its `mitochondrial_genetic_code`; the species is also funannotate's, so `augustus_model_check`, `funannotate_prediction` and everything after them for that sample too |
+| `parameters.mitochondria.genetic_code` | with the contamination and mitochondrion screen, `mitochondrial_genetic_code`, `open_mitochondrion_at_cox1`, `annotate_mitochondrion` and `draw_mitochondrion_map` of every sample; then `amr_chroquetas` of every sample, and the report |
+| column 2 of the annotation table, the species | `amr_chroquetas` of that sample and, with the contamination and mitochondrion screen, its `mitochondrial_genetic_code`, `open_mitochondrion_at_cox1`, `annotate_mitochondrion` and `draw_mitochondrion_map`; the species is also funannotate's, so `augustus_model_check`, `funannotate_prediction` and everything after them for that sample too |
 | `links.chroquetas_link` or a checksum | `chroquetas_db`, then `amr_chroquetas` of every sample |
 | a new `contigs_final.fasta`, `contigs_mitochondrial.fasta` or `mitochondria/mitochondrial_genetic_code.tsv` | `amr_chroquetas` of that sample |
 | `chroquetas: on` | adds the two rules |

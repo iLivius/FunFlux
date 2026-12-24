@@ -7,8 +7,8 @@ circle marks), so they need no BLAST. The lengths copy the public B05.10 case
 new assembly of about that length. The last tests run the real blastn on made-up
 genomes, and are skipped where blastn is not installed.
 
-Why these tests matter: the script writes contigs_mitochondrial.fasta in the
-long-read modes. Keeping a new assembly that is not the same genome, or not one
+Why these tests matter: in the long-read modes the script decides which sequence
+becomes contigs_mitochondrial.fasta. Keeping a new assembly that is not the same genome, or not one
 copy, would replace a checked genome with a wrong one; keeping the cut when the
 new assembly is clean wastes the repair; and a disagreement between the two that
 is not flagged hides a problem from the person reading the results.

@@ -6,7 +6,8 @@ mitochondrion_reference_data (15_mitochondria.smk), after the rule has
 downloaded refseq89f.tar.bz2 and checked its checksum. The script reads the
 archive without unpacking it to disk and writes two files that rule
 annotate_mitochondrion reads for every sample: the reference proteins of the
-15 mitochondrial protein genes, and the two rRNA models.
+15 mitochondrial protein genes, and the two rRNA models. Rule
+open_mitochondrion_at_cox1 reads the proteins too.
 """
 
 # =============================================================================

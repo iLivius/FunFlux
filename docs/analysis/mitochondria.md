@@ -4,10 +4,11 @@ A fungal mitochondrial genome, usually some tens of kb and present in many copie
 assembles as one more contig, or sometimes as two or more. This page describes how FunFlux
 recognises these contigs, sets them apart from the nuclear genome, cuts a contig that holds the
 genome more than once down to one copy, assembles the mitochondrion a second time from its own
-reads in the long-read modes, works out its genetic code, annotates its genes, and reports each
-call. Read it to interpret `mitochondria/mitochondrial_screen.tsv`,
-`mitochondria/mitochondrial_copies.tsv`, `mitochondria/mitochondrial_choice.tsv`,
-`mitochondria/mitochondrial_genetic_code.tsv` and the annotation in
+reads in the long-read modes, works out its genetic code, lets a circular genome begin just before
+the gene `cox1`, annotates its genes, and reports each call. Read it to interpret
+`mitochondria/mitochondrial_screen.tsv`, `mitochondria/mitochondrial_copies.tsv`,
+`mitochondria/mitochondrial_choice.tsv`, `mitochondria/mitochondrial_genetic_code.tsv`,
+`mitochondria/mitochondrial_opening.tsv` and the annotation in
 `04.annotation/{sample}/mitochondrion/`, or to find out why no mitochondrion was split off.
 
 With the default `parameters.mitochondria.mode: separate_confirmed`, FunFlux finds the
@@ -15,7 +16,9 @@ mitochondrial contig with BLAST, protects it from removal by the contig selector
 one copy of the genome when it holds more and the evidence is clear, and writes it to
 `contigs_mitochondrial.fasta`. In `longread` and `hybrid` mode, FunFlux also assembles the reads
 of the mitochondrion again, on their own, and writes that assembly instead when it is one
-closed circle of the same genome. QUAST, BUSCO, the ITS search and funannotate then read only the
+closed circle of the same genome. A closed circle then begins just before the gene `cox1`, where
+the beginning of that gene is found, so that samples can be compared. QUAST, BUSCO, the ITS
+search and funannotate read only the
 nuclear genome, `contigs_final.fasta`, and the mitochondrial genome gets an annotation of its own
 ([The annotation of the mitochondrial genome](#annotation)).
 
@@ -46,6 +49,7 @@ cytochrome *b*.
     | **the cut** | rule `cut_mitochondria_to_one_copy`, and the contigs it writes: it compares each mitochondrial contig with itself and cuts it down to one copy of the genome where the evidence is clear |
     | **the second assembly** | `longread` and `hybrid` only: the reads of the mitochondrion assembled again, on their own, with Flye, and polished with the same tools as the whole genome ([A second assembly from the reads](#reassembly)) |
     | **the choice** | rule `choose_mitochondrion`, after the second assembly: it keeps the second assembly when it passes five checks, and the cut otherwise |
+    | **the opening** | rule `open_mitochondrion_at_cox1`, which writes `contigs_mitochondrial.fasta`: a closed circle has no first base, so the rule lets it begin just before the gene `cox1` ([Where a circle begins](#opening)) |
     | **flag** | a word in the `flags` column of `mitochondrial_copies.tsv` or `mitochondrial_choice.tsv` that marks a finding to check by eye; each flag also prints a `[FunFlux] WARNING` line |
     | **genetic code** | the table that says which amino acid each codon stands for; NCBI numbers the codes in use, code 1 being the standard code, which the nuclear genes of most fungi use |
     | **the annotation** | rule `annotate_mitochondrion`, and the files it writes in `04.annotation/{sample}/mitochondrion/`: the genes of the mitochondrial genome, found by comparison with the same genes of other fungi ([The annotation of the mitochondrial genome](#annotation)) |
@@ -65,11 +69,11 @@ screen on this page. It runs wherever the screen runs, as listed under
 | `contigs` without the screen | none: nothing is split off, a mitochondrial genome in the input FASTA is annotated as nuclear, and the dry run prints a NOTE saying so |
 
 The mitochondrion screen decides on the draft, before the contig selector runs, so that a genus
-filter cannot remove the mitochondrion before it is set apart. The split and the cut come last,
-after polishing, and in the long-read modes the second assembly and the choice follow them. The
+filter cannot remove the mitochondrion before it is set apart. The split and the cut follow the
+polishing, and in the long-read modes the second assembly and the choice come after them. The
 genetic code needs only the screen table, so it is worked out any time after
-`screen_mitochondria`. The annotation comes last, once the mitochondrial genome and its genetic
-code are ready, and the map of the genome is drawn from it. The steps, in order:
+`screen_mitochondria`. The opening then finishes the file of the mitochondrial genome. The
+annotation comes last, and the map of the genome is drawn from it. The steps, in order:
 
 | Step | Rule | Reads | Writes, in `02.assembly/{sample}/` |
 |---|---|---|---|
@@ -78,12 +82,13 @@ code are ready, and the map of the genome is drawn from it. The steps, in order:
 | 3 | `select_contigs` | the confirmed IDs, among others | `contaminants/contigs_decontam.fasta`, with the confirmed contigs kept whatever their genus |
 | 4 | polishing (long-read modes, where it runs), then `finalize_assembly` | the kept contigs | `contigs_all.fasta` |
 | 5 | `separate_mitochondria` | `contigs_all.fasta`, the confirmed IDs | `contigs_final.fasta`, `mitochondria/contigs_mitochondrial_uncut.fasta` |
-| 6 | `cut_mitochondria_to_one_copy` | `mitochondria/contigs_mitochondrial_uncut.fasta`; `contigs_final.fasta`, to look for nuclear DNA in the mitochondrial contigs; `mitochondria/mitochondrial_screen.tsv`, for the assembler's mark of a circle | `contigs_mitochondrial.fasta` (in `longread` and `hybrid`: `mitochondria/contigs_mitochondrial_cut.fasta`), `mitochondria/mitochondrial_copies.tsv`, `mitochondria/mitochondrial_self_hits.tsv`, `mitochondria/mitochondrial_nuclear_hits.tsv` |
-| 7 | `longread` and `hybrid` only: `collect_mitochondrial_reads`, `subsample_mitochondrial_reads`, `assemble_mitochondrion`, the polishing of the second assembly where it runs, `choose_mitochondrion` | the long reads aligned to the draft, `contaminants/{sample}_map.bam` (the screen's [coverage track](decontamination.md#coverage-track)); the confirmed IDs; the cut's FASTA and table | `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_choice.tsv`, `mitochondria/reassembly/` ([A second assembly from the reads](#reassembly)) |
+| 6 | `cut_mitochondria_to_one_copy` | `mitochondria/contigs_mitochondrial_uncut.fasta`; `contigs_final.fasta`, to look for nuclear DNA in the mitochondrial contigs; `mitochondria/mitochondrial_screen.tsv`, for the assembler's mark of a circle | `mitochondria/contigs_mitochondrial_cut.fasta`, `mitochondria/mitochondrial_copies.tsv`, `mitochondria/mitochondrial_self_hits.tsv`, `mitochondria/mitochondrial_nuclear_hits.tsv` |
+| 7 | `longread` and `hybrid` only: `collect_mitochondrial_reads`, `subsample_mitochondrial_reads`, `assemble_mitochondrion`, the polishing of the second assembly where it runs, `choose_mitochondrion` | the long reads aligned to the draft, `contaminants/{sample}_map.bam` (the screen's [coverage track](decontamination.md#coverage-track)); the confirmed IDs; the cut's FASTA and table | `mitochondria/contigs_mitochondrial_chosen.fasta`, `mitochondria/mitochondrial_choice.tsv`, `mitochondria/reassembly/` ([A second assembly from the reads](#reassembly)) |
 | any time after 2 | `mitochondrial_genetic_code` | `mitochondria/mitochondrial_screen.tsv`; the NCBI taxonomy files `nodes.dmp` and `names.dmp` of the BLAST database folder; the species in the annotation table | `mitochondria/mitochondrial_genetic_code.tsv` ([The genetic code](#genetic-code)) |
 | once per output folder | `mitochondrion_reference_data` | MITOS2's reference data for fungi, downloaded; the Pfam file of the funannotate database | none here: `00.resources/mitochondrion/` ([The reference data](#annotation-reference-data)) |
-| 8 | `annotate_mitochondrion` | `contigs_mitochondrial.fasta`; the copy table, in `longread` and `hybrid` the choice table, and the genetic code table; the species in the annotation table; in the modes with reads, the read depth of each draft contig, `contaminants/{sample}_depth.tsv`; the reference data | none here: `04.annotation/{sample}/mitochondrion/` ([The annotation of the mitochondrial genome](#annotation)) |
-| 9 | `draw_mitochondrion_map` | the GenBank file and the genes table of step 8 | none here: the map, in the same folder ([The map](#annotation-map)) |
+| 8 | `open_mitochondrion_at_cox1` | the contigs of step 7 in `longread` and `hybrid`, of step 6 in the other modes; the copy table, in `longread` and `hybrid` the choice table, and the genetic code table; the `cox1` proteins of the reference data | `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_opening.tsv` ([Where a circle begins](#opening)) |
+| 9 | `annotate_mitochondrion` | `contigs_mitochondrial.fasta`; the opening table, the copy table, in `longread` and `hybrid` the choice table, and the genetic code table; the species in the annotation table; in the modes with reads, the read depth of each draft contig, `contaminants/{sample}_depth.tsv`; the reference data | none here: `04.annotation/{sample}/mitochondrion/` ([The annotation of the mitochondrial genome](#annotation)) |
+| 10 | `draw_mitochondrion_map` | the GenBank file of step 9 | none here: the map, in the same folder ([The map](#annotation-map)) |
 
 In the long-read modes, `longread` and `hybrid`, Medaka (ONT samples, unless
 `medaka_model: false`) and Polypolish (`hybrid`) polish the kept contigs before
@@ -268,13 +273,11 @@ screen.
     prediction. `report` also leaves the mitochondrion exposed to `include`, `exclude` and
     `discard_no_hit`.
 
-`screen_mitochondria`, `separate_mitochondria`, `cut_mitochondria_to_one_copy` and
-`mitochondrial_genetic_code` run with every setting of `mitochondria.mode`, and so do the steps
-of the second assembly in the long-read modes, so a finished sample has the same set of files.
-With `off` and `report`,
+Every step of the mitochondrion runs with every setting of `mitochondria.mode`, so a finished
+sample always has the same set of files. With `off` and `report`,
 `confirmed_mitochondrial.ids`, the mitochondrial FASTA files and the BLAST tables of the cut and
-the choice are empty, no read is assembled, and the copy table and the choice table hold their
-header lines only.
+the choice are empty, no read is assembled, and the copy table, the choice table, the opening
+table and the tables of the annotation hold their header lines only.
 `mitochondria.mode: off` does not switch BLAST off, because the rest of the screen still needs it.
 
 The log of `screen_mitochondria` counts confirmed and selected contigs:
@@ -345,8 +348,6 @@ anything in two cases:
 
 Otherwise the log ends with `Mitochondrial split: X mitochondrial and Y nuclear contig(s).`
 
-FunFlux does not annotate the mitochondrial genome.
-
 ## One copy per contig { #one-copy }
 
 The mitochondrial genome is a small circle, and its reads are far deeper than those of the nuclear
@@ -360,18 +361,17 @@ The cut, rule `cut_mitochondria_to_one_copy`, runs right after the split, in eve
 screen. It compares each mitochondrial contig with itself and cuts it down to one copy of the
 genome, but only where the evidence is clear. A contig is either cut down to one copy or left
 exactly as it came, never anything in between, and whatever needs a person's eye is flagged. The
-cut writes four files, and its FASTA file has another name in the long-read modes:
+cut writes four files:
 
 | File, in `02.assembly/{sample}/` | Content | Read by |
 |---|---|---|
-| `contigs_mitochondrial.fasta` (`contigs`, `illumina`) | the confirmed mitochondrial contigs, each cut to one copy or as it came; an empty file when there are none | the annotation of the mitochondrial genome ([below](#annotation)); the contig summary, for the contig names; and the AMR screen when it is on, for cytochrome b ([Two runs](amr.md#two-runs)) |
-| `mitochondria/contigs_mitochondrial_cut.fasta` (`longread`, `hybrid`) | the same | the second assembly and the choice ([A second assembly from the reads](#reassembly)) |
-| `mitochondria/mitochondrial_copies.tsv` | one row per mitochondrial contig: what was found, what was done and why ([The copy table](#the-copy-table)) | you; the annotation, to know which contigs are circles; in `longread` and `hybrid` also the choice, which reads the length of one copy and the flags from it |
+| `mitochondria/contigs_mitochondrial_cut.fasta` | the confirmed mitochondrial contigs, each cut to one copy or as it came; an empty file when there are none | in `longread` and `hybrid` the second assembly and the choice ([A second assembly from the reads](#reassembly)); in the other modes the opening ([Where a circle begins](#opening)) |
+| `mitochondria/mitochondrial_copies.tsv` | one row per mitochondrial contig: what was found, what was done and why ([The copy table](#the-copy-table)) | you; the opening and the annotation, to know which contigs are circles; in `longread` and `hybrid` also the choice, which reads the length of one copy and the flags from it |
 | `mitochondria/mitochondrial_self_hits.tsv` | BLAST of each mitochondrial contig against itself | the cut |
 | `mitochondria/mitochondrial_nuclear_hits.tsv` | BLAST of each mitochondrial contig against `contigs_final.fasta` | the cut |
 
-In `longread` and `hybrid` the cut's FASTA file is not yet the final one: the choice writes
-`contigs_mitochondrial.fasta`, either the second assembly or the cut's file unchanged.
+The cut's FASTA file is not yet the final one: the mitochondrial genome that the later steps read
+is `contigs_mitochondrial.fasta`, which the opening writes.
 
 The two BLAST tables have no header line. Their columns are `qseqid sseqid qstart qend sstart
 send length pident qlen`: the mitochondrial contig, the contig it matches, where the match lies
@@ -632,7 +632,7 @@ choice's NOTE line.
 | 3 | `assemble_mitochondrion` | Flye assembles them, with the sample's read type (`--pacbio-hifi`, `--nano-hq` or `--nano-raw`, as for a whole-genome assembly with Flye) and 5 rounds of Flye's own polishing (`--iterations 5`) | `mitochondria/reassembly/flye/`, with `assembly.fasta` and `assembly_info.txt`, Flye's table of contigs |
 | 4 | `polish_mitochondrion_medaka` | only for ONT samples whose whole genome Medaka polishes: Medaka, with the same model | `mitochondria/reassembly/medaka/consensus.fasta` |
 | 5 | `polish_mitochondrion_polypolish` | `hybrid` only: Polypolish, with the same Illumina pairs as the whole genome | `mitochondria/reassembly/polypolish/polished.fasta` |
-| 6 | `choose_mitochondrion` | BLAST of the cut's file against itself, which tells pieces of the genome from versions of it ([below](#pieces-or-versions)), and of the second assembly against itself and against the cut's file; then the five checks below | `contigs_mitochondrial.fasta`, `mitochondria/mitochondrial_choice.tsv`, `mitochondria/reassembly/hits_between_cut_contigs.tsv`, `mitochondria/reassembly/self_hits.tsv`, `mitochondria/reassembly/hits_against_cut.tsv` |
+| 6 | `choose_mitochondrion` | BLAST of the cut's file against itself, which tells pieces of the genome from versions of it ([below](#pieces-or-versions)), and of the second assembly against itself and against the cut's file; then the five checks below | `mitochondria/contigs_mitochondrial_chosen.fasta` (the second assembly, or the cut's file unchanged), `mitochondria/mitochondrial_choice.tsv`, `mitochondria/reassembly/hits_between_cut_contigs.tsv`, `mitochondria/reassembly/self_hits.tsv`, `mitochondria/reassembly/hits_against_cut.tsv` |
 
 Only main alignments count, so a nuclear read that carries a short piece of mitochondrial DNA, a
 NUMT, has its main alignment on its nuclear contig and stays out. Filtlong ranks the reads by
@@ -671,8 +671,8 @@ ordinary outcomes of an assembly from a few hundred reads, so they give a NOTE l
 that fails also writes a WARNING line, [below](#reassembly-failures)), and the cut's flags stand
 as they are.
 
-A second assembly that passes is written to `contigs_mitochondrial.fasta` under the name of the
-cut's longest contig, followed by the words `reassembled_from_reads`:
+A second assembly that passes is written to `mitochondria/contigs_mitochondrial_chosen.fasta` under
+the name of the cut's longest contig, followed by the words `reassembled_from_reads`:
 
 ```text
 >ptg000029l reassembled_from_reads
@@ -681,9 +681,10 @@ cut's longest contig, followed by the words `reassembled_from_reads`:
 The name is the cut's because the contig summary and the AMR screen know the mitochondrial
 contigs by their names in the draft; the added words show that the sequence is new. When the cut
 had more than one contig, the names of the others are no longer in the file, though the contig
-summary still marks those contigs as mitochondrial. Flye starts the circle at a point of its own,
-so the second assembly can start at another place in the genome than the cut. When a check
-fails, the cut's file is copied to `contigs_mitochondrial.fasta` unchanged.
+summary still marks those contigs as mitochondrial. When a check fails, the cut's file is copied to
+`mitochondria/contigs_mitochondrial_chosen.fasta` unchanged. Flye starts the circle at a point of
+its own, so the second assembly can start at another place in the genome than the cut. The next
+step, the [opening](#opening), lets either of them begin at the same place.
 
 ### Pieces or versions { #pieces-or-versions }
 
@@ -717,9 +718,9 @@ of one version can overlap a counted piece of the other without lying within it,
 and the stretch they share is in one copy twice. When that stretch is longer than check 5
 allows, the choice keeps the cut and flags `reassembly_differs`.
 
-When the choice keeps the cut, `contigs_mitochondrial.fasta` is the cut's file unchanged, so a
-version stays in it next to the longer contig. To keep the genome only once, delete the version
-from the file by hand and run the workflow again, as described under
+When the choice keeps the cut, a version stays in `contigs_mitochondrial.fasta` next to the longer
+contig. To keep the genome only once, delete the version by hand from
+`mitochondria/contigs_mitochondrial_chosen.fasta` and run the workflow again, as described under
 [Using the second assembly yourself](#reassembly-by-hand).
 
 ### When Flye or a polisher fails { #reassembly-failures }
@@ -751,11 +752,15 @@ choice table, as a sentence in its `note` column, and as a `[FunFlux] WARNING` l
 
 No setting makes FunFlux keep the second assembly against the choice. After you have compared the
 two, you can put it in place by hand: copy the file the choice judged
-([The steps](#reassembly-steps)) over `contigs_mitochondrial.fasta`, and give its contig the header line the choice would have written,
-the name of the cut's longest contig followed by `reassembled_from_reads`. Then run the workflow
-again with the same command: Snakemake re-runs the steps that read the file, the contig summary
-and the AMR screen, and the steps that follow them. A later run that repeats the choice, for
-example after a change to the screen's settings, writes the file again.
+([The steps](#reassembly-steps)) over `mitochondria/contigs_mitochondrial_chosen.fasta`, and give
+its contig the header line the choice would have written, the name of the cut's longest contig
+followed by `reassembled_from_reads`. If Flye closed it into a circle (`reassembly_circular` is `Y`
+in `mitochondria/mitochondrial_choice.tsv`), also write `reassembly` in the column `kept` of that
+table: the opening and the annotation read there that the contig is a circle. Then run the workflow
+again with the same command: Snakemake
+re-runs the contig summary, the opening and the steps that follow it, the annotation and the AMR
+screen among them. A later run that repeats the choice, for
+example after a change to the screen's settings, writes both files again.
 
 To assemble the kept reads again yourself, for example with other settings, run Flye as FunFlux
 does, with the sample's read type ([Flye](../modes/longread.md#flye)) in place of `--nano-hq`:
@@ -839,9 +844,10 @@ fourth it has two gap openings more. The second assembly is not yet tested on Pa
 ## The genetic code { #genetic-code }
 
 Rule `mitochondrial_genetic_code` works out which genetic code the sample's mitochondrion uses,
-and writes it to `mitochondria/mitochondrial_genetic_code.tsv`. Two steps read that table: the
-annotation of the mitochondrial genome, which finds and translates its genes with the code
-([The annotation of the mitochondrial genome](#annotation)), and, when it is on, the AMR screen,
+and writes it to `mitochondria/mitochondrial_genetic_code.tsv`. Three steps read that table: the
+opening, which finds the gene `cox1` with the code ([Where a circle begins](#opening)); the
+annotation of the mitochondrial genome, which finds and translates its genes with it
+([The annotation of the mitochondrial genome](#annotation)); and, when it is on, the AMR screen,
 which translates the mitochondrial gene for cytochrome *b* with it
 ([Two runs](amr.md#two-runs)).
 
@@ -898,8 +904,9 @@ A number in `genetic_code` is used as it is, for every sample of the run, and `s
 so that a slip in the number shows ([Messages](#genetic-code-messages)). With `auto`, each sample
 gets its own code, but a number cannot be set per sample: to give one sample of a mixed batch a
 number of its own, run it on its own, with its own configuration and output folder. A changed
-`genetic_code` runs the look-up again, then `annotate_mitochondrion`, `draw_mitochondrion_map` and,
-when the AMR screen is on, `amr_chroquetas` and the MultiQC report; nothing else.
+`genetic_code` runs the look-up again, then `open_mitochondrion_at_cox1`, `annotate_mitochondrion`,
+`draw_mitochondrion_map` and, when the AMR screen is on, `amr_chroquetas` and the MultiQC report;
+nothing else.
 
 The look-up reads `nodes.dmp` and `names.dmp`, the NCBI taxonomy files beside `core_nt`
 ([NCBI core_nt and taxonomy files](../getting-started/databases.md#core-nt)), so it needs nothing
@@ -1001,6 +1008,113 @@ NCBI taxonomy of July 2026, the look-up gives:
 
 Each look-up took 5 s, or 7 s for a synonym.
 
+## Where a circle begins { #opening }
+
+A circle has no first base, but a FASTA file needs one. An assembler writes a circular genome from
+wherever it happened to open the circle, and on either strand. The genome can then begin inside a
+gene, which is cut in two, one piece at each end of the contig: opened at a random place, about two
+of three fungal mitochondrial genomes have a gene cut like this
+([below](#opening-test-data)). And two samples of one species begin at different genes and may run in
+opposite directions, so their sequences and maps cannot be compared side by side.
+
+The opening, rule `open_mitochondrion_at_cox1`, therefore lets a closed circle begin at the same
+place in every sample: 50 bases before `cox1`, the gene of subunit 1 of the cytochrome *c* oxidase,
+which nearly every fungal mitochondrial genome has. A circle on which the beginning of that gene is
+not found stays as it is ([below](#opening-not)). The step runs in every mode with the screen:
+
+1. miniprot, a program that aligns proteins to a genome, searches each circle with the `cox1`
+   proteins of about 300 fungi, from the [reference data](#annotation-reference-data) of the
+   annotation. The position of the gene is worked out as in the annotation
+   ([What is found, and how](#annotation-how)).
+2. The circle is written again from 50 bases before the gene on, in the direction of the gene. When
+   `cox1` lies on the − strand, the contig is written as its reverse complement. `cox1`, as the
+   annotation places it, then begins at position 51 and reads from left to right.
+
+No base is added, removed or changed: it is the same circle, written from another starting point.
+Contig names and FASTA headers stay as they were. There is no setting for this step, and it takes a
+few seconds per sample.
+
+The 50 bases leave room for an error: the gene is found by comparison with other fungi, so its
+first base is not always found exactly. In the tests [below](#opening-test-data) it lay more than 10
+codons from that of the published record in 18 % of the genomes, mostly too early, which cuts
+nothing off. A larger distance would cut other genes more often: in most *Aspergillus* species, for
+example, a tRNA gene ends 76 to 89 bases before `cox1`.
+
+### When a contig keeps its beginning { #opening-not }
+
+| The contig keeps its beginning when | Because |
+|---|---|
+| it is not shown to be a circle | its two ends are real ends, or not known, and joining them would invent sequence |
+| no `cox1` is found on it, or only a weak match | there is no place to open it at |
+| the beginning of `cox1` is not found: the best reference protein aligns only from its amino acid 11 or later | the first exon may be missing from the match, and the circle could then be opened inside the gene |
+| the first exon of the match was dropped, because the intron after it fits no splice rule ([What is found, and how](#annotation-how)) | the exon can be real all the same; without it, the circle would be opened inside the gene |
+| miniprot fails | the run goes on, with a `[FunFlux] WARNING` line: where a circle begins changes nothing in the genome |
+
+For a circle, nothing has to be done: the genome is complete. A gene can still run across
+position 1, and the annotation finds it whole all the same
+([Circular contigs](#annotation-circular)).
+
+### The files { #the-opening-table }
+
+| File, in `02.assembly/{sample}/` | Content |
+|---|---|
+| `contigs_mitochondrial.fasta` | the mitochondrial genome that the later steps read: the annotation and, when it is on, the AMR screen, for cytochrome *b* ([Two runs](amr.md#two-runs)); an empty file when there is no mitochondrial contig |
+| `mitochondria/mitochondrial_opening.tsv` | one row per contig: what was done, and why |
+
+The columns of the table:
+
+| Column | Content |
+|---|---|
+| `contig`, `length` | the contig and its length (bp) |
+| `circular` | `yes` for a closed circle, otherwise `no` |
+| `opened` | `at_cox1`, or `as_it_was` when the contig keeps its beginning |
+| `first_base` | the position, in the file before the opening, of the base that is position 1 now; `1` when nothing changed |
+| `direction` | `same`, or `reversed` when `cox1` lay on the − strand |
+| `note` | in a sentence, what was done and why. The annotation's summary repeats it |
+
+The file before the opening is `mitochondria/contigs_mitochondrial_chosen.fasta` in `longread` and
+`hybrid`, and `mitochondria/contigs_mitochondrial_cut.fasta` in the other modes. To find a position
+of that file in `contigs_mitochondrial.fasta`, take the old position minus `first_base`, or
+`first_base` minus the old position when the direction is `reversed`. Add the contig's length when
+the result is negative, and then add 1. The other way round, the old position is `first_base` plus
+the new one minus 1, or `first_base` minus the new one plus 1 when `reversed`; add or subtract the
+contig's length when the result lies outside the contig.
+
+### Tests { #opening-test-data }
+
+The step was tried on all 755 circular mitochondrial genomes of fungi that NCBI's RefSeq held in
+December 2026. The proteins of a genome were never used to find its own `cox1`:
+
+| | Genomes |
+|---|---|
+| Opened before `cox1` | 683 of 755 (90 %) |
+| Left as they were, as the beginning of `cox1` was not found | 61 |
+| Left as they were, as the first exon of the match was dropped | 9 |
+| Left as they were, without a `cox1` | 2 |
+
+Each opened genome was compared with the genes of its RefSeq record, introns included:
+
+| Opened before `cox1`, 683 genomes | Genomes |
+|---|---|
+| No gene of the record is cut | 651 (95 %) |
+| `cox1` is cut: the record lets it begin more than 50 bases earlier | 19 (3 %) |
+| Only another gene is cut, a tRNA gene in 9 of them | 13 (2 %) |
+
+Opened at a random place, 65 % of the genomes would have a gene cut. The distance of 50 bases is a
+compromise between the two errors in the table. Another gene of the record ends within 50 bases
+before `cox1` in 2 % of the species, but within 100 bases in 12 %.
+
+Each genome was then opened a second time, written from half-way round its circle. The file was the
+same both times for every genome that was opened both times. Three very large genomes, of 190 to
+260 kb, were opened from one of the two starting points only.
+
+In the [two runs of the whole workflow](#annotation-test-runs), the annotation found the same genes,
+introns and proteins, at the same bases, before and after the opening. In *Botrytis cinerea* B05.10
+the contig kept its direction; in *Cordyceps cateniannulata*, `cox1` lay on the − strand, and the
+contig was reversed. In other genomes details can differ: the group of an intron, the pieces of an
+rRNA gene or the end of a tRNA gene, because the filters of cmsearch and tRNAscan-SE, the programs
+that find them, depend on the sequence around a match. A poor gene model can change as well.
+
 ## The annotation of the mitochondrial genome { #annotation }
 
 The nuclear gene predictors cannot annotate a mitochondrial genome: they know neither its genetic
@@ -1099,7 +1213,8 @@ stops.
 
 ### Circular contigs { #annotation-circular }
 
-Position 1 of a circular contig is only where the assembler opened the circle, and a gene can run
+A closed circle begins 50 bases before `cox1`, where a gene is rarely cut, but some circles keep the
+beginning the assembler gave them ([Where a circle begins](#opening)). So a gene can still run
 across it. The tools read a contig as a straight line and would see such a gene as two pieces,
 one at each end. Each circular contig is therefore searched as its sequence followed by a copy of
 its first 50 kb, or of the whole contig when it is shorter: the search sequence. Every gene up to
@@ -1182,6 +1297,7 @@ This is a draft, made by comparison with the genes of other fungi: check it by h
 
 Genome: 1 contig, 82375 bp in total, GC 29.9 %.
   ptg000027l (82375 bp): circular: it is the new assembly of the mitochondrial reads, which Flye closed into a circle.
+    Its beginning: opened 50 bases before cox1: position 45501 of contigs_mitochondrial_chosen.fasta is now position 1.
 Copy number: about 6 copies per nuclear genome (read depth 759x on the mitochondrial genome, against 117x, the median of the other contigs of the draft). A rough figure: the library preparation and, for long reads, the selection of long fragments change it.
 Genetic code: 4 (Mold Mitochondrial; Protozoan Mitochondrial; Coelenterate Mitochondrial; Mycoplasma; Spiroplasma), source: species (Botrytis cinerea).
 
@@ -1248,8 +1364,8 @@ The columns of the tables:
     a few cases just after the intron.
 
     For example, in the B05.10 `hybrid` run of the summary above, the stretch with the ORF in the
-    `nad2` intron runs from 6390 to 8333, across two tRNA genes and the first exon of `nad2`. The
-    intron begins at 6975, so the table gives the ORF from 6975 to 8336, its stop codon included.
+    `nad2` intron runs from 43265 to 45208, across two tRNA genes and the first exon of `nad2`. The
+    intron begins at 43850, so the table gives the ORF from 43850 to 45211, its stop codon included.
     The file `tools/orfs.faa` holds the whole stretches, without the stop codon and under getorf's
     own names.
 
@@ -1384,17 +1500,20 @@ that a contig end may have cut the gene.
   marked or not.
 - **Correct a copy.** When you edit the GenBank file, save it under another name or in another
   folder: a later run can write the original again.
-- **Use them with `contigs_mitochondrial.fasta` only.** `contigs_all.fasta` and the BAM file
-  `contaminants/{sample}_map.bam` hold the mitochondrial contig from before the cut and the second
-  assembly: it can have the same name but other positions. To align RNA-seq reads to the whole
-  genome, join `contigs_mitochondrial.fasta` and `04.annotation/{sample}/contigs_sort.fasta`, the
-  genome of the nuclear genes.
+- **Use them with `contigs_mitochondrial.fasta` only.** Other files hold the mitochondrial contig
+  from before the cut, the second assembly or the opening: `contigs_all.fasta`, the BAM file
+  `contaminants/{sample}_map.bam`, and the cut's and the choice's file in `mitochondria/`,
+  `contigs_mitochondrial_cut.fasta` and `contigs_mitochondrial_chosen.fasta`. The contig often has
+  the same name there, and even the same length, but other positions, and no program notices. To
+  align RNA-seq reads to the whole genome, join `contigs_mitochondrial.fasta` and
+  `04.annotation/{sample}/contigs_sort.fasta`, the genome of the nuclear genes.
 - **Counting RNA-seq reads.** Count the reads on the `CDS` lines and add them up by the attribute
   `gene`. Do not count on the `gene` lines: an ORF inside an intron lies within another gene, so
   its reads would count for both, or for neither. The rRNA and tRNA genes have `exon` lines
   instead. A gene across position 1 loses its reads after position 1, without a message: first
   give its `CDS` lines the positions of its header line in the CDS file, `[exons=...]`.
-- **They are not made for submission.** A database wants a checked annotation in its own format.
+- **They are not made for submission.** A database wants a checked annotation in its own format. The
+  sequence to submit is `contigs_mitochondrial.fasta`.
 
 The files of the 14 annotations described [below](#annotation-test-data) (11 genomes, one of them
 also in 5 pieces, and two runs) were tested with other programs. NCBI's tbl2asn, which checks
@@ -1413,7 +1532,7 @@ larger:
 
 | What you see | Meaning |
 |---|---|
-| A circle | the genome is one contig, read as circular ([Circular contigs](#annotation-circular)). `cox1` is at the top, wherever the assembler opened the circle, so that the maps of several samples can be compared. When `cox1` lies on the − strand, its end is at the top and the genes follow it anticlockwise, so read that map the other way round. Without `cox1`, position 1 is at the top |
+| A circle | the genome is one contig, read as circular ([Circular contigs](#annotation-circular)). Position 1 is at the top and `cox1` right after it, so that the maps of several samples can be compared. A circle that keeps the beginning the assembler gave it has another gene there ([When a contig keeps its beginning](#opening-not)) |
 | Rows instead of a circle | the genome is in several contigs, or in one without evidence that it closes into a circle: the summary says how each contig was read, and why. All rows have the same scale, and a long contig goes on in the next row |
 | The numbers | positions on the contig, in thousands of bases: `50 kbp` is position 50,000 in the tables. On a circle, the mark without a number is position 1 |
 | A coloured block | a gene, or one exon of a gene with introns; a thin grey line joins the exons, and the name stands once, at the longest exon. The colours stand for the groups of genes in the legend |
@@ -1461,14 +1580,11 @@ conda activate gbdraw
         --qualifier_priority workflow/data/mitochondrion/map_names.tsv \
         --resolve_overlaps --feature_overlap_tolerance_bp 10 \
         --block_stroke_width 0 --label_font_size 12 \
-        --display_start_coordinate 45551 \
         --separate_strands --track_type middle \
         --labels out --label_placement radial \
         --circular_track_slot features:features --circular_track_slot ticks:ticks \
         --circular_track_slot gc_content:dinucleotide_content@outer_gap_px=40
     ```
-
-    `45551` is the position at the top: put the `start` of `cox1` in your genes table there.
 
 === "Rows"
 
@@ -1814,20 +1930,23 @@ Each sample keeps these files after the run:
 | `02.assembly/{sample}/mitochondria/mitochondrial_copies.tsv` | yes | one row per mitochondrial contig: what the cut found and did |
 | `02.assembly/{sample}/mitochondria/mitochondrial_self_hits.tsv`, `mitochondrial_nuclear_hits.tsv` | yes | the cut's two BLAST tables |
 | `02.assembly/{sample}/mitochondria/mitochondrial_genetic_code.tsv` | yes | one row: the genetic code of the mitochondrion, and where it came from ([The genetic code table](#the-genetic-code-table)) |
-| `02.assembly/{sample}/mitochondria/contigs_mitochondrial_cut.fasta` | yes, in `longread` and `hybrid` | the cut's mitochondrial contigs, each cut to one copy or as it came |
+| `02.assembly/{sample}/mitochondria/contigs_mitochondrial_cut.fasta` | yes | the cut's mitochondrial contigs, each cut to one copy or as it came |
+| `02.assembly/{sample}/mitochondria/contigs_mitochondrial_chosen.fasta` | yes, in `longread` and `hybrid` | what the choice kept, before the opening |
 | `02.assembly/{sample}/mitochondria/mitochondrial_choice.tsv` | yes, in `longread` and `hybrid` | one row: what the choice kept, and why |
+| `02.assembly/{sample}/mitochondria/mitochondrial_opening.tsv` | yes | one row per mitochondrial contig: where it begins now, and why ([The files](#the-opening-table)) |
 | `02.assembly/{sample}/mitochondria/reassembly/reads_for_assembly.fastq` | yes, in `longread` and `hybrid` | the reads Flye assembled (16 MB for the 82 kb genome of B05.10), so that the second assembly can be repeated by hand ([Using the second assembly yourself](#reassembly-by-hand)) |
 | `02.assembly/{sample}/mitochondria/reassembly/flye/`, `medaka/`, `polypolish/` | yes, in `longread` and `hybrid` | the second assembly: Flye's folder, and the polished assembly where polishing runs |
 | `02.assembly/{sample}/mitochondria/reassembly/hits_between_cut_contigs.tsv`, `self_hits.tsv`, `hits_against_cut.tsv` | yes, in `longread` and `hybrid` | the choice's three BLAST tables, with the columns of the cut's: the cut's file against itself, the second assembly against itself, and the second assembly against the cut's file |
 | `02.assembly/{sample}/contigs_all.fasta` | yes | assembly with the mitochondrion |
 | `02.assembly/{sample}/contigs_final.fasta` | yes | nuclear genome |
-| `02.assembly/{sample}/contigs_mitochondrial.fasta` | yes | the mitochondrial genome: the contigs, each cut to one copy or as it came, or, in `longread` and `hybrid`, the second assembly when it passed its checks |
+| `02.assembly/{sample}/contigs_mitochondrial.fasta` | yes | the mitochondrial genome: the contigs, each cut to one copy or as it came, or, in `longread` and `hybrid`, the second assembly when it passed its checks; a closed circle begins just before `cox1`, where the beginning of that gene is found |
 | `logs/screen_mitochondria_{sample}.log`, `logs/separate_mitochondria_{sample}.log` | yes | counts and errors |
 | `logs/cut_mitochondria_to_one_copy_{sample}.log` | yes | one NOTE line per mitochondrial contig and one WARNING line per flag |
 | `logs/mitochondrial_genetic_code_{sample}.log` | yes | the line with the code, and the WARNING lines of the checks ([Messages](#genetic-code-messages)) |
 | `logs/collect_mitochondrial_reads_{sample}.log`, `logs/subsample_mitochondrial_reads_{sample}.log`, `logs/assemble_mitochondrion_{sample}.log`, `logs/polish_mitochondrion_medaka_{sample}.log`, `logs/polish_mitochondrion_polypolish_{sample}.log` | yes, in `longread` and `hybrid`, where the step runs | read counts, and the tools' own messages |
 | `logs/choose_mitochondrion_{sample}.log` | yes, in `longread` and `hybrid` | the NOTE line, and the WARNING line of the flag |
 | `04.annotation/{sample}/mitochondrion/` | yes | the annotation of the mitochondrial genome: the summary, seven tables, the gene order, the genes in GenBank, GFF3 and FASTA format, the map, and the tools' own files ([The files](#annotation-files)) |
+| `logs/open_mitochondrion_at_cox1_{sample}.log` | yes | the NOTE line of each circle, and miniprot's messages |
 | `logs/annotate_mitochondrion_{sample}.log` | yes | the NOTE line, and a WARNING line for each tool that failed ([Messages](#annotation-messages)) |
 | `logs/draw_mitochondrion_map_{sample}.log` | yes | gbdraw's messages, or why there is no map ([The map](#annotation-map)) |
 
