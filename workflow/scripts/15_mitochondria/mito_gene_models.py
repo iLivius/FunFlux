@@ -31,7 +31,7 @@ introns, and writes the splice-site file miniprot is given.
 #
 # miniprot (Li 2023) aligns protein sequences to a genome and allows introns.
 # FunFlux gives it the protein genes of 295 fungal mitochondrial genomes
-# (MITOS2's reference data, refseq89f). Four problems need care:
+# (MITOS2's reference data, refseq89f). Five problems need care:
 #   1. miniprot's splice model is built for nuclear introns (GT...AG). It is
 #      switched off (-j 0), and instead the splice sites that fit the group I or
 #      group II rule are listed in a file (--spsc); every other place gets a
@@ -50,26 +50,31 @@ introns, and writes the splice-site file miniprot is given.
 #      sensitive model only into an intron of the base model, and only when both
 #      new introns fit a splice rule and the reading frame is kept.
 #   4. The reference proteins differ in length at their two ends, and an aligner
-#      is rewarded for reaching the ends of the reference. It then adds short
-#      exons beyond the real start or stop of the gene. miniprot's bonus for
-#      reaching the ends is switched off (-B 0), and the clean-up below cuts
-#      models at their first in-frame stop codon and drops short end exons that
-#      lie mostly inside an exon of another gene.
+#      is rewarded for reaching the ends of the reference. It then adds exons
+#      beyond the real start or stop of the gene, at a place where a few amino
+#      acids happen to agree. miniprot's bonus for reaching the ends is switched
+#      off (-B 0), and the clean-up below drops a first or last exon that matches
+#      the reference poorly, a short one that lies mostly inside an exon of another
+#      gene, and a short one whose intron fits no splice rule, unless it matches the
+#      reference well. It also cuts a model at a stop codon in its last fifth.
+#   5. Where the genome has a few more codons than the reference protein, miniprot
+#      writes them as a gap in the alignment, inside the exon. A longer stretch it
+#      writes as an intron, because that costs it less. A real intron nearly always
+#      holds a stop codon or shifts the reading frame; a stretch that can be read
+#      through from exon to exon is part of the gene, and the clean-up joins the two
+#      exons.
 #
-# On 11 public mitochondrial genomes (7 Ascomycota, three yeasts and B05.10 among
-# them, 2 Basidiomycota, a Mucoromycete and a chytrid; B05.10 both intact and cut
-# into 5 pieces), compared with their published annotations (the introns of
-# B05.10 with MFannot's annotation of the same sequence), these steps placed 175
-# of the 223 introns exactly, listed 11 introns that are not in the records, and
-# found 150 of the 153 genes. A simpler version of them (the same miniprot 0.14,
-# but run once, without the splice-site file and with miniprot's bonus for
-# reaching the ends of the reference, so without the mini-exons of a second run;
-# simpler rules for the intron borders and the clean-up) placed 154 introns
-# exactly and listed 44 that are not in the records. It also found 150 genes,
-# but not all the same: it missed nad3 of Podospora anserina and counted the
-# rps3 of Agaricus bitorquis, which these steps report as a weak match. The
-# settings were tuned on these genomes, so the numbers may be better than on
-# genomes the steps have not seen.
+# How well the steps do was measured on 745 mitochondrial genomes of fungi, against
+# their published records: the circular ones of NCBI's RefSeq in December 2026 whose
+# title says complete genome or complete sequence, except ten that were set aside for a
+# last test. The proteins of a species were never used on its own genome. The steps found
+# 9,715 of the 9,906 genes that a record lists once (98 %), 80 % of them with exactly the
+# recorded start, end and number of introns. They placed 5,477 of the 8,415 recorded
+# introns (65 %) exactly and another 1,593 within 6 bases, and listed 749 introns that the
+# record of the genome does not have. Not every difference is an error of these steps:
+# at 1,086 of the introns within 6 bases, the place given here fits a splice rule
+# and the recorded one does not. The settings below were chosen on these genomes, so the
+# numbers may be a little better than on others.
 #
 # =============================================================================
 # THE STEPS, IN ORDER
@@ -81,18 +86,19 @@ introns, and writes the splice-site file miniprot is given.
 #                            of the reference protein that aligned
 #   choose_alignments()      keeps one alignment per gene for the whole genome:
 #                            the best-scoring one among the references of normal
-#                            length (0.7 to 1.3 times the median of the gene; a
-#                            longer "protein" is usually an exon joined to an
-#                            intron's ORF in the reference data)
+#                            length (0.7 to 1.3 times the median of the gene; some
+#                            of the longer ones are the gene joined to the ORF of
+#                            one of its introns)
 #   build_models()           turns the chosen alignments into GeneModels: the
-#                            intron borders refined, then the clean-up
+#                            intron borders refined, then the clean-up (clean_up()
+#                            lists its steps)
 #   borrow_mini_exons()      adds the mini-exons of the sensitive models
 #   finish_models()          checks the start and stop codons and records whether
 #                            each end of the gene is known, flags models that may
 #                            be cut by the end of a linear contig, and marks weak
 #                            matches (identity x share of the reference aligned
-#                            below WEAK_MATCH): these are reported but not counted
-#                            as genes
+#                            below WEAK_MATCH, for the nad genes WEAK_MATCH_NAD):
+#                            these are reported but not counted as genes
 #
 # Coordinates. Everything here works on the "search sequence" of a contig: the
 # contig itself, or, for a circular contig, the contig followed by a copy of its
@@ -128,13 +134,9 @@ PRODUCTS = {
 }
 CORE_GENES = list(PRODUCTS)
 
-# The miniprot settings of the two runs (mito_annotation.py starts them).
+# The miniprot settings of the two runs (mito_annotation.py starts them). One more, the
+# longest intron to look for, depends on the genome: longest_intron_option() below gives it.
 #   -j 0         no built-in splice model (it is made for nuclear GT...AG introns)
-#   -G 5000      the longest intron miniprot looks for: 5 kb instead of its default,
-#                200 kb. It is not a hard limit: the longest intron of the test
-#                genomes, 5.8 kb in the cob gene of Agaricus bitorquis, was still
-#                aligned whole, with its borders one base from those of the record
-#                (which fit neither splice rule).
 #   -B 0         no bonus for reaching the ends of the reference protein, which
 #                otherwise adds short exons beyond the real ends of a gene
 #   -J           the penalty for opening an intron: miniprot's own 29 for the base
@@ -142,8 +144,19 @@ CORE_GENES = list(PRODUCTS)
 #   --spsc0      the penalty for an intron end at a place that fits neither splice
 #                rule (-7 is miniprot's default; -15 in the sensitive run, so that
 #                its cheaper introns still keep to the splice rules)
-BASE_RUN_OPTIONS = ["-j", "0", "-G", "5000", "-B", "0", "-J", "29", "--spsc0=-7"]
-SENSITIVE_RUN_OPTIONS = ["-j", "0", "-G", "5000", "-B", "0", "-J", "12", "--spsc0=-15"]
+BASE_RUN_OPTIONS = ["-j", "0", "-B", "0", "-J", "29", "--spsc0=-7"]
+SENSITIVE_RUN_OPTIONS = ["-j", "0", "-B", "0", "-J", "12", "--spsc0=-15"]
+
+# The longest intron miniprot looks for, in bases: 5 kb, and 15 kb in a mitochondrial genome of
+# at least 100 kb (miniprot's own default is 200 kb). In the records of the 745 test genomes, 80
+# of the 97 introns longer than 5 kb lie in the 128 genomes of that size. The further miniprot
+# may look, the more long introns it finds, but the more often it also adds a false exon far
+# from the gene. In these 128 genomes, 15 kb instead of 5 kb placed 123 more introns at the
+# recorded place or within 6 bases of it, for 52 more that are not in the record. In the
+# smaller genomes, it would have placed 29 more, for 99 more that are not in the record.
+LONGEST_INTRON = 5000
+LARGE_GENOME = 100000
+LONGEST_INTRON_IN_LARGE_GENOME = 15000
 
 # A reference protein is used only when its length is within these fractions of
 # the median length of all reference proteins of its gene.
@@ -153,24 +166,48 @@ LENGTH_FILTER = (0.7, 1.3)
 MAX_SLIDE = 12
 
 # A gap between two exons shorter than this is not a group I or II intron (their
-# conserved core alone is longer); clean_up() joins it when the frame allows.
+# conserved core alone is longer). clean_up() joins the two exons when the gap can be
+# read through, and flags it otherwise. A longer gap that can be read through is joined
+# too, because a real intron nearly always holds a stop codon or shifts the reading frame:
+# of the 8,260 introns of this length or more in the records of the 745 test genomes, only
+# 31 can be read through, and 30 of these fit no splice rule. Of the 121 gaps joined for
+# this in the test genomes, about 1 in 6 is not coding in the record, so the flag asks
+# for a look.
 MIN_INTRON = 150
 
 # A first or last exon shorter than this that lies mostly inside an exon of another
 # gene (at least half of its bases shared) is taken to be borrowed from that gene
 # and dropped. A shared base or two is not enough, because neighbouring genes can
-# overlap a little: in five of the test genomes the stop codon TAA of nad4L shares
-# its last base with the start codon ATG of nad5 (TAATG), and in three of them
-# (and in the model these steps build for Botrytis cinerea B05.10) the last exon
-# of nad4L, 31 bp long after an intron, touches nad5 by that base.
+# overlap a little: in many genomes the stop codon TAA of nad4L shares its last base
+# with the start codon ATG of nad5 (TAATG), and where nad4L has an intron, its last exon
+# is mostly only 31 bp long.
 BORROWED_EXON = 60
 
-# A first or last exon shorter than this, cut off from the rest of the gene by an
-# intron that fits neither splice rule, is taken to be added by the alignment and
-# dropped. On the 11 test genomes, 5 of the 11 end exons that are not in the
-# records were like this, and none of the 119 real ones (every real end exon under
-# 100 bp had an intron that fits a rule).
+# A first or last exon that matches the reference protein poorly is taken to be added by the
+# alignment and dropped. Each pair is one limit: an exon that matches fewer amino acids of the
+# reference than the first number, and less than the second number (a share) of them
+# identically. The first pair is for exons so short that a few amino acids agree by chance. The
+# last one matters for a gene cut by the end of a contig: miniprot then aligns the missing part
+# of the protein to something else, and such a false exon can be longer.
+# In the 745 test genomes, 545 of the exons dropped for it are not in the records, 32 overlap
+# an exon of the record, and 6 are in the records.
+POOR_END_EXONS = [(8, 0.90), (50, 0.60), (150, 0.30)]
+
+# No exon is dropped when the exons left would hold less than this share of the amino acids
+# that matched identically. In a short gene, such as atp8 with its 48 amino acids, the gene
+# itself can lie below the limits above.
+MATCH_TO_KEEP = 0.5
+
+# A first or last exon shorter than this (in bases), cut off from the rest of the gene by an
+# intron that fits neither splice rule, is dropped as well. It is kept when it matches the
+# reference protein well on its own: at least GOOD_END_EXON_LENGTH amino acids of it, and at
+# least the share GOOD_END_EXON_IDENTITY of them identically. Some cox3 genes, for example, end
+# with an exon of about 20 amino acids, mostly after an intron that fits no rule. (Of the
+# exons dropped in the test genomes, 51 are not in the records and 2 are; of the 41 kept
+# because they match well, 24 are in the records.)
 UNSPLICED_END_EXON = 100
+GOOD_END_EXON_LENGTH = 15
+GOOD_END_EXON_IDENTITY = 0.70
 
 # A model is cut at its first in-frame stop codon only when that stop lies in the
 # last part of the gene (after this share of the coding sequence). An earlier
@@ -182,9 +219,11 @@ TRIM_AFTER = 0.8
 MAX_MINI_EXON = 30
 
 # How far _fix_ends() looks for a start codon (codons upstream, then downstream)
-# and for a stop codon (codons downstream).
+# and for a stop codon (codons downstream); for rps3 the search upstream has no limit.
+# Preferring an ATG up to 20 codons downstream to another start codon at the model's
+# start put 139 genes of the test genomes on the recorded start, and took 28 off it.
 START_SEARCH_UP = 30
-START_SEARCH_DOWN = 10
+START_SEARCH_DOWN = 20
 STOP_SEARCH = 100
 
 # Where a linear contig may have cut off the start or the end of a gene (_cut_ends()),
@@ -192,28 +231,35 @@ STOP_SEARCH = 100
 # are those of an intron. Their codons can look like a start or a stop by chance. So no
 # start codon is looked for at a cut start, and a stop codon only this many codons on at
 # a cut end. (A gene that counts as cut can also be whole, and only shorter than its
-# reference protein; its stop codon then lies close by.) Both rules were tested on 12
-# public genomes, each cut at random places 70 times:
-#   at 1004 cut starts, looking for ATG found the real start 43 times, always of the same
-#   two genes. But 67 more models got false amino acids from the intron, and 139 lost
-#   real ones to an ATG inside the gene.
-#   at 721 cut ends, the real stop codon was there 65 times, always of the same three
-#   genes and within 5 codons. Looking that far gave false amino acids to 16 more models
-#   than not looking at all; looking up to 100 codons on, as for other genes, to 83 more,
-#   and it found no other real stop codon.
+# reference protein; its stop codon then lies close by.) Both rules were tested on 320
+# public genomes, each cut three times, into 3, 5 and 8 pieces at random places:
+#   at 1,119 cut starts, looking for a start codon as in other genes found the recorded
+#   start 28 more times. But 214 more models got false amino acids from the intron, and
+#   156 lost real ones to an ATG inside the gene.
+#   at 779 cut ends, looking up to 100 codons on, as in other genes, found the recorded
+#   stop codon 21 more times, but gave false amino acids to 60 more models.
 STOP_SEARCH_CUT = 5
 
 # On a linear contig, a model this close to an end may be cut by it.
 EDGE = 100
 
-# A model whose identity times the share of its reference that aligned is below
-# this is a weak match, not a gene. On the 11 test genomes, the nad genes miniprot
-# "found" in budding yeasts that have none scored 0.14 to 0.19, and every real
-# gene but one at least 0.29 (the exception, the rps3 of Agaricus bitorquis at
-# 0.20, of which only the second half of the reference protein aligned). A weak
-# match stays in the genes table, with status weak_match, but is not counted as a
-# gene.
+# A model whose identity times the share of its reference that aligned (before the clean-up
+# dropped any exon) is below this is a weak match, not a gene. A nad gene needs a little
+# more, because miniprot "finds" pieces of them in yeasts that have none: in the test genomes
+# these chance matches reached 0.30, and every real nad gene but one 0.315 or more. (Of a gene
+# cut by a contig end only a part can align, so the higher limit does not hold for it.) The
+# limits also cost a few real genes of the test genomes: 5 of the 377 of rps3, which is
+# little conserved, one nad6 and one cox3. A weak match stays in the genes table, with
+# status weak_match, but is not counted as a gene.
 WEAK_MATCH = 0.25
+WEAK_MATCH_NAD = 0.31
+
+
+def longest_intron_option(genome_length):
+    """miniprot's option for the longest intron (-G), for a mitochondrial genome of this length."""
+    longest = LONGEST_INTRON_IN_LARGE_GENOME if genome_length >= LARGE_GENOME else LONGEST_INTRON
+    return ["-G", str(longest)]
+
 
 COMPLEMENT = str.maketrans("ACGTRYKMSWBDHVNacgtrykmswbdhvn", "TGCAYRMKSWVHDBNtgcayrmkswvhdbn")
 
@@ -303,6 +349,16 @@ def fits_splice_rule(sequence, strand, start, end):
 # READING MINIPROT
 # =============================================================================
 @dataclass
+class ExonMatch:
+    """One CDS line of miniprot: an exon, and the stretch of the reference protein it matches."""
+    start: int
+    end: int
+    reference_from: int       # the first and the last amino acid of the reference it matches
+    reference_to: int
+    identity: float           # the share of them that is identical, 0 to 1
+
+
+@dataclass
 class Alignment:
     """One miniprot alignment of a reference protein to a contig."""
     alignment_id: str
@@ -316,6 +372,7 @@ class Alignment:
     reference_to: int
     reference_length: int
     pieces: list = field(default_factory=list)   # [(start, end)] of the CDS pieces
+    matches: list = field(default_factory=list)  # one ExonMatch per CDS line
 
     @property
     def start(self):
@@ -331,11 +388,14 @@ def read_miniprot_gff(path, reference_lengths):
 
     miniprot writes one mRNA line per alignment, with the reference protein and
     the stretch of it that aligned in its Target attribute, and one CDS line per
-    exon. reference_lengths gives the length of every reference protein (from the
+    exon, with the stretch that this exon matches and how well: the ExonMatch
+    records, which the clean-up reads.
+    reference_lengths gives the length of every reference protein (from the
     reference FASTA).
     """
     alignments = {}
     pieces = {}
+    matches = {}
     with open(path) as handle:
         for line in handle:
             if line.startswith("#"):
@@ -360,18 +420,27 @@ def read_miniprot_gff(path, reference_lengths):
                     reference_length=reference_lengths.get(reference, 0),
                 )
             elif fields[2] == "CDS":
-                pieces.setdefault(attributes["Parent"], []).append((int(fields[3]), int(fields[4])))
+                start, end = int(fields[3]), int(fields[4])
+                target = attributes["Target"].split()
+                pieces.setdefault(attributes["Parent"], []).append((start, end))
+                match = ExonMatch(start, end, reference_from=int(target[1]), reference_to=int(target[2]),
+                                  identity=float(attributes.get("Identity", "0")))
+                matches.setdefault(attributes["Parent"], []).append(match)
     result = []
     for alignment_id, alignment in alignments.items():
         alignment.pieces = merge_touching(pieces.get(alignment_id, []))
+        alignment.matches = matches.get(alignment_id, [])
         if alignment.pieces:
             result.append(alignment)
     return result
 
 
 def merge_touching(intervals):
-    """Sort intervals and join those that overlap or touch (miniprot splits an
-    exon at a frameshift into two CDS lines that touch)."""
+    """Sort intervals and join those that overlap or touch.
+
+    In the sensitive run an intron costs miniprot less than a frameshift, so it can write a
+    frameshift inside an exon as an "intron" of about 0 bases: two CDS lines that touch or
+    overlap. In the base run a frameshift stays inside one CDS line."""
     merged = []
     for start, end in sorted(intervals):
         if merged and start <= merged[-1][1] + 1:
@@ -435,20 +504,31 @@ class GeneModel:
     exons: list               # [(start, end)], sorted along the + strand
     reference: str
     identity: float
-    reference_from: int
-    reference_to: int
+    reference_from: int       # the first and the last amino acid of the reference that aligned to
+    reference_to: int         # the exons; the clean-up sets both again (_update_reference_range())
     reference_length: int
     flags: list = field(default_factory=list)   # plain sentences for the check column
     mini_exons: int = 0       # how many exons borrow_mini_exons() added
     status: str = "complete"  # complete, partial or weak_match
     contig_length: int = 0    # the contig's own length, for the positions in the flags
-    # The clean-up dropped the exon where the gene began (_drop_end_exon()), so the beginning of
-    # the gene is not certain. mito_opening.py reads it.
-    first_exon_dropped: bool = False
+    exon_matches: list = field(default_factory=list)   # one ExonMatch per CDS line of miniprot
+    joined_gaps: list = field(default_factory=list)    # [(start, end, flag)] of _join_gaps()
     # Whether the gene really starts and ends where the model does. finish_models() sets both,
     # and the GenBank, GFF3 and FASTA files mark an end that is not known (mito_files.py).
     start_known: bool = True  # it starts with ATG, and no contig end may have cut off its start
     end_known: bool = True    # it ends with a stop codon, and no contig end may have cut off its end
+
+    def __post_init__(self):
+        # Python runs this once, right after a GeneModel is made, so before the clean-up drops
+        # any exon. It keeps which stretch of the reference the whole alignment covers, and
+        # which share of the reference that is. _cut_ends() (was the gene cut by a contig end?)
+        # and finish_models() (is the match a weak one?) go by the whole alignment: where an exon
+        # was dropped, the gene is mostly whole all the same and only differs from the reference.
+        # (Of 2,041 genes cut by a contig end in the tests, 15 were called complete for this
+        # reason, because the missing part had matched a false exon.)
+        self.aligned_from = self.reference_from
+        self.aligned_to = self.reference_to
+        self.aligned_share = self.coverage
 
     @property
     def start(self):
@@ -460,7 +540,7 @@ class GeneModel:
 
     @property
     def coverage(self):
-        """The share of the reference protein that aligned (0 to 1)."""
+        """The share of the reference protein that the exons match (0 to 1)."""
         if self.reference_length <= 0:
             return 0.0
         return (self.reference_to - self.reference_from + 1) / self.reference_length
@@ -540,6 +620,7 @@ def build_models(chosen, sequences, code, contig_lengths=None):
             reference_to=alignment.reference_to,
             reference_length=alignment.reference_length,
             contig_length=contig_length,
+            exon_matches=alignment.matches,
         )
     # The clean-up of one model looks at the exons of the others; it sees them as
     # they were before any clean-up, so that the order of the genes does not matter.
@@ -561,11 +642,12 @@ def refine_intron_borders(sequence, exons, strand, code):
       2. it slides within the window of places that give the same spliced
          sequence (at most MAX_SLIDE bases each way), to the nearest place that
          fits group I, else group II;
-      3. it moves by up to 3 bases to a place that fits, if the joined exons
+      3. it moves by up to 4 bases to a place that fits, if the joined exons
          then translate with no more internal stop codons than before (none
          added; a stop elsewhere in the model, from another problem, does not
-         block the move). miniprot sometimes puts the border one codon off where
-         the protein is not conserved.
+         block the move). miniprot sometimes puts the border a few bases off where
+         the protein is not conserved. (Allowing 4 bases instead of 3 put 51 more
+         introns of the test genomes exactly on the recorded place.)
     """
     length = len(sequence)
     if strand == "+":
@@ -588,7 +670,7 @@ def refine_intron_borders(sequence, exons, strand, code):
             # The internal stop codons of the model as it stands (the last codon,
             # where the stop belongs, is not counted).
             stops_now = _internal_stops(text, refined, code)
-            for k in (1, -1, 2, -2, 3, -3):
+            for k in (1, -1, 2, -2, 3, -3, 4, -4):
                 if not _fits(text, start + k, end + k):
                     continue
                 trial = [list(exon) for exon in refined]
@@ -658,24 +740,36 @@ def clean_up(model, exons_before, sequence, code):
       1. a first or last exon shorter than BORROWED_EXON that lies mostly inside
          another gene's exon is dropped (miniprot borrowed it to reach the end of
          the reference);
-      2. a first or last exon shorter than UNSPLICED_END_EXON whose intron is
-         long enough to be one (MIN_INTRON) but fits neither splice rule is
-         dropped, again and again while the new end exon is like it;
+      2. a first or last exon next to a gap of at least MIN_INTRON is dropped when it
+         matches the reference poorly (POOR_END_EXONS). It is also dropped when it is
+         short (UNSPLICED_END_EXON) and the gap fits neither splice rule, unless it
+         matches the reference well (GOOD_END_EXON_LENGTH, GOOD_END_EXON_IDENTITY).
+         The same goes for the exon that is then the end exon, until one is kept. An
+         exon that holds most of the match is never dropped (MATCH_TO_KEEP);
       3. the model is cut at its first in-frame stop codon, when that stop lies
          in the last part of the gene (TRIM_AFTER);
-      4. gaps between exons shorter than MIN_INTRON are joined when that keeps
-         the frame and adds no stop codon, and flagged otherwise;
-      5. the start is moved to a start codon and the end to a stop codon.
+      4. two exons are joined when the gap between them can be read through: it keeps
+         the frame, and it holds no stop codon and no gap of the assembly (10 N or more
+         in a row). Any other gap shorter than MIN_INTRON is flagged;
+      5. the start is moved to a start codon and the end to a stop codon;
+      6. reference_from and reference_to are set to the stretch of the reference that aligned
+         to the exons of the finished model. This comes last, because the start of rps3 can
+         move back over an exon that step 2 had dropped.
     When steps 1 or 2 drop the exon where the gene starts, the new first exon
     is trimmed so that the reading frame stays that of the alignment; when all
     its bases (1 or 2) belong to a codon begun in the dropped exon, it is
     dropped as well, and flagged (_drop_end_exon).
+    Step 2 comes before step 4, so it also drops a poorly matching end exon behind a gap
+    that can be read through. That is on purpose: a false last exon can lie in the ORF
+    of an intron, and many of these ORFs are read on from the exon before the intron.
+    Joined first, the ORF would become a part of the protein.
     """
     _drop_borrowed_end_exons(model, exons_before)
-    _drop_unspliced_end_exons(model, sequence)
+    _drop_false_end_exons(model, sequence)
     _trim_at_first_stop(model, sequence, code)
-    _join_short_gaps(model, sequence, code)
+    _join_gaps(model, sequence, code)
     _fix_ends(model, sequence, code)
+    _update_reference_range(model)
 
 
 def _drop_borrowed_end_exons(model, exons_before):
@@ -719,23 +813,78 @@ def _drop_borrowed_end_exons(model, exons_before):
             _drop_end_exon(model, (start, end))
 
 
-def _drop_unspliced_end_exons(model, sequence):
-    # The exons in the gene's own order: the first is where the gene starts.
-    changed = True
-    while changed and len(model.exons) >= 2:
-        changed = False
-        in_order = model.exons if model.strand == "+" else list(reversed(model.exons))
-        for side, exon, neighbour in (("first", in_order[0], in_order[1]), ("last", in_order[-1], in_order[-2])):
-            intron_start = min(exon[1], neighbour[1]) + 1
-            intron_end = max(exon[0], neighbour[0]) - 1
-            short_exon = exon[1] - exon[0] + 1 < UNSPLICED_END_EXON
-            long_gap = intron_end - intron_start + 1 >= MIN_INTRON
-            if short_exon and long_gap and not fits_splice_rule(sequence, model.strand, intron_start, intron_end):
-                model.flags.append(f"{side} exon {model.place(exon[0], exon[1])} dropped "
-                                   "(its intron fits no splice rule)")
-                _drop_end_exon(model, exon)
-                changed = True
+def _drop_false_end_exons(model, sequence):
+    """Drop the first and the last exons that the alignment added to reach the ends of the
+    reference (step 2 of clean_up(), which gives the rules).
+
+    First from the start of the gene inwards, then from its end inwards, one exon at a time,
+    until an exon is kept. Each dropped exon gets a flag that says why.
+    """
+    _amino_acids, identical_in_all = _match_of(model, model.exons)
+    for side in ("first", "last"):
+        while len(model.exons) >= 2:
+            # The exons in the gene's own order: the first is where the gene starts.
+            in_order = model.exons if model.strand == "+" else list(reversed(model.exons))
+            if side == "first":
+                exon, neighbour = in_order[0], in_order[1]
+            else:
+                exon, neighbour = in_order[-1], in_order[-2]
+            why = _why_false_end_exon(model, exon, neighbour, identical_in_all, sequence)
+            if why is None:
                 break
+            model.flags.append(f"{side} exon {model.place(exon[0], exon[1])} dropped ({why})")
+            _drop_end_exon(model, exon)
+
+
+def _why_false_end_exon(model, exon, neighbour, identical_in_all, sequence):
+    """Why an end exon is taken to be a false one, in words; None when it is kept.
+
+    neighbour is the exon next to it; identical_in_all is how many amino acids of all exons
+    were identical to the reference before any was dropped. How well the exon matches the
+    reference is read from miniprot's own line for it (_match_of()). An exon without such a
+    line is neither a poor nor a good match: its intron alone decides.
+    """
+    intron_start = min(exon[1], neighbour[1]) + 1
+    intron_end = max(exon[0], neighbour[0]) - 1
+    if intron_end - intron_start + 1 < MIN_INTRON:
+        return None
+    # Never drop the exon that holds most of the match.
+    others = [other for other in model.exons if other != exon]
+    _amino_acids, identical_in_others = _match_of(model, others)
+    if identical_in_others < MATCH_TO_KEEP * identical_in_all:
+        return None
+
+    good_match = False
+    amino_acids, identical = _match_of(model, [exon])
+    if amino_acids:
+        identity = identical / amino_acids
+        for length, lowest_identity in POOR_END_EXONS:
+            if amino_acids < length and identity < lowest_identity:
+                return f"only {100 * identity:.0f} % of its amino acids are identical to the reference"
+        good_match = amino_acids >= GOOD_END_EXON_LENGTH and identity >= GOOD_END_EXON_IDENTITY
+    short = exon[1] - exon[0] + 1 < UNSPLICED_END_EXON
+    if short and not good_match and not fits_splice_rule(sequence, model.strand, intron_start, intron_end):
+        return "its intron fits no splice rule"
+    return None
+
+
+def _matches_in(model, exons):
+    # The entries of model.exon_matches that lie in these exons. miniprot gives one for each of
+    # its exons, so an exon that _join_gaps() made from two has two.
+    return [match for match in model.exon_matches
+            if any(match.end >= start and match.start <= end for start, end in exons)]
+
+
+def _match_of(model, exons):
+    # How well these exons match the reference protein: how many amino acids of it they match,
+    # and how many of these are identical. (0, 0) when miniprot gave no line for them.
+    amino_acids = 0
+    identical = 0
+    for match in _matches_in(model, exons):
+        matched = match.reference_to - match.reference_from + 1
+        amino_acids += matched
+        identical += matched * match.identity
+    return amino_acids, identical
 
 
 def _drop_end_exon(model, exon):
@@ -756,7 +905,6 @@ def _drop_end_exon(model, exon):
     model.exons = [e for e in model.exons if e != exon]
     if exon != five_prime or not model.exons:
         return
-    model.first_exon_dropped = True
     skip = (3 - (exon[1] - exon[0] + 1) % 3) % 3
     while skip:
         # The exon where the gene now starts.
@@ -775,6 +923,17 @@ def _drop_end_exon(model, exon):
                            f"({new_length} bp, part of a codon begun in the dropped exon)")
         model.exons.remove((new_start, new_end))
         skip -= new_length
+
+
+def _update_reference_range(model):
+    """Set reference_from and reference_to to the stretch of the reference protein that aligned
+    to the exons of the model. The opening before cox1 reads them (mito_opening.py: was the
+    beginning of the gene found?), and the column reference_aligned of the genes table. An
+    exon that was cut at a stop codon counts with its whole match."""
+    matches = _matches_in(model, model.exons)
+    if matches:
+        model.reference_from = min(match.reference_from for match in matches)
+        model.reference_to = max(match.reference_to for match in matches)
 
 
 def _trim_at_first_stop(model, sequence, code):
@@ -814,8 +973,10 @@ def _trim_at_first_stop(model, sequence, code):
     model.flags.append("cut at its first stop codon in frame: check the end")
 
 
-def _join_short_gaps(model, sequence, code):
-    # Read on the gene's own strand, from its start (a - strand gene is turned into
+def _join_gaps(model, sequence, code):
+    # A gap that can be read through is not an intron, however long it is: it keeps the reading
+    # frame and holds no stop codon, so the gene simply has more codons there than the reference.
+    # The gap is read on the gene's own strand, from its start (a - strand gene is turned into
     # the coordinates of the reverse complement, and back at the end), so that the
     # exons joined so far always begin at the gene's start and translate in its
     # reading frame. Read along the + strand, a - strand gene would be read from its
@@ -827,14 +988,33 @@ def _join_short_gaps(model, sequence, code):
         text, exons = reverse_complement(sequence), to_reverse(model.exons, length)
     joined = [list(exons[0])]
     for start, end in exons[1:]:
-        gap = start - joined[-1][1] - 1
+        last_base = joined[-1][1]
+        gap = start - last_base - 1
+        # Read the gap in the frame of the gene. The exons so far can end inside a codon (begun
+        # holds its bases), and the last codon of the gap can end in the next exon (rest: how many
+        # bases it takes from there).
+        coding = "".join(text[a - 1:b] for a, b in joined)
+        begun = coding[len(coding) - len(coding) % 3:]
+        rest = (3 - (len(begun) + gap) % 3) % 3
+        codons = begun + text[last_base:start - 1 + rest]
+        holds_stop = "*" in code.translate(codons)
+        # A run of 10 N or more is a gap of the assembly: what lies there is not known, so the
+        # gene is not read through it. Fewer are unclear bases.
+        assembly_gap = "N" * 10 in codons
+        if gap % 3 == 0 and not holds_stop and not assembly_gap:
+            joined[-1][1] = end
+            if gap < MIN_INTRON:
+                why = "too short for an intron"
+            else:
+                why = "it can be read through, so probably not an intron: check by hand"
+            flag = f"{gap} bp gap between two exons joined ({why})"
+            model.flags.append(flag)
+            place = (last_base + 1, start - 1)
+            if model.strand == "-":
+                place = to_reverse([place], length)[0]
+            model.joined_gaps.append((*place, flag))
+            continue
         if gap < MIN_INTRON:
-            trial = [tuple(e) for e in joined[:-1]] + [(joined[-1][0], end)]
-            protein = code.translate("".join(text[a - 1:b] for a, b in trial))
-            if gap % 3 == 0 and "*" not in protein[:-1]:
-                joined[-1][1] = end
-                model.flags.append(f"{gap} bp gap between two exons joined (too short for an intron)")
-                continue
             model.flags.append(f"{gap} bp gap between two exons kept: check by hand")
         joined.append([start, end])
     joined = [tuple(e) for e in joined]
@@ -845,14 +1025,16 @@ def _fix_ends(model, sequence, code):
     """Move the start to a start codon and the end to a stop codon.
 
     Read on the gene's own strand. Start: when the model does not start with
-    ATG, look upstream (up to START_SEARCH_UP codons, never across a stop codon)
-    for ATG. Nearly every fungal mitochondrial gene starts with ATG, so an ATG
-    in frame just upstream is preferred even to another start codon of the
-    genetic code at the model's start (code 4 allows eight, TTA and ATT among
-    them, and an alignment that stops a few codons short often ends on one).
-    When there is no such ATG and the model's first codon is no start codon at
-    all, look upstream for the other start codons, then downstream
-    (START_SEARCH_DOWN codons, within the first exon) for ATG.
+    ATG, look for ATG upstream (up to START_SEARCH_UP codons, never across a stop
+    codon), then downstream (up to START_SEARCH_DOWN codons, within the first exon).
+    Of the genes in the records of 745 fungi, 93 % start with ATG (of cox1, 76 %), so an
+    ATG in frame close by is preferred even to another start codon of the genetic code at
+    the model's start (code 4 allows eight, TTA and ATT among them, and an alignment often
+    begins on one by chance). When there is no such ATG and the model's first codon is no
+    start codon at all, look upstream for the other start codons. rps3 is treated
+    apart: its first part is so little conserved that the alignment often begins well
+    inside the gene. It starts at the first ATG of its open reading frame, however far
+    upstream that lies (_first_atg_of_frame()).
     End: extend the last exon codon by codon (up to STOP_SEARCH codons) to the
     next stop codon. Without one, the model ends with its last whole codon (a last
     exon of 1 or 2 bases holds none, and stays as it is).
@@ -863,14 +1045,18 @@ def _fix_ends(model, sequence, code):
     Where a linear contig may have cut off the start of the gene (_cut_ends()), no
     start codon is looked for. Where it may have cut off the end of the gene, a stop
     codon is looked for only within STOP_SEARCH_CUT codons. The comment on that
-    setting says why.
+    setting says why. A gene can also begin right at a contig end, with only its first few
+    amino acids missing (_begins_at_contig_end()). When its reading frame is open up to
+    that end, the real start may lie on another contig, and no ATG is looked for
+    downstream, as that would cut off real amino acids.
     """
     length = len(sequence)
     # Only a circular contig is searched with a copy of its first bases added, so a
     # search sequence as long as the contig itself means a linear contig.
-    start_cut, end_cut = False, False
+    start_cut, end_cut, at_contig_end = False, False, False
     if length == model.contig_length:
         start_cut, end_cut = _cut_ends(model, model.contig_length)
+        at_contig_end = _begins_at_contig_end(model, model.contig_length)
     # A gene close to position 1 of a circle is looked at in the copy, moved there by the length
     # of the contig, and moved back at the end when it still lies in the copy as a whole.
     moved_by = model.contig_length if _reaches_position_1(model, length) else 0
@@ -883,17 +1069,26 @@ def _fix_ends(model, sequence, code):
     # The first codon is read from the spliced exons: a first exon of 1 or 2 bases
     # holds only part of it.
     first_codon = "".join(text[a - 1:b] for a, b in exons)[:3]
+    if model.gene == "rps3" and not start_cut:
+        earlier = _first_atg_of_frame(text, first, code)
+        if earlier is not None:
+            exons[0][0] = first = earlier
+            first_codon = "ATG"
+            model.flags.append("start moved to the first ATG of the reading frame")
     if first_codon != "ATG" and not start_cut:
         chosen = _upstream_start(text, first, {"ATG"}, code)
+        # The codons between the contig end and the gene; a stop codon among them closes the frame.
+        codons_before = text[(first - 1) % 3:first - 1]
+        open_to_contig_end = at_contig_end and "*" not in code.translate(codons_before)
+        if chosen is None and not open_to_contig_end:
+            for k in range(1, START_SEARCH_DOWN + 1):
+                position = first + 3 * k
+                # The whole ATG must lie in the first exon.
+                if text[position - 1:position + 2] == "ATG" and position + 2 <= exons[0][1]:
+                    chosen = position
+                    break
         if chosen is None and first_codon not in code.starts:
             chosen = _upstream_start(text, first, code.starts, code)
-            if chosen is None:
-                for k in range(1, START_SEARCH_DOWN + 1):
-                    position = first + 3 * k
-                    # The whole ATG must lie in the first exon.
-                    if text[position - 1:position + 2] == "ATG" and position + 2 <= exons[0][1]:
-                        chosen = position
-                        break
         if chosen is not None:
             exons[0][0] = chosen
             model.flags.append("start moved to a start codon")
@@ -916,6 +1111,13 @@ def _fix_ends(model, sequence, code):
         exons = to_reverse(exons, length)
     if moved_by and exons[0][0] > model.contig_length:
         exons = [(start - moved_by, end - moved_by) for start, end in exons]
+    elif moved_by:
+        # The gene crosses position 1 now and stays in the copy. What is known of its exons and
+        # of its joined gaps moves with it.
+        for match in model.exon_matches:
+            match.start += moved_by
+            match.end += moved_by
+        model.joined_gaps = [(start + moved_by, end + moved_by, flag) for start, end, flag in model.joined_gaps]
     model.exons = exons
 
 
@@ -927,11 +1129,15 @@ def _reaches_position_1(model, length):
     sequence, length bases long, they stand right before the copy of the contig's first
     bases. So _fix_ends() looks at such a gene in that copy; without this, a cox1 that begins
     a few bases after position 1 could be given a start codon too far into the gene. The copy
-    must hold the whole gene and the bases searched after it.
+    must hold the whole gene and the bases searched after it. The search for the first ATG of
+    rps3 has no limit, so on the + strand rps3 is looked at in the copy wherever it lies. On
+    the - strand that search runs to the right and reaches the copy by itself; moved there,
+    the gene would have too few bases behind it.
     """
     circular = 0 < model.contig_length < length
     reach = 3 * max(START_SEARCH_UP, STOP_SEARCH)
-    return circular and model.start <= reach and model.end + model.contig_length + reach <= length
+    close_to_1 = model.start <= reach or (model.gene == "rps3" and model.strand == "+")
+    return circular and close_to_1 and model.end + model.contig_length + reach <= length
 
 
 def _cut_ends(model, contig_length):
@@ -939,21 +1145,31 @@ def _cut_ends(model, contig_length):
     may have cut off the end of the gene: (start cut, end cut).
 
     That is so when more than 10 % of the reference protein did not align on that side
-    of the gene, and the contig stops close by (within one intron, up to 5 kb, plus
-    EDGE): the missing part may then lie on another contig.
+    of the gene, and the contig stops close by (within one intron of LONGEST_INTRON, 5 kb,
+    plus EDGE): the missing part may then lie on another contig. The 5 kb also hold in a
+    large genome, where longer introns are looked for: with 15 kb, the tests called 48 more
+    whole genes cut, and found only 11 more of the genes that really were cut.
     """
-    missing_start = model.reference_from - 1
-    missing_end = model.reference_length - model.reference_to
+    missing_start = model.aligned_from - 1
+    missing_end = model.reference_length - model.aligned_to
     to_left = model.start - 1
     to_right = contig_length - model.end
     # The start of a + strand gene faces the contig's start; that of a - strand
     # gene, the contig's end.
     from_gene_start = to_left if model.strand == "+" else to_right
     from_gene_end = to_right if model.strand == "+" else to_left
-    reach = 5000 + EDGE
+    reach = LONGEST_INTRON + EDGE
     start_cut = missing_start > 0.1 * model.reference_length and from_gene_start <= reach
     end_cut = missing_end > 0.1 * model.reference_length and from_gene_end <= reach
     return start_cut, end_cut
+
+
+def _begins_at_contig_end(model, contig_length):
+    """Whether a gene on a linear contig begins within EDGE bases of the contig end it faces,
+    while the reference protein begins earlier: the first few amino acids of the gene may
+    then lie on another contig."""
+    before_gene = model.start - 1 if model.strand == "+" else contig_length - model.end
+    return before_gene < EDGE and model.reference_from > 1
 
 
 def _upstream_start(text, first, wanted, code):
@@ -971,6 +1187,21 @@ def _upstream_start(text, first, wanted, code):
         if codon in wanted:
             return position
     return None
+
+
+def _first_atg_of_frame(text, first, code):
+    """The ATG furthest upstream of position first, in frame, before the reading frame is
+    closed by a stop codon, a gap of N or the start of the sequence; None when there is none."""
+    found = None
+    position = first - 3
+    while position >= 1:
+        codon = text[position - 1:position + 2]
+        if codon in code.stops or "N" in codon:
+            break
+        if codon == "ATG":
+            found = position
+        position -= 3
+    return found
 
 
 # =============================================================================
@@ -1027,6 +1258,11 @@ def borrow_mini_exons(base_models, sensitive_models, sequences, code):
             i += 1
         if model.mini_exons:
             model.exons = exons
+            # A gap that _join_gaps() had closed can lie in a stretch that is an intron now. Its
+            # flag no longer holds, and goes.
+            for start, end, flag in model.joined_gaps:
+                if not any(exon_start < start and end < exon_end for exon_start, exon_end in exons):
+                    model.flags.remove(flag)
             word = "mini-exon" if model.mini_exons == 1 else "mini-exons"
             model.flags.append(f"{model.mini_exons} {word} of at most {MAX_MINI_EXON} bp added from the sensitive alignment")
 
@@ -1068,8 +1304,7 @@ def finish_models(models, sequences, contig_lengths, circular, code):
             # contig end can also be a methionine inside the gene, even with little missing: it
             # is taken for that when the reference protein begins earlier.
             start_cut, end_cut = _cut_ends(model, contig_length)
-            before_gene = model.start - 1 if model.strand == "+" else contig_length - model.end
-            if start_cut or (before_gene < EDGE and model.reference_from > 1):
+            if start_cut or _begins_at_contig_end(model, contig_length):
                 model.start_known = False
             if end_cut:
                 model.end_known = False
@@ -1077,10 +1312,16 @@ def finish_models(models, sequences, contig_lengths, circular, code):
             if reasons:
                 model.status = "partial"
                 model.flags.append("may be cut by the contig end (partial gene): " + ", ".join(reasons))
-        if model.identity * model.coverage < WEAK_MATCH:
+        # A weak match is told by the whole alignment, with the exons that the clean-up dropped.
+        # Of a gene cut by a contig end only a part can align, so the higher limit of the nad
+        # genes does not hold for it.
+        limit = WEAK_MATCH
+        if model.gene.startswith("nad") and model.status != "partial":
+            limit = WEAK_MATCH_NAD
+        if model.identity * model.aligned_share < limit:
             model.status = "weak_match"
-            model.flags.insert(0, f"weak match only (identity {model.identity:.2f}, "
-                                  f"{100 * model.coverage:.0f} % of the reference aligned): "
+            model.flags.insert(0, f"weak match only (the whole alignment: identity {model.identity:.2f}, "
+                                  f"{100 * model.aligned_share:.0f} % of the reference): "
                                   "probably not a real gene, or a poor model of a divergent one")
 
 
@@ -1095,10 +1336,10 @@ def _partial_reasons(model, contig_length):
         reasons.append("it reaches the end of the contig")
     start_cut, end_cut = _cut_ends(model, contig_length)
     if start_cut:
-        missing = model.reference_from - 1
+        missing = model.aligned_from - 1
         reasons.append(f"the first {missing} amino acids of the reference did not align")
     if end_cut:
-        missing = model.reference_length - model.reference_to
+        missing = model.reference_length - model.aligned_to
         reasons.append(f"the last {missing} amino acids of the reference did not align")
     return reasons
 

@@ -12,33 +12,51 @@ where Biopython is not installed. They cover:
                          end is not translated
   2. the splice rules    group I and group II borders on both strands, and the
                          lines of miniprot's splice-site file
-  3. reading miniprot    the alignments of a GFF3 file, with touching CDS lines
+  3. miniprot            the longest intron to look for; reading the alignments
+                         of a GFF3 file, with touching CDS lines
                          joined; the choice of one alignment per gene
   4. intron borders      an intron miniprot put one base off slides back to the
                          place that fits the group I rule, on either strand, also
                          when the move changes the spliced sequence and the
-                         model holds a stop codon elsewhere
+                         model holds a stop codon elsewhere; it moves by four
+                         bases, not by five
   5. the clean-up        an end exon across an intron that fits no rule is
                          dropped, and the reading frame is kept when it was the
                          gene's first exon, also across an exon of one or two
-                         bases; a short end exon inside another gene's exon is
+                         bases; an end exon that matches the reference poorly is
+                         dropped although its intron fits a rule, but never the
+                         exon that holds most of the match (counted before any
+                         exon was dropped), and one that
+                         matches it well is kept although its intron fits none;
+                         a short end exon inside another gene's exon is
                          dropped, one that only touches it is kept, and of two
                          short end exons inside each other only the shorter
                          goes; a gene is cut at a stop codon near its end, and
-                         a false last exon that gave this stop codon goes; a
-                         start codon is found upstream, ATG before any
-                         other start codon, and the first codon is read across a
+                         a false last exon that gave this stop codon goes; the
+                         start codon is an ATG upstream, else an ATG up to 20
+                         codons downstream, else another start codon upstream;
+                         rps3 starts at the first ATG of its reading frame; the
+                         first codon is read across a
                          splice junction; the end is extended to the next stop
                          codon; where the end of a linear contig cuts a gene,
                          no start codon is looked for, and only a near stop
-                         codon is taken; on a circle both searches go round
+                         codon is taken; a gene that begins right at a contig
+                         end keeps its first amino acids; on a circle both
+                         searches go round
                          position 1; a gap of N ends both searches; without
-                         a stop codon the gene ends on a whole codon; a short
-                         gap is joined in the gene's own reading frame, also on
-                         the - strand
+                         a stop codon the gene ends on a whole codon; a gap that
+                         can be read through is joined in the gene's own reading
+                         frame, also on the - strand and however long it is, but
+                         not across a gap of the assembly
   6. mini-exons          a 12-base exon of the sensitive run is taken into an
-                         intron of the base run when both new introns fit a rule
-  7. the final checks    weak matches; genes that may be cut by a contig end; a
+                         intron of the base run when both new introns fit a rule;
+                         the flag of a joined gap goes when the gap is gone, and
+                         stays when it is not, also when the gene has moved across
+                         position 1
+  7. the final checks    weak matches, with a higher limit for the nad genes, but
+                         not for one cut by a contig end;
+                         genes that may be cut by a contig end, but not because
+                         the clean-up dropped a false exon; a
                          start codon other than ATG; bases that are not a whole
                          number of codons; whether each end of a gene is known;
                          a model left wholly in the copy of a circular contig's
@@ -169,6 +187,11 @@ ctg1\tminiprot\tCDS\t901\t1200\t120\t-\t0\tParent=MP000002;Rank=1;Identity=0.400
 """
 
 
+@pytest.mark.parametrize("genome_length, longest", [(99999, "5000"), (100000, "15000")])
+def test_longer_introns_are_looked_for_in_a_large_genome(genome_length, longest):
+    assert gm.longest_intron_option(genome_length) == ["-G", longest]
+
+
 def test_miniprot_gff_gives_one_alignment_per_mrna_with_touching_pieces_joined(tmp_path):
     path = tmp_path / "miniprot.gff"
     path.write_text(GFF, encoding="utf-8")
@@ -181,6 +204,8 @@ def test_miniprot_gff_gives_one_alignment_per_mrna_with_touching_pieces_joined(t
     # The two CDS lines that touch (101-250, 251-300) are one exon.
     assert cox3.pieces == [(101, 300), (351, 400)]
     assert (cox3.reference_from, cox3.reference_to, cox3.reference_length) == (1, 100, 100)
+    # Which amino acids of the reference each CDS line matches, and how well.
+    assert cox3.matches[-1] == gm.ExonMatch(351, 400, 67, 100, 0.95)
     assert nad1.gene == "nad1" and nad1.strand == "-" and nad1.pieces == [(901, 1200)]
 
 
@@ -266,6 +291,15 @@ def test_a_border_one_base_off_moves_although_the_model_has_a_stop_elsewhere():
     assert refined == [(1, 30), (231, 290)]
 
 
+@pytest.mark.parametrize("off, refined", [(4, [(1, 30), (231, 290)]), (5, [(1, 35), (236, 290)])])
+def test_a_border_moves_by_up_to_four_bases(off, refined):
+    """The intron 31-230 fits the group I rule, but miniprot put it 4 or 5 bases further
+    right. Exon 2 starts with AAAAA where the intron starts with CCCCC, so the intron
+    cannot slide freely, and the place that fits is 4 or 5 bases away."""
+    sequence = set_bases("C" * 290, {1: "ATG", 30: "T", 230: "G", 231: "AAAAA", 288: "TAA"})
+    assert gm.refine_intron_borders(sequence, [(1, 30 + off), (231 + off, 290)], "+", CODE4) == refined
+
+
 # =============================================================================
 # 5. The clean-up
 # =============================================================================
@@ -276,10 +310,9 @@ def test_a_short_end_exon_across_an_intron_that_fits_no_rule_is_dropped():
     of the reference. The flag gives its place."""
     sequence = "C" * 800
     gene = model([(1, 400), (701, 740)])
-    gm._drop_unspliced_end_exons(gene, sequence)
+    gm._drop_false_end_exons(gene, sequence)
     assert gene.exons == [(1, 400)]
     assert gene.flags == ["last exon 701-740 dropped (its intron fits no splice rule)"]
-    assert not gene.first_exon_dropped
 
 
 def test_dropping_the_first_exon_keeps_the_reading_frame():
@@ -290,15 +323,13 @@ def test_dropping_the_first_exon_keeps_the_reading_frame():
     first exon 561-600 is dropped, and the next exon ends at 298 instead of 300."""
     sequence = "C" * 700
     plus = model([(1, 40), (300, 500)])
-    gm._drop_unspliced_end_exons(plus, sequence)
+    gm._drop_false_end_exons(plus, sequence)
     assert plus.exons == [(302, 500)]
     assert plus.flags == ["first exon 1-40 dropped (its intron fits no splice rule)"]
-    assert plus.first_exon_dropped
     minus = model([(100, 300), (561, 600)], strand="-")
-    gm._drop_unspliced_end_exons(minus, sequence)
+    gm._drop_false_end_exons(minus, sequence)
     assert minus.exons == [(100, 298)]
     assert minus.flags == ["first exon 561-600 dropped (its intron fits no splice rule)"]
-    assert minus.first_exon_dropped
 
 
 def test_an_exon_of_one_or_two_bases_after_the_dropped_first_exon_goes_too():
@@ -310,17 +341,17 @@ def test_an_exon_of_one_or_two_bases_after_the_dropped_first_exon_goes_too():
     start, the high end. Each exon dropped this way gets a flag of its own."""
     sequence = "C" * 900
     two_bases = model([(1, 40), (300, 301), (500, 700)])
-    gm._drop_unspliced_end_exons(two_bases, sequence)
+    gm._drop_false_end_exons(two_bases, sequence)
     assert two_bases.exons == [(500, 700)]
     assert two_bases.flags == [
         "first exon 1-40 dropped (its intron fits no splice rule)",
         "exon 300-301 dropped with it (2 bp, part of a codon begun in the dropped exon)"]
     one_base = model([(1, 40), (300, 300), (500, 700)])
-    gm._drop_unspliced_end_exons(one_base, sequence)
+    gm._drop_false_end_exons(one_base, sequence)
     assert one_base.exons == [(501, 700)]
     assert one_base.flags[-1] == "exon 300-300 dropped with it (1 bp, part of a codon begun in the dropped exon)"
     minus = model([(100, 300), (499, 500), (761, 800)], strand="-")
-    gm._drop_unspliced_end_exons(minus, sequence)
+    gm._drop_false_end_exons(minus, sequence)
     assert minus.exons == [(100, 300)]
     assert minus.flags[-1] == "exon 499-500 dropped with it (2 bp, part of a codon begun in the dropped exon)"
 
@@ -328,8 +359,96 @@ def test_an_exon_of_one_or_two_bases_after_the_dropped_first_exon_goes_too():
 def test_an_end_exon_whose_intron_fits_a_rule_is_kept():
     sequence = set_bases("C" * 800, {400: "T", 700: "G"})
     gene = model([(1, 400), (701, 740)])
-    gm._drop_unspliced_end_exons(gene, sequence)
+    gm._drop_false_end_exons(gene, sequence)
     assert gene.exons == [(1, 400), (701, 740)]
+
+
+@pytest.mark.parametrize("amino_acids, identity, kept", [
+    (30, 0.40, False),        # a poor match: dropped, although the intron fits the group I rule
+    (30, 0.60, True),
+    (50, 0.40, True),         # 50 amino acids that match by 40 %: a divergent gene, not a chance match
+    (49, 0.59, False),        # just below both limits, and just at one of them
+    (50, 0.59, True),
+    (49, 0.60, True),
+    (7, 0.89, False),         # a few amino acids agree by chance: they have to match nearly perfectly
+    (7, 0.90, True),
+    (8, 0.89, True),
+    (149, 0.29, False),       # a longer exon must match worse than that to be dropped
+    (149, 0.30, True),
+    (150, 0.29, True),
+])
+@pytest.mark.parametrize("strand", ["+", "-"])
+def test_an_end_exon_that_matches_poorly_is_dropped_although_its_intron_fits(strand, amino_acids, identity, kept):
+    """The last exon (701-850) follows an intron that fits the group I rule (T at 400, G at
+    700). What decides is how well the exon matches the reference on its own."""
+    sequence, exons = set_bases("C" * 900, {400: "T", 700: "G"}), [(1, 400), (701, 850)]
+    if strand == "-":
+        sequence, exons = gm.reverse_complement(sequence), gm.to_reverse(exons, 900)
+    gene = model(exons, strand=strand)
+    first, last = (exons if strand == "+" else exons[::-1])
+    gene.exon_matches = [gm.ExonMatch(*first, 1, 133, 0.9), gm.ExonMatch(*last, 134, 133 + amino_acids, identity)]
+    gm._drop_false_end_exons(gene, sequence)
+    assert (last in gene.exons) == kept and first in gene.exons
+    if not kept:
+        assert gene.flags[0].endswith(f"dropped (only {100 * identity:.0f} % of its amino acids are identical to the reference)")
+
+
+@pytest.mark.parametrize("strand", ["+", "-"])
+def test_the_exon_that_holds_most_of_the_match_is_never_dropped(strand):
+    """A short gene, as atp8: the gene itself is the first exon, 44 amino acids that match by 59 %.
+    The second exon, 10 amino acids that match by 50 %, was added by the alignment. Both lie
+    below the limits. Without the first, only 5 of the 31 identical amino acids would be left."""
+    exons = [(101, 232), (701, 730)]
+    if strand == "-":
+        exons = gm.to_reverse(exons, 900)
+    gene = model(exons, strand=strand, gene="atp8")
+    first, second = exons if strand == "+" else exons[::-1]
+    gene.exon_matches = [gm.ExonMatch(*first, 1, 44, 0.59), gm.ExonMatch(*second, 45, 54, 0.50)]
+    gm._drop_false_end_exons(gene, "C" * 900)
+    assert gene.exons == [first]
+
+
+def test_what_is_left_is_compared_with_the_match_before_any_exon_was_dropped():
+    """Both end exons match poorly (29 % of 110 amino acids, 32 identical); the exon between them
+    holds 50 identical ones, less than half of all 114. The first exon goes, the last stays."""
+    gene = model([(1, 330), (1001, 1150), (2001, 2330)], reference_to=270, reference_length=270)
+    gene.exon_matches = [gm.ExonMatch(1, 330, 1, 110, 0.29), gm.ExonMatch(1001, 1150, 111, 160, 1.0),
+                         gm.ExonMatch(2001, 2330, 161, 270, 0.29)]
+    gm._drop_false_end_exons(gene, "C" * 2500)
+    assert gene.exons == [(1001, 1150), (2001, 2330)]
+
+
+@pytest.mark.parametrize("amino_acids, identity, kept", [
+    (20, 0.90, True),         # the short last exon of cox3, for example
+    (20, 0.65, False),
+    (14, 0.90, False),
+])
+def test_an_end_exon_that_matches_well_is_kept_although_its_intron_fits_no_rule(amino_acids, identity, kept):
+    gene = model([(1, 400), (701, 760)])
+    # miniprot had put the border two bases further on; the match still belongs to this exon.
+    gene.exon_matches = [gm.ExonMatch(1, 400, 1, 133, 0.9), gm.ExonMatch(703, 760, 134, 133 + amino_acids, identity)]
+    gm._drop_false_end_exons(gene, "C" * 800)
+    assert gene.exons == ([(1, 400), (701, 760)] if kept else [(1, 400)])
+
+
+@pytest.mark.parametrize("strand", ["+", "-"])
+def test_the_match_with_the_reference_ends_where_the_exons_left_end(strand):
+    """Three exons that match amino acids 1-8, 9-140 and 150-170 of the reference. The first and
+    the last match poorly and are dropped: the model then matches amino acids 9-140, and that
+    is what the opening before cox1 and the genes table read. What the whole alignment covered
+    stays known."""
+    exons = [(1, 24), (301, 700), (1001, 1063)]
+    if strand == "-":
+        exons = gm.to_reverse(exons, 1100)
+    gene = model(exons, strand=strand, reference_from=1, reference_to=170, reference_length=170)
+    in_order = exons if strand == "+" else exons[::-1]
+    gene.exon_matches = [gm.ExonMatch(*in_order[0], 1, 8, 0.2), gm.ExonMatch(*in_order[1], 9, 140, 0.9),
+                         gm.ExonMatch(*in_order[2], 150, 170, 0.3)]
+    gm._drop_false_end_exons(gene, "C" * 1100)
+    gm._update_reference_range(gene)
+    assert len(gene.exons) == 1
+    assert (gene.reference_from, gene.reference_to) == (9, 140)
+    assert (gene.aligned_from, gene.aligned_to, gene.aligned_share) == (1, 170, 1.0)
 
 
 def test_a_short_end_exon_inside_an_exon_of_another_gene_is_dropped():
@@ -345,7 +464,7 @@ def test_a_short_end_exon_inside_an_exon_of_another_gene_is_dropped():
 
 
 def test_a_short_end_exon_that_only_touches_the_next_gene_is_kept():
-    """As nad4L and nad5 in three of the test genomes: the last exon of nad4L (31
+    """As nad4L and nad5 in many genomes: the last exon of nad4L (31
     bases, 701-731) ends in the stop codon TAA, and its last base (731) is also
     the first base of the start codon of nad5. One shared base is not borrowing,
     so the exon stays."""
@@ -451,6 +570,28 @@ def test_an_atg_upstream_is_preferred_to_another_start_codon_at_the_model_start(
     assert "start moved to a start codon" not in gene.flags
 
 
+@pytest.mark.parametrize("atg_at, start", [(73, 73), (76, 13)])      # 20 codons downstream, and 21
+def test_an_atg_downstream_is_preferred_to_another_start_codon(atg_at, start):
+    """The model starts with TTG (13-15), a start codon of code 4; no ATG lies upstream."""
+    sequence = set_bases("C" * 300, {13: "TTG", atg_at: "ATG", 208: "TAA"})
+    gene = model([(13, 210)])
+    gm._fix_ends(gene, sequence, CODE4)
+    assert gene.exons == [(start, 210)]
+
+
+def test_rps3_starts_at_the_first_atg_of_its_reading_frame():
+    """The alignment begins with ATG at 601. Its reading frame is open from the stop codon at 7
+    on, and the first ATG in it is at 13. Another gene keeps the ATG of the alignment."""
+    sequence = set_bases("C" * 900, {7: "TAA", 13: "ATG", 301: "ATG", 601: "ATG", 898: "TAA"})
+    rps3 = model([(601, 900)], gene="rps3")
+    gm._fix_ends(rps3, sequence, CODE4)
+    assert rps3.exons == [(13, 900)]
+    assert rps3.flags == ["start moved to the first ATG of the reading frame"]
+    cob = model([(601, 900)], gene="cob")
+    gm._fix_ends(cob, sequence, CODE4)
+    assert cob.exons == [(601, 900)]
+
+
 def test_the_first_codon_is_read_across_the_splice_junction():
     """The first exon is one base, A (302), and the second starts with TG (500):
     the spliced gene starts with ATG, so its start stays. An ATG upstream (293)
@@ -501,6 +642,35 @@ def test_no_start_codon_is_looked_for_at_a_cut_start(strand, position, codon):
     changes = {position: codon, 598: "TAA"}
     assert ends_after_fixing(strand, changes) == (position, 600)
     assert ends_after_fixing(strand, changes, reference_from=40) == (301, 600)
+
+
+@pytest.mark.parametrize("strand", ["+", "-"])
+@pytest.mark.parametrize("bases_before, codon_before, reference_from, start", [
+    (99, "CCC", 5, 100),      # the first four amino acids may lie on another contig: nothing is cut off
+    (99, "TAA", 5, 112),      # a stop codon before the gene: it begins on this contig, at the ATG 4 codons on
+    (99, "CCC", 1, 112),      # the whole reference protein aligned
+    (100, "CCC", 5, 113),     # not that close to the contig end
+])
+def test_a_gene_right_at_a_contig_end_keeps_its_first_amino_acids(strand, bases_before, codon_before, reference_from, start):
+    """The gene does not begin with ATG, and one lies four codons inside it. The linear contig
+    begins that many bases before the gene (on the - strand it ends there)."""
+    contig = "C" * (bases_before - 3) + codon_before + "C" * 12 + "ATG" + "C" * 282 + "TAA" + "C" * 6000
+    exons = [(bases_before + 1, bases_before + 300)]
+    if strand == "-":
+        contig, exons = gm.reverse_complement(contig), gm.to_reverse(exons, len(contig))
+    gene = model(exons, strand=strand, contig_length=len(contig), reference_from=reference_from)
+    gm._fix_ends(gene, contig, CODE4)
+    fixed = gene.exons if strand == "+" else gm.to_reverse(gene.exons, len(contig))
+    assert fixed == [(start, bases_before + 300)]
+
+
+@pytest.mark.parametrize("bases_before, start", [(97, 110), (98, 111), (99, 112)])
+def test_the_codons_before_a_gene_at_a_contig_end_are_read_in_its_frame(bases_before, start):
+    """The stop codon right before the gene closes the frame, however many bases lie before it."""
+    contig = "C" * (bases_before - 3) + "TAA" + "C" * 12 + "ATG" + "C" * 282 + "TAA" + "C" * 6000
+    gene = model([(bases_before + 1, bases_before + 300)], contig_length=len(contig), reference_from=5)
+    gm._fix_ends(gene, contig, CODE4)
+    assert gene.exons == [(start, bases_before + 300)]
 
 
 @pytest.mark.parametrize("strand", ["+", "-"])
@@ -604,25 +774,28 @@ def test_a_gene_on_a_circular_contig_is_never_cut():
 def test_a_short_gap_that_keeps_the_frame_is_joined():
     sequence = set_bases("C" * 200, {1: "ATG", 198: "TAA"})
     gene = model([(1, 90), (103, 200)])
-    gm._join_short_gaps(gene, sequence, CODE4)
+    gm._join_gaps(gene, sequence, CODE4)
     assert gene.exons == [(1, 200)]
     assert gene.flags == ["12 bp gap between two exons joined (too short for an intron)"]
 
 
-def test_a_short_gap_of_a_minus_strand_gene_is_judged_in_the_gene_frame():
-    """A - strand gene of three exons, written here on its own strand: ATGCC
-    (1-5), a 200-base intron, exon 2 (206-235) starting TAAC, a 12-base gap, and
-    exon 3 (248-278) ending with the stop TAA. In the gene's frame exon 2 starts
-    with the third base of codon 2 (CCT), so its TAA is not a stop, and joining
-    the gap keeps the frame. Read from exon 2's first base, as a reading along
-    the + strand would, TAA would be a stop and the gap would be left open."""
-    own_strand = ("ATGCC" + "C" * 200 + "TAAC" + "C" * 26 + "C" * 12 + "C" * 28 + "TAA" + "C" * 22)
-    length = len(own_strand)
-    sequence = gm.reverse_complement(own_strand)
-    gene = model(gm.to_reverse([(1, 5), (206, 235), (248, 278)], length), strand="-")
-    gm._join_short_gaps(gene, sequence, CODE4)
-    assert gene.exons == gm.to_reverse([(1, 5), (206, 278)], length)
-    assert gene.flags == ["12 bp gap between two exons joined (too short for an intron)"]
+@pytest.mark.parametrize("gap, stop, joined", [
+    (300, None, True),        # a multiple of three, no stop codon: the gene has more codons here
+    (300, 151, False),        # a stop codon in frame: an intron
+    (301, None, False),       # the reading frame would break
+])
+def test_a_long_gap_that_can_be_read_through_is_not_an_intron(gap, stop, joined):
+    changes = {1: "ATG"}
+    if stop is not None:
+        changes[stop] = "TAA"
+    sequence = set_bases("C" * 1000, changes)
+    gene = model([(1, 90), (91 + gap, 690 + gap)])
+    gm._join_gaps(gene, sequence, CODE4)
+    if joined:
+        assert gene.exons == [(1, 690 + gap)]
+        assert gene.flags == ["300 bp gap between two exons joined (it can be read through, so probably not an intron: check by hand)"]
+    else:
+        assert gene.exons == [(1, 90), (91 + gap, 690 + gap)] and gene.flags == []
 
 
 # =============================================================================
@@ -650,6 +823,38 @@ def test_a_mini_exon_that_would_shift_the_frame_is_not_taken():
     assert base["cox3"].exons == [(1, 30), (400, 450)]
 
 
+@pytest.mark.parametrize("strand", ["+", "-"])
+def test_the_flag_of_a_joined_gap_stays_when_the_mini_exon_lies_elsewhere(strand):
+    """As in the test of the joined gap that is gone, but here the exon that holds the gap stays
+    whole (1-240) in the sensitive model as well."""
+    sequence = set_bases("C" * 700, {1: "ATG", 240: "T", 301: "TAA", 399: "G", 411: "T", 600: "G", 698: "TAA"})
+    base_exons, sensitive_exons = [(1, 30), (181, 240), (601, 700)], [(1, 240), (400, 411), (601, 700)]
+    if strand == "-":
+        sequence = gm.reverse_complement(sequence)
+        base_exons, sensitive_exons = gm.to_reverse(base_exons, 700), gm.to_reverse(sensitive_exons, 700)
+    gene = model(base_exons, strand=strand)
+    gm._join_gaps(gene, sequence, CODE4)
+    gm.borrow_mini_exons({"cox3": gene}, {"cox3": model(sensitive_exons, strand=strand)}, {"ctg1": sequence}, CODE4)
+    assert gene.exons == sensitive_exons
+    assert [flag[:29] for flag in gene.flags] == ["150 bp gap between two exons ", "1 mini-exon of at most 30 bp "]
+
+
+def test_the_flag_of_a_joined_gap_stays_when_the_gene_moves_across_position_1():
+    """A circle of 5000 bases. The ATG of the gene lies at 4996, five bases before position 1, so the
+    gene is written in the copy of the first bases. The joined gap (92-301) moves with it: the
+    mini-exon added further on (1001-1012) does not touch it."""
+    contig = set_bases("C" * 5000, {4996: "ATG", 390: "T", 701: "TAA", 1000: "G", 1012: "T", 1500: "G", 1799: "TAA"})
+    search = contig + contig
+    base = model([(2, 91), (302, 390), (1501, 1801)], contig_length=5000)
+    sensitive = model([(2, 91), (302, 390), (1001, 1012), (1501, 1801)], contig_length=5000)
+    for gene in (base, sensitive):
+        gm._join_gaps(gene, search, CODE4)
+        gm._fix_ends(gene, search, CODE4)
+    gm.borrow_mini_exons({"cox3": base}, {"cox3": sensitive}, {"ctg1": search}, CODE4)
+    assert base.exons == [(4996, 5390), (6001, 6012), (6501, 6801)]
+    assert base.flags[0].startswith("210 bp gap between two exons joined")
+
+
 # =============================================================================
 # 7. The final checks
 # =============================================================================
@@ -660,7 +865,50 @@ def test_a_weak_match_is_marked_and_flagged_first():
     gene = model([(1, 300)], identity=0.4, reference_from=1, reference_to=50, reference_length=100)
     gm.finish_models({"cox3": gene}, {"ctg1": sequence}, {"ctg1": 300}, {"ctg1": True}, CODE4)
     assert gene.status == "weak_match"
-    assert gene.flags[0].startswith("weak match only (identity 0.40, 50 % of the reference aligned)")
+    assert gene.flags[0].startswith("weak match only (the whole alignment: identity 0.40, 50 % of the reference): ")
+
+
+@pytest.mark.parametrize("gene_name, status", [("nad2", "weak_match"), ("cox3", "complete")])
+def test_a_nad_gene_needs_a_better_match(gene_name, status):
+    """0.28: more than WEAK_MATCH (0.25), less than WEAK_MATCH_NAD (0.31), as the pieces miniprot
+    finds of nad genes in yeasts that have none."""
+    sequence = set_bases("C" * 300, {1: "ATG", 298: "TAA"})
+    gene = model([(1, 300)], gene=gene_name, identity=0.28)
+    gm.finish_models({gene_name: gene}, {"ctg1": sequence}, {"ctg1": 300}, {"ctg1": True}, CODE4)
+    assert gene.status == status
+
+
+def test_a_nad_gene_cut_by_a_contig_end_needs_no_better_match():
+    """Only a part of a cut gene can align, so its match is weaker although the gene is real. The
+    same 0.28 as above, on a linear contig that ends right after the gene."""
+    sequence = set_bases("C" * 300, {1: "ATG"})
+    gene = model([(1, 300)], gene="nad2", identity=0.7, reference_to=40)
+    gm.finish_models({"nad2": gene}, {"ctg1": sequence}, {"ctg1": 300}, {"ctg1": False}, CODE4)
+    assert gene.status == "partial"
+
+
+def test_a_dropped_exon_does_not_make_a_gene_partial():
+    """The reference aligned from its amino acid 1 on, but the clean-up dropped the false first
+    exon, amino acids 1-20. The gene lies near the start of a linear contig. Nothing says that the
+    contig cut it: it is complete, and its start codon is looked for as in any whole gene."""
+    sequence = set_bases("C" * 1000, {470: "ATG", 798: "TAA"})
+    gene = model([(101, 160), (500, 800)], contig_length=1000)
+    gene.exon_matches = [gm.ExonMatch(101, 160, 1, 20, 0.2), gm.ExonMatch(500, 800, 21, 100, 0.9)]
+    gm.clean_up(gene, {}, sequence, CODE4)
+    gm.finish_models({"cox3": gene}, {"ctg1": sequence}, {"ctg1": 1000}, {"ctg1": False}, CODE4)
+    assert gene.exons == [(470, 800)] and gene.reference_from == 21
+    assert gene.status == "complete" and gene.start_known
+
+
+def test_a_dropped_last_exon_does_not_make_a_gene_partial():
+    """The same at the end of the gene: amino acids 81-100 matched a false last exon."""
+    sequence = set_bases("C" * 1000, {101: "ATG", 431: "TAA"})
+    gene = model([(101, 400), (801, 860)], contig_length=1000)
+    gene.exon_matches = [gm.ExonMatch(101, 400, 1, 80, 0.9), gm.ExonMatch(801, 860, 81, 100, 0.2)]
+    gm.clean_up(gene, {}, sequence, CODE4)
+    gm.finish_models({"cox3": gene}, {"ctg1": sequence}, {"ctg1": 1000}, {"ctg1": False}, CODE4)
+    assert gene.exons == [(101, 433)] and gene.reference_to == 80
+    assert gene.status == "complete" and gene.end_known
 
 
 def test_a_gene_at_the_end_of_a_linear_contig_may_be_partial():
@@ -814,3 +1062,160 @@ def test_coding_sequence_reads_a_minus_strand_gene_from_its_start():
     sequence = "TTACCCCAT"          # the reverse complement is ATGGGGGTAA
     assert gm.coding_sequence(sequence, [(1, 9)], "-") == "ATGGGGTAA"
     assert gm.coding_sequence("ATGAAACCCTAA", [(1, 3), (7, 12)], "+") == "ATGCCCTAA"
+
+
+def built_model(sequence, exons, strand="+", gene="cox3"):
+    """The finished model of one gene, made from a miniprot alignment as the annotation makes it.
+    exons: [((start, end), first and last amino acid of the reference, identity)], in the order of the gene."""
+    pieces = sorted(place for place, _first, _last, _identity in exons)
+    aligned = gm.Alignment(alignment_id="a", reference=f"{gene}|r1|Sp", gene=gene, contig="ctg1", strand=strand,
+                           score=100, identity=0.8, reference_from=exons[0][1], reference_to=exons[-1][2],
+                           reference_length=exons[-1][2], pieces=pieces,
+                           matches=[gm.ExonMatch(*place, first, last, identity) for place, first, last, identity in exons])
+    models = gm.build_models({gene: aligned}, {"ctg1": sequence}, CODE4)
+    gm.finish_models(models, {"ctg1": sequence}, {"ctg1": len(sequence)}, {"ctg1": True}, CODE4)
+    return models[gene]
+
+
+def test_the_clean_up_reads_how_well_miniprot_matched_each_exon():
+    """From the alignment to the finished model. Exons 1 (1-90) and 2 (391-690) are parted by
+    a gap that can be read through, so they are one exon. The last exon (1001-1090) follows an
+    intron that fits the group I rule (T at 690, G at 1000), but only 12 of its 30 amino acids are
+    those of the reference: it is dropped. The gene then ends at the next stop codon (694-696)."""
+    sequence = set_bases("C" * 1200, {1: "ATG", 690: "T", 694: "TAA", 1000: "G", 1088: "TAA"})
+    gene = built_model(sequence, [((1, 90), 1, 30, 0.9), ((391, 690), 31, 130, 0.9), ((1001, 1090), 131, 160, 0.4)])
+    assert gene.exons == [(1, 696)]
+    assert gene.flags == ["last exon 1001-1090 dropped (only 40 % of its amino acids are identical to the reference)",
+                          "300 bp gap between two exons joined (it can be read through, so probably not an intron: check by hand)",
+                          "end extended to the next stop codon"]
+    assert (gene.reference_from, gene.reference_to) == (1, 130)
+
+
+def test_the_match_with_the_reference_is_kept_when_the_start_lies_across_position_1():
+    """A circle of 3000 bases. The gene aligned from base 11 on, its ATG lies nine bases before
+    position 1, and its false last exon is dropped. The gene is then written in the copy of the
+    first bases, but the match must still end where that of the first exon ends."""
+    contig = set_bases("C" * 3000, {2993: "ATG", 308: "TAA"})
+    gene = model([(11, 310), (801, 830)], contig_length=3000)
+    gene.exon_matches = [gm.ExonMatch(11, 310, 1, 90, 0.9), gm.ExonMatch(801, 830, 91, 100, 0.1)]
+    gm.clean_up(gene, {}, contig + contig[:2500], CODE4)
+    assert gene.exons == [(2993, 3310)]
+    assert (gene.reference_from, gene.reference_to) == (1, 90)
+
+
+def test_a_dropped_exon_that_lies_in_rps3_again_counts_for_the_reference():
+    """The first exon (301-360, amino acids 1-20) matches poorly and is dropped. But the reading
+    frame is open from its ATG on, so rps3 starts there after all, and holds the exon again."""
+    sequence = set_bases("C" * 1000, {301: "ATG", 898: "TAA"})
+    gene = model([(301, 360), (601, 900)], gene="rps3", reference_to=120, reference_length=120)
+    gene.exon_matches = [gm.ExonMatch(301, 360, 1, 20, 0.2), gm.ExonMatch(601, 900, 21, 120, 0.9)]
+    gm.clean_up(gene, {}, sequence, CODE4)
+    assert gene.exons == [(301, 900)]
+    assert (gene.reference_from, gene.reference_to) == (1, 120)
+
+
+def test_a_weak_match_is_judged_by_the_whole_alignment():
+    """The clean-up dropped all exons but one, which matches amino acids 1-20 of 100. Identity 0.6
+    times 0.2 would be a weak match; the whole alignment (0.6 times 1.0) is none."""
+    sequence = set_bases("C" * 1000, {1: "ATG", 58: "TAA"})
+    gene = model([(1, 60), (601, 720)], identity=0.6)
+    gene.exon_matches = [gm.ExonMatch(1, 60, 1, 20, 0.9), gm.ExonMatch(601, 720, 61, 100, 0.3)]
+    gm._drop_false_end_exons(gene, sequence)
+    gm._update_reference_range(gene)
+    gm.finish_models({"cox3": gene}, {"ctg1": sequence}, {"ctg1": 1000}, {"ctg1": True}, CODE4)
+    assert (gene.exons, gene.reference_to) == ([(1, 60)], 20)
+    assert gene.status == "complete"
+
+
+@pytest.mark.parametrize("gap, joined", [
+    ("TAACCCCCCCCC", True),       # TAA only when read from the first base of the gap
+    ("CTAACCCCCCCC", False),      # TAA in the frame of the gene
+    ("CCCCCCCCCCTA", False),      # TA, and the next exon begins with A: a stop codon across the border
+])
+@pytest.mark.parametrize("strand", ["+", "-"])
+def test_a_gap_is_read_in_the_frame_of_the_gene(strand, gap, joined):
+    """Exons 1 (1-5) and 2 (206-232) hold 32 bases, so exon 2 ends two bases into codon 11. The
+    first base of the gap (233-244) is the last base of that codon, and the first base of exon 3
+    (245-305) the last one of codon 15."""
+    sequence, exons = "C" * 232 + gap + "A" + "C" * 60, [(1, 5), (206, 232), (245, 305)]
+    if strand == "-":
+        sequence, exons = gm.reverse_complement(sequence), gm.to_reverse(exons, len(sequence))
+    gene = model(exons, strand=strand)
+    gm._join_gaps(gene, sequence, CODE4)
+    assert len(gene.exons) == (2 if joined else 3)
+    assert gene.flags == ["12 bp gap between two exons " + ("joined (too short for an intron)" if joined else "kept: check by hand")]
+
+
+def test_an_end_exon_next_to_a_gap_too_short_for_an_intron_is_not_judged():
+    """The gap (401-500) is no intron, so the rules for an exon behind an intron do not apply."""
+    gene = model([(1, 400), (501, 540)])
+    gm._drop_false_end_exons(gene, "C" * 800)
+    assert gene.exons == [(1, 400), (501, 540)] and gene.flags == []
+
+
+def test_of_two_start_codons_atg_wins_and_upstream_comes_first():
+    """The model starts with CCC at 31. ATG lies 5 codons downstream (46) and TTG 5 codons
+    upstream (16): the ATG is taken. With another ATG 8 codons upstream (7), that one is."""
+    codons = {16: "TTG", 46: "ATG", 208: "TAA"}
+    gene = model([(31, 210)])
+    gm._fix_ends(gene, set_bases("C" * 300, codons), CODE4)
+    assert gene.exons == [(46, 210)]
+    gene = model([(31, 210)])
+    gm._fix_ends(gene, set_bases("C" * 300, {**codons, 7: "ATG"}), CODE4)
+    assert gene.exons == [(7, 210)]
+
+
+@pytest.mark.parametrize("changes, reference_from, start", [
+    ({}, 1, 13),                                  # the first ATG of the frame
+    ({100: "NNN"}, 1, 301),                       # the frame before the gap of N is not known
+    ({}, 40, 601),                                # a contig end may have cut off the start
+])
+def test_where_the_search_for_the_first_atg_of_rps3_ends(changes, reference_from, start):
+    """rps3 aligns from 601 on; its frame holds ATG at 13, 301 and 601."""
+    sequence = set_bases("C" * 900, {13: "ATG", 301: "ATG", 601: "ATG", 898: "TAA", **changes})
+    gene = model([(601, 900)], gene="rps3", contig_length=900, reference_from=reference_from)
+    gm._fix_ends(gene, sequence, CODE4)
+    assert gene.exons == [(start, 900)]
+
+
+@pytest.mark.parametrize("strand, aligned, bases, exons", [
+    ("+", (601, 900), {601: "ATG", 898: "TAA", 2902: "ATG"}, (2902, 3900)),
+    ("-", (1901, 2200), {1901: "TTA", 2198: "CAT", 98: "CAT"}, (1901, 3100)),
+])
+def test_the_first_atg_of_rps3_can_lie_on_the_other_side_of_position_1(strand, aligned, bases, exons):
+    """A circle of 3000 bases, searched with a copy of its first 2500. No stop codon lies between
+    the first ATG of the reading frame and the place where the alignment begins. On the - strand,
+    ATG reads CAT and TAA reads TTA."""
+    contig = set_bases("C" * 3000, bases)
+    gene = model([aligned], gene="rps3", strand=strand, contig_length=3000)
+    gm._fix_ends(gene, contig + contig[:2500], CODE4)
+    assert gene.exons == [exons]
+
+
+@pytest.mark.parametrize("unknown, joined", [(9, True), (10, False)])
+def test_a_gene_is_not_read_through_a_gap_of_the_assembly(unknown, joined):
+    """300 bases between two exons, without a stop codon. 10 N or more in them are a gap of the
+    assembly; fewer are unclear bases."""
+    sequence = set_bases("C" * 900, {1: "ATG", 200: "N" * unknown})
+    gene = model([(1, 90), (391, 690)])
+    gm._join_gaps(gene, sequence, CODE4)
+    assert gene.exons == ([(1, 690)] if joined else [(1, 90), (391, 690)])
+
+
+@pytest.mark.parametrize("strand", ["+", "-"])
+def test_the_flag_of_a_joined_gap_goes_when_the_gap_is_gone(strand):
+    """The base model has a gap (31-180) that can be read through: _join_gaps() joins its exons
+    1-30 and 181-240 to one, 1-240; the intron after it holds a stop codon (301). The sensitive
+    model ends that exon at 30 and has a mini-exon (400-411) further on. The gap is then part of
+    an intron again, so its flag goes."""
+    sequence = set_bases("C" * 700, {1: "ATG", 30: "T", 301: "TAA", 399: "G", 411: "T", 600: "G", 698: "TAA"})
+    base_exons, sensitive_exons = [(1, 30), (181, 240), (601, 700)], [(1, 30), (400, 411), (601, 700)]
+    if strand == "-":
+        sequence = gm.reverse_complement(sequence)
+        base_exons, sensitive_exons = gm.to_reverse(base_exons, 700), gm.to_reverse(sensitive_exons, 700)
+    base = {"cox3": model(base_exons, strand=strand)}
+    gm._join_gaps(base["cox3"], sequence, CODE4)
+    assert len(base["cox3"].exons) == 2 and base["cox3"].flags[0].startswith("150 bp gap between two exons joined")
+    gm.borrow_mini_exons(base, {"cox3": model(sensitive_exons, strand=strand)}, {"ctg1": sequence}, CODE4)
+    assert base["cox3"].exons == sensitive_exons
+    assert base["cox3"].flags == ["1 mini-exon of at most 30 bp added from the sensitive alignment"]

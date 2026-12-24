@@ -8,8 +8,7 @@ tests are grouped like the script:
   1. the circle       the same circle from another starting point, on both strands and across
                       position 1; cox1 then begins at position 51 and reads from left to right
   2. what stays       a contig that is no circle, has no cox1, only a weak match, or a cox1
-                      whose beginning was not found or whose first exon was dropped; the
-                      reason in the table
+                      whose beginning was not found; the reason in the table
   3. the references   only the proteins of cox1 are searched with
   4. the whole script no mitochondrial contig; linear contigs; two circles and a linear contig in
                       one file, with their header lines, order and lower-case letters kept; the
@@ -205,14 +204,6 @@ def test_the_beginning_counts_as_found_up_to_amino_acid_10():
     assert opening.reason_to_leave(circle(), cox1_model(300, 600, reference_from=10)) is None
 
 
-def test_a_circle_stays_when_the_first_exon_of_cox1_was_dropped():
-    model = cox1_model(100, 200)
-    model.first_exon_dropped = True
-    row = opening.table_row(circle(), model, False, "earlier.fasta")
-    assert (row["opened"], row["first_base"]) == ("as_it_was", 1)
-    assert "the first exon of the match was dropped" in row["note"]
-
-
 def test_a_contig_that_is_no_circle_stays_even_with_cox1():
     linear = mito_annotation.Contig(name="ctg1", sequence="A" * 1000, circular=False, topology_reason="linear: test")
     row = opening.table_row(linear, cox1_model(300, 600), False, "earlier.fasta")
@@ -267,8 +258,9 @@ def test_each_circle_is_opened_at_its_own_cox1(tmp_path, capsys, monkeypatch):
     contigs = [("ctg1 circular=true", "acgtacgtac" * 30), ("piece", random_dna(120, 6)),
                ("ctg2", random_dna(400, 7))]
 
-    def made_up_search(circles, _code, _proteins, _threads):
+    def made_up_search(circles, genome_length, _code, _proteins, _threads):
         assert [contig.name for contig in circles] == ["ctg1", "ctg2"]
+        assert genome_length == 300 + 120 + 400                # the linear contig counts as well
         # Upper case for the search, and followed by a copy of its start.
         assert circles[0].search == ("ACGTACGTAC" * 60)
         return {"ctg1": cox1_model(100, 200, "+"), "ctg2": cox1_model(100, 200, "-", name="ctg2")}
@@ -338,6 +330,19 @@ def test_a_contig_name_that_occurs_twice_is_an_error(tmp_path, capsys):
     assert opening.main(argv) == 1
     assert "[FunFlux] ERROR open_mitochondrion_at_cox1 SAM1:" in capsys.readouterr().out
     assert not (tmp_path / "out.fasta").exists()
+
+
+@pytest.mark.parametrize("genome_length, longest", [(99999, "5000"), (100000, "15000")])
+def test_the_search_for_cox1_takes_the_longest_intron_from_the_length_of_all_contigs(tmp_path, monkeypatch, genome_length, longest):
+    """As in the annotation, so that both find cox1 at the same place. miniprot itself is not run."""
+    commands = []
+    monkeypatch.setattr(opening.subprocess, "run", lambda command, **_options: commands.append(command))
+    proteins = tmp_path / "proteins.faa"
+    proteins.write_text(">cox1|NC_000001|x\nMKKLLV\n")
+    contig = opening.mito_annotation.Contig(name="ctg1", sequence="A" * 60, circular=True, topology_reason="test")
+    contig.search = "A" * 120
+    assert opening.find_cox1([contig], genome_length, gm.GeneticCode(4), str(proteins), 1) == {}
+    assert commands[0][commands[0].index("-G") + 1] == longest
 
 
 def made_up_genome():

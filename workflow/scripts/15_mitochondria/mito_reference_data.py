@@ -39,7 +39,8 @@ open_mitochondrion_at_cox1 reads the proteins too.
 #     names apart: a genome with two copies of a gene, or a gene in two pieces,
 #     has two records, and two proteins with the same name would be mixed up.
 #     A "*" at the end of a protein (its stop codon) is removed: miniprot reads
-#     amino acids only.
+#     amino acids only. Nine proteins are left out, because they are not the gene
+#     whose name they carry (NOT_THE_GENE).
 #   * the two rRNA models, rrnS.cm (small subunit) and rrnL.cm (large subunit),
 #     joined into one file of covariance models for cmsearch. Their names inside
 #     the files are rrnS-bact and rrnL-bact: they were built from the
@@ -51,7 +52,7 @@ open_mitochondrion_at_cox1 reads the proteins too.
 #   in  --archive       refseq89f.tar.bz2, as downloaded from Zenodo by the rule
 #                       (saved as refseq89f.download.tar.bz2; its checksum
 #                       already checked)
-#   out --proteins      the reference proteins, FASTA (about 3,900 proteins)
+#   out --proteins      the reference proteins, FASTA (3,882 proteins)
 #   out --rrna-models   rrnS and rrnL in one file (Infernal covariance models)
 #
 # The script prints one "[FunFlux] NOTE" line with what it kept; a problem with
@@ -72,6 +73,29 @@ import tarfile
 # (rule annotate_mitochondrion).
 CORE_GENES = ["atp6", "atp8", "atp9", "cob", "cox1", "cox2", "cox3", "nad1", "nad2",
               "nad3", "nad4", "nad4L", "nad5", "nad6", "rps3"]
+
+# Proteins of the archive that carry the name of a core gene but are another protein:
+# most are the homing endonuclease or the maturase of an intron inside that gene. In a
+# genome of a related species such a protein matches from end to end, better than the real
+# gene with its introns, and would be reported in its place: with "cob" of Fusarium
+# graminearum among the references, 20 genomes of the tests, 16 of them of Fusarium, got an
+# endonuclease as their cob. They were found by comparing all proteins of a gene with each
+# other (blastp): each of these matches the gene's proteins of at most 1 in 70 other species
+# over half of its length, while nearly every other protein matches those of 9 in 10 (rps3,
+# nad6 and some nad4L apart, which are less conserved). Only proteins of normal length were
+# looked at, because the annotation never uses the others.
+# {record name in the archive: what it is}
+NOT_THE_GENE = {
+    "NC_037233:atp9--1-6909-7193": "atp9 of Alectoria fallacina: like no known atp9",
+    "NC_009493:cob_0-1-55071-56339": "cob of Fusarium graminearum: LAGLIDADG endonuclease",
+    "NC_035254:cob-1-43359-44624": "cob of Esteya vermicola: LAGLIDADG endonuclease",
+    "NC_018044:cob_2-1-44828-45881": "cob of Saccharomyces paradoxus: maturase of its third intron (LAGLIDADG family)",
+    "NC_005253:cox1_1-1-13439-15490": "cox1 of Candida parapsilosis: group II intron maturase",
+    "NC_022435:cox1_0-1-41763-43040": "cox1 of Candida prachuapensis: LAGLIDADG endonuclease",
+    "NC_025331:cox1_1-1-17615-18838": "cox1 of Kluyveromyces marxianus: LAGLIDADG endonuclease",
+    "NC_011194:nad1_0-1-23548-24582": "nad1 of Cordyceps brongniartii: GIY-YIG endonuclease",
+    "NC_037233:nad5-1-55337-57418": "nad5 of Alectoria fallacina: half nad5, half endonuclease",
+}
 
 # Where the files sit inside the archive.
 PROTEIN_FILE = "refseq89f/featureProt/{gene}.fas"
@@ -129,10 +153,12 @@ def protein_name(gene, header):
 
 
 def write_proteins(archive, path):
-    """Write the proteins of the 15 core genes; give back (proteins, genomes)."""
+    """Write the proteins of the 15 core genes, except those listed in NOT_THE_GENE; give back
+    how many proteins were written, from how many genomes, and how many were left out."""
     used_names = set()
     genomes = set()
     count = 0
+    left_out = 0
     with open(path, "w", encoding="utf-8") as out:
         for gene in CORE_GENES:
             # The archive names its protein files in lower case: nad4L is in nad4l.fas.
@@ -141,6 +167,9 @@ def write_proteins(archive, path):
             if not records:
                 raise InputError(f"the archive holds no {gene} protein")
             for header, sequence in records:
+                if header.split(" ", 1)[0] in NOT_THE_GENE:
+                    left_out += 1
+                    continue
                 name = protein_name(gene, header)
                 # The record names are unique in refseq89f; should one repeat in
                 # another version of the data, a number keeps the names apart.
@@ -153,7 +182,7 @@ def write_proteins(archive, path):
                 genomes.add(header.split(":", 1)[0])
                 out.write(f">{unique}\n{sequence.rstrip('*')}\n")
                 count += 1
-    return count, len(genomes)
+    return count, len(genomes), left_out
 
 
 def write_rrna_models(archive, path):
@@ -201,14 +230,15 @@ def main(argv=None):
         # "r:bz2" opens the archive for reading, unpacking the bzip2 compression on
         # the way; no file is written to disk except the two outputs.
         with tarfile.open(args.archive, "r:bz2") as archive:
-            proteins, genomes = write_proteins(archive, args.proteins)
+            proteins, genomes, left_out = write_proteins(archive, args.proteins)
             model_names = write_rrna_models(archive, args.rrna_models)
     except (InputError, OSError, tarfile.TarError) as problem:
         print(f"[FunFlux] ERROR mitochondrion_reference_data: {problem}")
         return 1
     print(f"[FunFlux] NOTE mitochondrion_reference_data: {proteins} reference proteins of "
           f"{len(CORE_GENES)} genes from {genomes} fungal mitochondrial genomes, and the rRNA "
-          f"models {' and '.join(model_names)}, taken from MITOS2's refseq89f data.")
+          f"models {' and '.join(model_names)}, taken from MITOS2's refseq89f data. Proteins left "
+          f"out because they are not the gene whose name they carry: {left_out}.")
     return 0
 
 

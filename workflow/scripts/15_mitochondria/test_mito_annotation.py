@@ -15,7 +15,9 @@ script:
                          the genome twice
   3. tRNA genes          tRNAscan-SE's table, the tRNA names, the genetic-code file
   4. rRNA genes          cmsearch's table; matches joined into genes, the gaps
-                         between pieces as introns; extra matches
+                         between pieces as introns, but not a gap shorter than
+                         250 bases; extra matches; the search by the sequence
+                         profile alone, for these genes only
   5. ORFs                getorf's headers (contig names with | kept), hmmsearch's
                          domain table, the place of a domain on the contig, only
                          ORFs with a domain kept, the family names
@@ -366,6 +368,13 @@ def test_rrna_matches_are_joined_into_one_gene_with_its_introns():
     assert [(row["gene"], row["status"]) for row in rows] == [
         ("rnl", "gene"), ("rnl", "extra_match"), ("rns", "not_found")]
     assert rows[0]["piece_coordinates"] == "1000-2000,4000-4700"
+
+
+@pytest.mark.parametrize("gap, pieces", [(249, 1), (250, 2)])
+def test_a_short_gap_in_an_rrna_gene_is_a_divergent_stretch_not_an_intron(gap, pieces):
+    matches = [match("rrnL-bact", 1000, 2000, 500.0), match("rrnL-bact", 2001 + gap, 3500, 300.0)]
+    genes = anno.join_rrna_matches(matches, [contig(sequence="A" * 20000)])
+    assert [len(gene.pieces) for gene in genes] == [pieces]
 
 
 def test_an_rrna_match_in_the_copy_of_a_circular_contig_is_not_a_second_gene():
@@ -1538,3 +1547,39 @@ def test_the_real_tools_find_a_gene_across_position_1_once(tmp_path, capsys):
     assert f"     CDS             join({length - 199}..{length},1..{len(gene) - 200})\n" in read_output(out, "SAM1_mito.gbk")
     assert f"\tCDS\t{length - 199}\t{length - 200 + len(gene)}\t" in read_output(out, "SAM1_mito.gff3")
     assert protein in "".join(read_output(out, "SAM1_mito_proteins.faa").splitlines()[1:])
+
+
+def test_both_miniprot_runs_take_the_longest_intron_from_the_length_of_all_contigs(tmp_path, monkeypatch):
+    """Two contigs of 60 kb are the pieces of one genome of 120 kb, a large one: 15 kb."""
+    commands = {}
+
+    def keep_command(label, command, *_others, **_more):
+        commands[label] = command
+        return False
+    monkeypatch.setattr(anno, "run_tool", keep_command)
+    proteins = tmp_path / "proteins.faa"
+    proteins.write_text(">cob|NC_000001|x\nMKKLLV\n")
+    args = SimpleNamespace(sample="SAM1", threads=1, proteins=str(proteins))
+    contigs = [contig(name="ctg1", sequence="A" * 60000), contig(name="ctg2", sequence="A" * 60000)]
+    anno.find_protein_genes(contigs, args, gm.GeneticCode(4), str(tmp_path), [])
+    for label in ("miniprot_base", "miniprot_sensitive"):
+        assert commands[label][commands[label].index("-G") + 1] == "15000"
+
+
+def test_the_script_searches_only_the_rrna_genes_with_the_profile_alone(tmp_path, monkeypatch):
+    """--hmmonly goes to the search for the rRNA genes and not to the one for the introns, which
+    needs the folding of the RNA. The made-up cob gene has an intron, so both searches start."""
+    cob = gene_model("cob", [(1, 429), (1429, 1460)])
+    monkeypatch.setattr(anno, "find_protein_genes", lambda *_: ({"cob": cob}, True))
+    monkeypatch.setattr(anno, "find_orfs", lambda *_: ([], True))
+    monkeypatch.setattr(anno, "find_trnas", lambda *_: ([], True))
+    commands = {}
+
+    def keep_command(label, command, *_others, **_more):
+        commands[label] = command
+        return False
+    monkeypatch.setattr(anno, "run_tool", keep_command)
+    argv, _out = script_arguments(str(tmp_path), *write_inputs(tmp_path, "ACGT" * 500))
+    assert anno.main(argv) == 0
+    assert "--hmmonly" in commands["rrna"]
+    assert "--hmmonly" not in commands["introns"]

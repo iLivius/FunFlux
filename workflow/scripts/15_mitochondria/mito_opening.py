@@ -27,7 +27,7 @@ AMR screen read.
 # So the circle is opened at the same place in every sample: just before cox1, the
 # gene of subunit 1 of the cytochrome c oxidase. Nearly every fungal mitochondrial
 # genome has it, and its protein is one of the most conserved of the mitochondrial
-# proteins, so the gene is easy to find (on 753 of the 755 genomes of the test below).
+# proteins, so the gene is easy to find (on 743 of the 745 genomes of the test below).
 # One published genome in five begins there too. No base is added, removed or changed:
 # the same circle is written from another starting point and, when cox1 lies on the -
 # strand, as its reverse complement, so that cox1 always reads from left to right.
@@ -42,14 +42,14 @@ AMR screen read.
 #     The further before cox1 the circle is opened, the smaller that danger;
 #   * another gene can lie just before cox1, usually a tRNA gene. The further before
 #     cox1 the circle is opened, the more often it would be cut.
-# How large both are was measured on the 755 circular mitochondrial genomes of fungi
-# in NCBI's RefSeq (December 2026), with the positions their records give. In the 672 of
+# How large both are was measured on 745 circular mitochondrial genomes of fungi of
+# NCBI's RefSeq (December 2026), with the positions their records give. In the 662 of
 # them whose record has exactly one cox1, another gene ends within 50 bases before cox1 in
 # 1.7 % of the species, but within 100 bases in 12 %: in most Aspergillus species the gene
 # of the histidine tRNA ends 76 to 89 bases before it, in most Russula and Lactarius species
-# that of a serine tRNA 63 to 93 bases before it. Of the 683 circles that this script
-# opened, 651 have no gene of their record cut, 19 have cox1 cut (the record lets it
-# begin more than 50 bases earlier) and 13 another gene.
+# that of a serine tRNA 63 to 93 bases before it. Of the 682 circles that this script
+# opened, 661 have no gene of their record cut, 12 have cox1 cut (the record lets it
+# begin more than 50 bases earlier) and 9 another gene.
 #
 # =============================================================================
 # WHEN A CONTIG STAYS AS IT IS
@@ -59,16 +59,14 @@ AMR screen read.
 #     ends are then real ends, or not known, and joining them would invent sequence.
 #   * No cox1 is found on it, or only a weak match (WEAK_MATCH in
 #     mito_gene_models.py), which is probably not a real gene.
-#   * The beginning of cox1 is not found: the best reference protein aligns only from
-#     its amino acid 11 or later (LATEST_REFERENCE_START). cox1 is the gene with the
+#   * The beginning of cox1 is not found: the best reference protein matches the gene only
+#     from its amino acid 11 or later (LATEST_REFERENCE_START). cox1 is the gene with the
 #     most introns, and its first exon can be short or differ too much from the
-#     references, so the alignment can start with the second exon, thousands of bases
-#     into the gene. The circle would then be opened inside cox1. The same holds when the
-#     clean-up of the gene model has dropped the first exon of the alignment, because the
-#     intron after it fits no splice rule (mito_gene_models.py): the exon can be real all the
-#     same, as in the published genomes of Rhynchosporium. On the RefSeq
-#     genomes these two rules leave about 1 in 11 circles as they are; without them, 1 in 16
-#     would have been opened inside cox1, with them 1 in 36.
+#     references. The alignment then starts with the second exon, or its first exon matches so
+#     poorly that the clean-up of the gene model drops it (mito_gene_models.py). The circle
+#     would then be opened inside cox1, often thousands of bases into the gene. On the RefSeq
+#     genomes this rule leaves 1 in 12 circles as they are; of the others, 1 in 57 was
+#     opened inside cox1.
 #   * miniprot fails. The contigs then pass unchanged, with a WARNING: where a circle
 #     begins changes nothing in the genome, so it is no reason to stop a run.
 # The table says for every contig what was done and why.
@@ -120,8 +118,8 @@ import mito_gene_models
 # How many bases before the first base of cox1 a circle is opened (see the opening text).
 BASES_BEFORE = 50
 
-# The beginning of cox1 counts as found when the best reference protein aligns from this
-# amino acid on, or from an earlier one (see the opening text). The first amino acids of a
+# The beginning of cox1 counts as found when the best reference protein matches the gene from
+# this amino acid on, or from an earlier one (see the opening text). The first amino acids of a
 # protein differ most between species, so an alignment often starts a few amino acids in.
 LATEST_REFERENCE_START = 10
 
@@ -165,7 +163,7 @@ def write_cox1_references(proteins_path, output_path):
     return lengths
 
 
-def find_cox1(contigs, code, proteins_path, threads):
+def find_cox1(contigs, genome_length, code, proteins_path, threads):
     """The gene model of cox1 on each contig: {contig name: GeneModel}.
 
     contigs are the circles, as Contig records whose search sequence is the contig
@@ -174,6 +172,8 @@ def find_cox1(contigs, code, proteins_path, threads):
     (mito_gene_models.py explains them), and the model is made by the same functions, so
     the annotation will find cox1 at the same place. Its second run, which looks for very
     short exons inside the gene, is left out: it never changes where the gene begins.
+    genome_length, the length of all contigs together, circles or not, sets the longest
+    intron to look for, as in the annotation.
 
     Each circle gets a miniprot run of its own. miniprot lists, for each protein, only the
     alignments that score nearly as well as its best one (within 1 %). In one run over two
@@ -190,7 +190,8 @@ def find_cox1(contigs, code, proteins_path, threads):
         gff = os.path.join(folder, "miniprot.gff")
         lengths = write_cox1_references(proteins_path, references)
         command = ["miniprot", "-t", str(threads), "-T", str(code.number),
-                   *mito_gene_models.BASE_RUN_OPTIONS, f"--spsc={sites}", "--gff", genome, references]
+                   *mito_gene_models.BASE_RUN_OPTIONS, *mito_gene_models.longest_intron_option(genome_length),
+                   f"--spsc={sites}", "--gff", genome, references]
         for contig in contigs:
             mito_annotation.write_search_fasta([contig], genome)
             with open(sites, "w", encoding="utf-8") as out:
@@ -243,11 +244,8 @@ def reason_to_leave(contig, model):
     if model.status == "weak_match":
         return "only a weak match to cox1 was found on it, probably not the gene"
     if model.reference_from > LATEST_REFERENCE_START:
-        return (f"the beginning of cox1 was not found: the best reference protein aligns only from "
-                f"its amino acid {model.reference_from} on")
-    if model.first_exon_dropped:
-        return ("the beginning of cox1 was not found for certain: the first exon of the match was "
-                "dropped, because the intron after it does not look like a real one")
+        return (f"the beginning of cox1 was not found: the best reference protein matches the gene "
+                f"only from its amino acid {model.reference_from} on")
     return None
 
 
@@ -350,6 +348,7 @@ def main(argv=None):
                 contig.search = (sequence + extension).upper()
                 contigs.append(contig)
         circles = [contig for contig in contigs if contig.circular]
+        genome_length = sum(contig.length for contig in contigs)
 
         # Where cox1 lies on each circle.
         models = {}
@@ -358,7 +357,7 @@ def main(argv=None):
             code_number = mito_annotation.read_genetic_code(args.genetic_code_table)["number"]
             code = mito_gene_models.GeneticCode(code_number)
             try:
-                models = find_cox1(circles, code, args.proteins, args.threads)
+                models = find_cox1(circles, genome_length, code, args.proteins, args.threads)
             except subprocess.CalledProcessError as problem:
                 search_failed = True
                 print(f"[FunFlux] WARNING {message}: miniprot failed (exit status {problem.returncode}; its "

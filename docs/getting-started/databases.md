@@ -519,7 +519,7 @@ same genes from other fungi, and the rRNA genes with two models of their sequenc
 ([The annotation of the mitochondrial genome](../analysis/mitochondria.md#annotation)). Both come
 from the reference data of MITOS2 (Donath et al. 2019), a program and web server that annotates
 mitochondrial genomes; FunFlux uses the data, not the program. Its set for fungi, refseq89f, holds
-3,891 proteins of the 15 protein genes from 295 fungal mitochondrial genomes, and the two rRNA
+3,882 proteins of the 15 protein genes from 295 fungal mitochondrial genomes, and the two rRNA
 models. It is published on Zenodo, record 4284483 (version 0.3 of 22 November 2020), under the
 licence CC BY 4.0.
 

@@ -8,8 +8,9 @@ download, no database and no third-party package is needed (only pytest). The
 tests cover:
 
   1. the normal case   every protein written once, named gene|record|species, the
-                       stop "*" removed; both models joined into one file; the NOTE
-                       line counts the proteins and the genomes
+                       stop "*" removed; the proteins that are not the gene of their
+                       name left out; both models joined into one file; the NOTE line
+                       counts the proteins and the genomes
   2. the names         a header without a species; a record name that repeats
   3. a broken archive  a gene file missing, a model that is not an Infernal model,
                        a file that is not a bzip2 tar archive: each gives one
@@ -123,6 +124,21 @@ def test_every_protein_is_written_with_its_gene_record_and_species(tmp_path, cap
     note = capsys.readouterr().out
     assert "[FunFlux] NOTE mitochondrion_reference_data: 15 reference proteins of 15 genes from 2 " \
            "fungal mitochondrial genomes, and the rRNA models rrnS-bact and rrnL-bact" in note
+
+
+def test_proteins_that_are_not_the_gene_of_their_name_are_left_out(tmp_path, capsys):
+    """The archive's "cob" of Fusarium graminearum is the endonuclease of an intron of cob. It is
+    left out by its record name; the other cob proteins stay."""
+    wrong = "NC_009493:cob_0-1-55071-56339"
+    assert wrong in refdata.NOT_THE_GENE
+    archive = tmp_path / "refseq89f.tar.bz2"
+    write_archive(archive, protein_files(extra={"cob": f">{wrong} Fusarium graminearum\nMKKK\n"}))
+    status, proteins, _models = run(tmp_path, archive)
+    assert status == 0
+    names = fasta_names(proteins)
+    assert len(names) == 15 and not any(wrong in name for name in names)
+    assert "cob" in {name.split("|")[0] for name in names}
+    assert "Proteins left out because they are not the gene whose name they carry: 1." in capsys.readouterr().out
 
 
 def test_the_other_genes_of_the_archive_are_left_out(tmp_path):

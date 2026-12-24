@@ -5,12 +5,13 @@ NEW in FunFlux 2.2.0; every mode with the contamination and mitochondrion
 screen. Run by rule annotate_mitochondrion (15_mitochondria.smk), once per
 sample, on the mitochondrial contigs that the screen set apart from the nuclear
 genome (after the cut to one copy, in the long-read modes the choice of the new
-assembly, and the opening of a circle at cox1). It finds the protein genes with their exons and introns, the tRNA
-and rRNA genes, the group of each intron and the ORFs of homing endonucleases and
-maturases, and writes seven tables, the gene order, a summary and, with
-mito_files.py, the genes as GenBank, GFF3 and FASTA files (thirteen files in all)
-into 04.annotation/{sample}/mitochondrion/, with the sample's row of the MultiQC
-report. The tools' own outputs go to the tools/ folder next to them.
+assembly, and the opening of a circle at cox1). It finds the protein genes with
+their exons and introns, the tRNA and rRNA genes, the group of each intron and the
+ORFs of homing endonucleases and maturases, and writes seven tables, the gene
+order, a summary and, with mito_files.py, the genes as GenBank, GFF3 and FASTA
+files (thirteen files in all) into 04.annotation/{sample}/mitochondrion/, with the
+sample's row of the MultiQC report. The tools' own outputs go to the tools/ folder
+next to them.
 """
 
 # =============================================================================
@@ -48,20 +49,20 @@ report. The tools' own outputs go to the tools/ folder next to them.
 #                   lists the codons the sample's genetic code reads differently
 #                   from the standard code, so that each tRNA is named after the
 #                   amino acid its anticodon stands for in this code.
-#   rRNA genes      Infernal's cmsearch with MITOS2's two rRNA models. An rRNA
+#   rRNA genes      Infernal's cmsearch with MITOS2's two rRNA models, of which only
+#                   the sequence profile is used (RRNA_SEARCH says why). An rRNA
 #                   gene split by introns is found as several matches, one per
 #                   piece; the matches of one model on one strand that lie at most
-#                   RRNA_MAX_GAP apart are joined into one gene, and the gaps
-#                   between its pieces are reported as introns. The ends of the
-#                   rRNA genes are approximate. In the tests (nine public genomes
-#                   whose records hold rRNA genes) the median distance from the
-#                   recorded ends was 9 and 16 bp for rns and 30 and 77 bp for
-#                   rnl, but a few ends were several hundred bp off: where
-#                   cmsearch missed a weak piece at the end of the gene (525 bp,
-#                   the rnl of Agaricus bitorquis), or where the record itself
-#                   seems shifted (226 bp at both ends, the rns of the same
-#                   genome). In the chytrid Rhizophydium, whose rnl is cut into
-#                   ten pieces, its last 2.35 kb were not found.
+#                   RRNA_MAX_GAP apart are joined into one gene, and the gaps of at
+#                   least RRNA_MIN_INTRON bases between them are reported as introns.
+#                   The ends of the rRNA genes are approximate. In 745 public genomes,
+#                   one recorded rRNA gene was missed, the short rns of Rozella
+#                   allomycis. Of the 1,294 genes that a record has once, 1,277 were
+#                   found at the recorded place and strand, and 12 more there on the
+#                   other strand. The other 5 lie elsewhere: the genome holds the gene
+#                   twice, or the record gives the name to another stretch. Where the
+#                   record holds a whole gene, 95 % of the starts and 92 % of the ends of
+#                   rns, and 77 % of both of rnl, lay within 100 bp of the recorded ones.
 #   intron groups   cmsearch with Rfam's models of the group I (RF00028) and the
 #                   group II (RF00029) intron, run once on the search sequences
 #                   and on each intron on its own (its sequence, read on its
@@ -99,8 +100,9 @@ report. The tools' own outputs go to the tools/ folder next to them.
 # the two ends of the contig. Each circular contig is therefore searched as its
 # sequence followed by a copy of its first EXTENSION bases (the whole contig, when
 # it is shorter): every feature up to EXTENSION bases long lies whole somewhere in
-# this "search sequence". (The longest gene of the test genomes, the cox1 of
-# Agaricus bitorquis with 19 introns, spans 30.2 kb.) Then:
+# this "search sequence". (Of the 10,213 protein genes in the records of 745 public
+# genomes, two are longer: the cox1 of Tuber calosporum, 66 kb, and of Exserohilum
+# turcicum, 60 kb.) Then:
 #   * a feature that starts in the copy (beyond the contig's end) repeats one at
 #     the start of the contig, and is left out;
 #   * a feature that starts before the contig's end and runs into the copy crosses
@@ -125,7 +127,7 @@ report. The tools' own outputs go to the tools/ folder next to them.
 # but found when the circle was opened elsewhere and in the intron on its own.
 # Searched on its own, on the other hand, an intron can lose a match that lies
 # near one of its ends or that the filters let through only within the genome.
-# On the 11 test genomes, 19 introns had a significant match only within the
+# On 11 public genomes, 19 introns had a significant match only within the
 # genome, 9 only on their own, and 123 both ways, always to the same model; so
 # an intron takes the best match of the two. Both searches are one cmsearch run
 # on one file: cmsearch screens and scores each sequence of a file on its own,
@@ -269,7 +271,7 @@ import mito_gene_models as models_module
 # =============================================================================
 
 # How many bases of its start are copied after a circular contig (see the opening
-# text). The longest gene of the test genomes spans 30.2 kb with its introns.
+# text, which also says how long the genes are).
 EXTENSION = 50000
 
 # The shortest stretch searched for protein domains: 240 bases between two stop
@@ -284,22 +286,38 @@ MIN_ORF_BP = 240
 SIGNIFICANT_EVALUE = 0.01
 
 # Two matches of one rRNA model on one strand belong to the same gene when the
-# gap between them is at most this long (an intron of the rRNA gene). The rnl
-# introns of the test genomes were up to about 5 kb long. This assumes that a
+# gap between them is at most this long (an intron of the rRNA gene). In the records
+# of 745 public genomes, 6 of the 817 introns of rnl are longer, up to 10.2 kb; the part
+# of the gene behind such an intron can then be listed as an extra match. This assumes that a
 # circular contig is much longer than the gap, as a whole mitochondrial genome
 # is: on a circular contig shorter than about 10 kb, a match could be joined to
 # its own repeat in the copy of the contig's start.
 RRNA_MAX_GAP = 6000
 
 # A gap shorter than this between two matches of one rRNA model is not reported
-# as an intron: the matches are joined into one piece. (It is the shortest
-# protein-gene intron too: a group I or II intron's conserved core alone is
-# longer.)
-RRNA_MIN_INTRON = models_module.MIN_INTRON
+# as an intron: the matches are joined into one piece. Some stretches of an rRNA
+# gene differ so much between fungi that the model does not match them; the gap is
+# then a part of the gene. In the 745 test genomes, at the genes whose record lists introns
+# and whose two ends agree with ours within 200 bases, 192 of the 222 gaps of 60 to 249
+# bases are no introns, and 607 of the 650 longer ones are. Limits of 200 and 300 bases
+# make more errors.
+RRNA_MIN_INTRON = 250
+
+# How cmsearch looks for the rRNA genes: with the sequence profile of each model alone
+# (--hmmonly), not with the folding of the RNA. The full search compares the folding only
+# where a row of quick filters lets the sequence through. One of them wants the whole gene in
+# one stretch, so an rnl that introns cut into many pieces scores low there, and the check for
+# biased composition that follows takes what is left for a chance match. Of 487 public
+# genomes, 90 lost their rnl that way: 1 of 219 with an rnl in one or two pieces, 48 of 67
+# with six or more. The two rRNAs are conserved enough to be found by their sequence: the
+# profile found all 90. It has a price: in the 349 rnl genes that both searches found, it
+# matched 369 of the 442 recorded introns (the full search 235), but it also left 202 gaps
+# that the records do not list as introns (the full search 95).
+RRNA_SEARCH = ["--hmmonly"]
 
 # On a linear contig, a tRNA gene this close to a contig end may go on beyond it.
 # tRNAscan-SE still finds most tRNA genes that lack up to 8 bases at one end, and does
-# not say so. In a test with 110 tRNA genes of the test genomes, nearly all of these
+# not say so. In a test with 110 tRNA genes of public genomes, nearly all of these
 # (1011 of 1012) ended within 5 bases of the contig's end.
 TRNA_EDGE = 5
 
@@ -360,8 +378,11 @@ QOI_CODON = 143
 #   cds_length         the joined exons, in bases, stop codon included
 #   protein_length     amino acids, without the stop
 #   closest_reference  the species and the record of the reference protein that
-#                      aligned best; identity_percent and reference_aligned say
-#                      how well
+#                      aligned best
+#   identity_percent   the share of identical amino acids in the whole alignment
+#   reference_aligned  the stretch of the reference that aligned to the exons of the
+#                      model; exons that the clean-up dropped do not count (the status
+#                      weak_match goes by the whole alignment)
 #   check              what needs a look, in plain sentences, or ok
 GENES_COLUMNS = ["gene", "product", "status", "contig", "strand", "start", "end", "exons", "introns",
                  "exon_coordinates", "cds_length", "protein_length", "start_codon", "stop_codon",
@@ -757,12 +778,14 @@ def find_protein_genes(contigs, args, code, tools_dir, warnings):
     contig_lengths = {contig.name: contig.length for contig in contigs}
     searches = {contig.name: contig.search for contig in contigs}
     circular = {contig.name: contig.circular for contig in contigs}
+    longest_intron = models_module.longest_intron_option(sum(contig_lengths.values()))
 
     built = {}
     for label, options in (("miniprot_base", models_module.BASE_RUN_OPTIONS),
                            ("miniprot_sensitive", models_module.SENSITIVE_RUN_OPTIONS)):
         gff = os.path.join(tools_dir, label + ".gff")
-        command = ["miniprot", "-t", str(args.threads), "-T", str(code.number), *options,
+        command = ["miniprot", "-t", str(args.threads), "-T", str(code.number),
+                   *options, *longest_intron,
                    f"--spsc={sites}", "--gff", search_fasta, args.proteins]
         if label == "miniprot_base":
             consequence = ("The genes and codon usage tables keep their header line only, and the "
@@ -930,10 +953,11 @@ class Match:
     evalue: float
 
 
-def run_cmsearch(label, models_path, fasta_path, contigs, args, tools_dir, warnings, consequence):
+def run_cmsearch(label, models_path, fasta_path, contigs, args, tools_dir, warnings, consequence,
+                 options=()):
     """Run cmsearch with one model file on one FASTA file; give back the
     significant matches and whether cmsearch ran (an empty list and False when
-    it failed).
+    it failed). options: more options of cmsearch (RRNA_SEARCH for the rRNA genes).
 
     -Z gives the size of the search, in millions of bases of both strands, as the
     length of the contigs themselves (twice their total length): the E-values are
@@ -945,7 +969,7 @@ def run_cmsearch(label, models_path, fasta_path, contigs, args, tools_dir, warni
     """
     table = os.path.join(tools_dir, label + ".tbl")
     search_size = 2 * sum(contig.length for contig in contigs) / 1e6
-    command = ["cmsearch", "--cpu", str(args.threads), "-Z", f"{search_size:.6f}",
+    command = ["cmsearch", *options, "--cpu", str(args.threads), "-Z", f"{search_size:.6f}",
                "--tblout", table, "-o", os.devnull, models_path, fasta_path]
     if not run_tool(label, command, tools_dir, args.sample, warnings, consequence):
         return [], False
@@ -1008,8 +1032,8 @@ def join_rrna_matches(matches, contigs):
 
     For each model, contig and strand, the matches are taken along the sequence,
     and a match joins the current set when it starts at most RRNA_MAX_GAP after
-    the set's end. (The order of the matches along the model is not used: in its
-    local mode cmsearch may let a match jump over part of the model.) Within a
+    the set's end. (The order of the matches along the model is not used: in about 3 of
+    10 rnl genes, a match begins before the one in front of it on the model.) Within a
     set, matches less than RRNA_MIN_INTRON apart become one piece. The set with
     the highest total score is the gene; any other set of the same model that is
     not a repeat from the copy of a circular contig is listed as extra_match.
@@ -1226,7 +1250,7 @@ def place_orfs(orfs, introns, contigs_by_name):
     that stretch often begins in the exon before the intron, or even before the gene,
     when none of the codons there is a stop in this reading frame. The endonuclease or
     maturase itself is the part inside the intron, so the ORF is reported from there on.
-    (In the public records of the test genomes, 149 of the 167 genes in introns of
+    (In the records of 11 public genomes, 149 of the 167 genes in introns of
     protein genes begin inside the intron too.) Every ORF then gets the stop codon that
     ends it, so that its end is given in the same way as the end of a protein gene.
     """
@@ -1280,7 +1304,7 @@ def start_inside_intron(orf, intron, contig_length):
     codon inside the intron, and note whether it can be read on from the exon before.
 
     The first ATG inside the intron would be the obvious start. But in about 4 of 10
-    intron ORFs of the test genomes, there was no ATG or it lay inside or after the
+    intron ORFs of the same genomes, there was no ATG or it lay inside or after the
     protein domain, so that starting there would cut the domain. The start codon
     therefore counts as not known, and the whole part inside the intron is kept.
 
@@ -1716,8 +1740,9 @@ def rrna_rows(rrnas, contigs_by_name, searched=True):
         return rows
     for rrna in sorted(rrnas, key=lambda item: (item.gene != "rns", item.status != "gene", item.start)):
         length = contigs_by_name[rrna.contig].length
-        notes = ["ends approximate (in the tests, most within about 100 bp of the recorded ends, "
-                 "a few several hundred bp off, one 2.35 kb off)"]
+        # How many ends lay close to the recorded ones in the tests (see the opening text).
+        share = "9 of 10" if rrna.gene == "rns" else "3 of 4"
+        notes = [f"ends approximate (in the tests, {share} lay within 100 bp of the recorded ones)"]
         if rrna.status == "extra_match":
             notes.insert(0, f"another match to the {rrna.gene} model, apart from the main one: a "
                             "second copy, a piece, or a false match; check by hand")
@@ -2526,7 +2551,7 @@ def main(argv=None):
         rrna_matches, rrnas_searched = run_cmsearch(
             "rrna", args.rrna_models, search_fasta, contigs, args, args.tools_dir, warnings,
             "The rRNA table keeps its header line only, and the introns table lacks the introns "
-            "of the rRNA genes.")
+            "of the rRNA genes.", RRNA_SEARCH)
         rrnas = join_rrna_matches(rrna_matches, contigs)
         orfs, orfs_searched = find_orfs(contigs, args, code, args.tools_dir, warnings)
 

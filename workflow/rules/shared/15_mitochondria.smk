@@ -1496,11 +1496,10 @@ if SCREEN:
     #
     # Threads and memory: up to 4 threads, which miniprot, tRNAscan-SE, cmsearch and
     # hmmsearch use (the tools run one after the other). Measured on an 82 kb mitochondrial
-    # genome: about 5 minutes and at most about 5 GB of memory, nearly all of it for
-    # cmsearch with the rRNA models (with 1 thread it needs half the memory but twice the
-    # time). That is a light step (see the resource policy in 00_common.smk): the rule
-    # declares no memory, and the default suggested there (--default-resources
-    # mem_mb=8000) covers it. Environment: envs/mitochondrion.yaml, which holds these tools
+    # genome: 5 to 6 minutes and at most about 1.3 GB of memory; most of both goes to cmsearch
+    # with Rfam's intron models. That is a light step (see the resource policy in
+    # 00_common.smk): the rule declares no memory, and the default suggested there
+    # (--default-resources mem_mb=8000) covers it. Environment: envs/mitochondrion.yaml, which holds these tools
     # and Biopython. Biopython loads numpy, whose maths library (OpenBLAS) would start one
     # thread per CPU core; OPENBLAS_NUM_THREADS=1 keeps it to one.
     rule annotate_mitochondrion:
