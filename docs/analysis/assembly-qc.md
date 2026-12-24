@@ -112,7 +112,7 @@ parameters:
     lineage: auto        # or a dataset name such as hypocreales_odb12
 ```
 
-| Setting | What BUSCO runs | Summaries in `eval/busco/` | MultiQC rows per sample |
+| Setting | What BUSCO runs | Summaries in `eval/busco/` | MultiQC rows of the genome |
 |---|---|---|---|
 | `auto` (default) | eukaryota_odb12, then the most specific lineage it reaches by placing the genome in the eukaryote tree | `short_summary.generic.eukaryota_odb12.{sample}.txt` and `short_summary.specific.<lineage>.{sample}.txt` | 2 |
 | a dataset name | that dataset only | `short_summary.specific.<lineage>.{sample}.txt` | 1 |
@@ -266,6 +266,8 @@ the guide in `hybrid` and a second BUSCO row with the automatic lineage:
 | `illumina`, `longread` | 1 | as above | 1: `mapping QC | <sample>` |
 | `hybrid` | 2 | as above | 2: `mapping QC | <sample>` and `mapping Illumina QC | <sample>` |
 
+One more BUSCO row per sample holds the predicted proteins, which funannotate checks itself
+([BUSCO of the predicted proteins](report.md#busco-proteins)).
 The report also holds the contig summary table of every sample, with one row per contig of the
 draft assembly ([Contig summary](contig-summary.md#multiqc)). [Report](report.md) describes the
 row names, the General Statistics table and the BUSCO folders that MultiQC skips.

@@ -271,7 +271,7 @@ Up to `02.assembly`, the output folder of this mode looks like this:
 
 In the MultiQC report a sample has the rows `fastp read QC | {sample}`, `mapping QC | {sample}`,
 `QUAST assembly QC | {sample}` and its BUSCO rows. It also has one row per contig,
-`{sample}: {contig}`, in the contig summary table, and one row, `{sample}`, in the Adapters table
-([Report](../analysis/report.md)).
+`{sample}: {contig}`, in the contig summary table, and one row, `{sample}`, in each of the tables
+Adapters and Mitochondrial genome ([Report](../analysis/report.md)).
 `03.taxonomy` to `06.report` are the same in every mode: see
 [Output files](../reference/output.md).

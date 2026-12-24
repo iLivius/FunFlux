@@ -469,8 +469,8 @@ With the AMR screen on, rule `chroquetas_db` downloads ChroQueTas and the FungAM
 With the screen on, rule `mitochondrion_reference_data` downloads MITOS2's reference data for the
 annotation of the mitochondrial genome and copies 15 Pfam families from the funannotate database;
 `open_mitochondrion_at_cox1` and `annotate_mitochondrion` then run for each sample. Without these
-data a run gets no `contigs_mitochondrial.fasta` and no annotation of it and, with the AMR screen
-on, no resistance table and no report either.
+data a run gets no `contigs_mitochondrial.fasta`, no annotation of it and, with the AMR screen on, no
+resistance table, and so no report either.
 
 | Message | Log | Cause and fix |
 |---|---|---|

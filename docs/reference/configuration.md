@@ -455,8 +455,8 @@ A changed genetic code, reference data address or checksum re-runs only these st
 
 | Change | Re-runs |
 |---|---|
-| `genetic_code` | `mitochondrial_genetic_code`, then `open_mitochondrion_at_cox1`, `annotate_mitochondrion`, `draw_mitochondrion_map` and, when the AMR screen is on, `amr_chroquetas` and MultiQC |
-| `links.mitos2_refdata_link` or `reference_data_sha256` | `mitochondrion_reference_data`, then `open_mitochondrion_at_cox1`, `annotate_mitochondrion` and `draw_mitochondrion_map` of every sample and, when the AMR screen is on, `amr_chroquetas` and MultiQC |
+| `genetic_code` | `mitochondrial_genetic_code`, then `open_mitochondrion_at_cox1`, `annotate_mitochondrion`, `draw_mitochondrion_map` and MultiQC and, when the AMR screen is on, `amr_chroquetas` |
+| `links.mitos2_refdata_link` or `reference_data_sha256` | `mitochondrion_reference_data`, then `open_mitochondrion_at_cox1`, `annotate_mitochondrion` and `draw_mitochondrion_map` of every sample, MultiQC and, when the AMR screen is on, `amr_chroquetas` |
 
 ### `busco`
 

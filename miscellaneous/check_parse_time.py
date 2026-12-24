@@ -1802,7 +1802,9 @@ def main():
     # stand-ins never reach another case.
     #
     # The report files of one sample in contigs mode and in hybrid mode (the mode with the most),
-    # relative to the output folder; a "/" at the end marks a folder.
+    # relative to the output folder; a "/" at the end marks a folder. funannotate's BUSCO summary
+    # of the predicted proteins is not among them: no rule makes it as a file of its own, so
+    # Snakemake does not wait for it, and the MultiQC command looks for it when it runs.
     contigs_report_files = [
         "02.assembly/{sample}/eval/quast/",
         "02.assembly/{sample}/eval/busco/",
@@ -1815,7 +1817,9 @@ def main():
         "01.reads/{sample}/long/filtered_qc/",
         "02.assembly/{sample}/eval/qualimap/",
         "02.assembly/{sample}/guide/eval/qualimap/",
-    ] + contigs_report_files
+    ] + contigs_report_files + [
+        "04.annotation/{sample}/mitochondrion/{sample}_mito_mqc.tsv",
+    ]
     # Two contigs-mode samples, SAM1 and SAM2 (the examples' annotation table has a row for each).
     two_contigs = {"contigs_dir": ["SAM1.fasta", "SAM2.fasta"]}
 
@@ -1842,6 +1846,7 @@ def main():
            f'"{out_partial}/06.report/multiqc_config_partial.yaml"',
            "02.assembly/SAM1/eval/quast 02.assembly/SAM1/eval/busco 02.assembly/SAM1/eval/contig_summary_mqc.tsv "
            "02.assembly/SAM1/eval/adapter_screen_mqc.tsv",
+           "for summary in 04.annotation/SAM1/funannotate/annotate_misc/run_busco/short_summary_busco.txt; do",
            f'--outdir "{out_partial}/06.report" > "{out_partial}/logs/multiqc_partial.log"', done],
           ["/SAM2/", "multiqc_report.html", "multiqc_config.yaml"],
           expect_jobs={"total": 1, "multiqc_partial": 1, "multiqc": 0, "all": 0},
@@ -1870,8 +1875,8 @@ def main():
           expect_jobs={"total": 1, "multiqc_partial": 1, "amr_chroquetas": 0, "chroquetas_db": 0},
           target="multiqc_partial")
 
-    # hybrid: the read QC and both Qualimap folders come first. SAM1 has all nine files; SAM2
-    # lacks the Qualimap folder of its guide assembly.
+    # hybrid: the read QC and both Qualimap folders come first, and the row of the mitochondrial
+    # genome last. SAM1 has all ten files; SAM2 lacks the Qualimap folder of its guide assembly.
     out_partial_hybrid = base + "/out/partial_hybrid"
     partial_hybrid = variant("mode = hybrid", [("directories.output_dir", out_partial_hybrid)])
     make_report_stand_ins(out_partial_hybrid, "SAM1", hybrid_report_files)
@@ -1880,15 +1885,16 @@ def main():
         "01.reads/{sample}/long/raw_qc/",
         "01.reads/{sample}/long/filtered_qc/",
         "02.assembly/{sample}/eval/qualimap/",
+        "04.annotation/{sample}/mitochondrion/{sample}_mito_mqc.tsv",
     ] + contigs_report_files)
-    check("multiqc_partial in hybrid mode lists SAM1's nine report files; SAM2 has no guide Qualimap (1 job)",
+    check("multiqc_partial in hybrid mode lists SAM1's ten report files; SAM2 has no guide Qualimap (1 job)",
           partial_hybrid, True,
           ["[FunFlux] NOTE multiqc_partial: the partial report holds 1 of 2 samples (SAM1); left out, because a file "
            "the report reads is missing: SAM2.",
            "01.reads/SAM1/illumina/SAM1_fastp.json 01.reads/SAM1/long/raw_qc 01.reads/SAM1/long/filtered_qc "
            "02.assembly/SAM1/eval/qualimap 02.assembly/SAM1/guide/eval/qualimap 02.assembly/SAM1/eval/quast "
            "02.assembly/SAM1/eval/busco 02.assembly/SAM1/eval/contig_summary_mqc.tsv "
-           "02.assembly/SAM1/eval/adapter_screen_mqc.tsv", done],
+           "02.assembly/SAM1/eval/adapter_screen_mqc.tsv 04.annotation/SAM1/mitochondrion/SAM1_mito_mqc.tsv", done],
           ["/SAM2/"],
           expect_jobs={"total": 1, "multiqc_partial": 1},
           target="multiqc_partial")

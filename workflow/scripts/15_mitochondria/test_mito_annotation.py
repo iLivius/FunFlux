@@ -38,7 +38,10 @@ script:
                          which writes the GenBank, GFF3 and FASTA files: which
                          ones, under which names, with which notes; the
                          sentences about them in the summary
-  10. the whole script   no mitochondrial contig; every tool missing (WARNINGs,
+  10. the report's row   the counts are those of the summary; what needs a look is
+                         named; NA, not 0, for a search that failed; one row for
+                         the sample behind MultiQC's header lines
+  11. the whole script   no mitochondrial contig; every tool missing (WARNINGs,
                          tables with their header line only, "not searched" in
                          the summary, the files marked INCOMPLETE, the job
                          still ends normally); one failed tool (the files are
@@ -1206,7 +1209,65 @@ def test_genes_across_position_1_say_so_in_their_notes_and_in_the_summary():
 
 
 # =============================================================================
-# 10. The whole script
+# 10. The row of the report
+# =============================================================================
+
+ALL_SEARCHED = {"protein genes": True, "tRNA genes": True, "rRNA genes": True, "intron groups": True, "ORFs": True}
+
+
+def report_row(contigs, models, searched=ALL_SEARCHED, copies=None, copy_flags=(), introns=(), trnas=(), rrnas=()):
+    """The cells of the report's row as a dictionary, {column: cell}."""
+    cells = anno.report_cells(contigs, gm.GeneticCode(4), copies, {model.gene: model for model in models},
+                              list(introns), list(trnas), list(rrnas), list(copy_flags), searched)
+    assert len(cells) == len(anno.MQC_COLUMNS)
+    return dict(zip(anno.MQC_COLUMNS, cells))
+
+
+def whole_genes(names=None):
+    """A complete gene model of one exon for each core gene, or for the names given."""
+    return [gm.GeneModel(gene=gene, contig="ctg1", strand="+", exons=[(100, 399)], reference="x|y|z", identity=0.9,
+                         reference_from=1, reference_to=100, reference_length=100)
+            for gene in names or gm.CORE_GENES]
+
+
+def test_the_row_of_a_complete_genome_has_nothing_to_check():
+    circle = contig("ctg1", "ACGC" * 300, circular=True)
+    circle.opened_at_cox1 = True
+    row = report_row([circle], whole_genes(), copies=(41.6, 2080.0, 50.0), 
+                     rrnas=[rrna_gene([(500, 600)], gene="rns"), rrna_gene([(700, 900)], gene="rnl")])
+    assert (row["Contigs"], row["Length (bp)"], row["GC (%)"]) == ("1", "1200", "75.0")
+    assert (row["Circle"], row["Begins at cox1"], row["Code"]) == ("yes", "yes", "4")
+    assert (row["Genes (of 15)"], row["rRNAs (of 2)"], row["tRNAs"]) == ("15", "2", "0")
+    assert (row["Copies"], row["To check"]) == ("42", "nothing")
+
+
+def test_the_row_names_what_needs_a_look():
+    """Two genes are not found (one of them only a weak match), one is cut, one has a remark, an
+    rRNA gene is missing, and the copy check left a copy. A genome in two contigs, one of them a circle."""
+    models = whole_genes([gene for gene in gm.CORE_GENES if gene != "atp9"])
+    by_name = {model.gene: model for model in models}
+    by_name["rps3"].status = "weak_match"
+    by_name["cob"].status = "partial"
+    by_name["cob"].flags.append("may be cut by the contig end (partial gene)")
+    by_name["nad1"].flags.append("no stop codon at the end of the model")
+    contigs = [contig("ctg1", "AC" * 500, circular=True), contig("ctg2", "AC" * 500, circular=False)]
+    row = report_row(contigs, models, rrnas=[rrna_gene([(500, 600)], gene="rnl")], copy_flags=["extra_copy_not_removed"])
+    assert (row["Circle"], row["Begins at cox1"], row["Genes (of 15)"]) == ("1 of 2", "no", "13")
+    assert row["Copies"] == "NA"
+    assert row["To check"] == ("not found: atp9, rps3; possibly cut by a contig end: cob; remark in the genes table: "
+                               "nad1; not found: rns; copy check: extra_copy_not_removed")
+
+
+def test_a_failed_search_gives_na_and_not_zero():
+    searched = {**ALL_SEARCHED, "protein genes": False, "tRNA genes": False}
+    row = report_row([contig("ctg1", "AC" * 500, circular=False)], [], searched=searched)
+    assert (row["Genes (of 15)"], row["Introns"], row["tRNAs"]) == ("NA", "NA", "NA")
+    assert (row["Circle"], row["Begins at cox1"], row["rRNAs (of 2)"]) == ("no", "NA", "0")
+    assert row["To check"] == "not found: rns, rnl; protein genes not searched; tRNA genes not searched"
+
+
+# =============================================================================
+# 11. The whole script
 # =============================================================================
 
 def script_arguments(folder, contigs_path, copies_path, code_path, introns="introns.cm"):
@@ -1233,6 +1294,7 @@ def script_arguments(folder, contigs_path, copies_path, code_path, introns="intr
              "--gff3", os.path.join(out, "SAM1_mito.gff3"),
              "--proteins-fasta", os.path.join(out, "SAM1_mito_proteins.faa"),
              "--cds-fasta", os.path.join(out, "SAM1_mito_cds.fna"),
+             "--mqc", os.path.join(out, "SAM1_mito_mqc.tsv"),
              "--tools-dir", os.path.join(out, "tools")]
     return argv, out
 
@@ -1252,7 +1314,7 @@ def write_inputs(folder, sequence, name="ctg1", code=4):
     contigs_path = folder / "contigs_mitochondrial.fasta"
     contigs_path.write_text(f">{name}\n{sequence}\n" if sequence else "", encoding="utf-8")
     (folder / "mitochondrial_opening.tsv").write_text(
-        f"contig\tnote\n{name}\topened 50 bases before cox1 (made up)\n", encoding="utf-8")
+        f"contig\topened\tnote\n{name}\tat_cox1\topened 50 bases before cox1 (made up)\n", encoding="utf-8")
     copies_path = folder / "mitochondrial_copies.tsv"
     copies_path.write_text(f"contig\tcircle\tflags\n{name}\tclosed_by_assembler\t\n", encoding="utf-8")
     code_path = folder / "mitochondrial_genetic_code.tsv"
@@ -1278,6 +1340,12 @@ def test_no_mitochondrial_contig_gives_header_only_tables(tmp_path, capsys):
         assert read_output(out, name) == ""
     assert read_output(out, "SAM1_mito.gff3").startswith("##gff-version 3\n# No mitochondrial contig")
     assert "[FunFlux] NOTE annotate_mitochondrion SAM1: no mitochondrial contig" in capsys.readouterr().out
+    # The report's row: MultiQC's header lines, the column names, and one row named after the sample.
+    lines = read_output(out, "SAM1_mito_mqc.tsv").splitlines()
+    assert lines[0] == "# id: mitochondrial_genome" and lines[5] == "\t".join(["Sample"] + anno.MQC_COLUMNS)
+    cells = lines[6].split("\t")
+    assert len(lines) == 7 and len(cells) == len(anno.MQC_COLUMNS) + 1
+    assert cells[:3] == ["SAM1", "0", "0"] and "no mitochondrial contig was set apart" in cells[-1]
 
 
 @pytest.mark.parametrize("circle, told", [("closed_by_assembler", True), ("not_shown", False)])

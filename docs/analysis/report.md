@@ -2,7 +2,8 @@
 
 The MultiQC report, `06.report/multiqc_report.html`, gathers the QC results of all samples of a
 run into one page. MultiQC 1.33 makes it in rule `multiqc`, once per run, when the QC results,
-the contig summary and, with the AMR screen on, the AMR table of every sample are ready. The
+the contig summary, the annotation of the mitochondrial genome where the screen runs and, with the
+AMR screen on, the AMR table of every sample are ready. The
 contig summary waits for the finished annotation, so the report is one of the last jobs of a run. This page describes what MultiQC
 reads, how the rows are named, which numbers the report shows and which files rule `multiqc`
 writes. It also says how to make a report of the samples that finished when another sample has
@@ -24,7 +25,8 @@ failed. Read it to find a sample's row in the report or the file behind a number
 ## What feeds it
 
 QUAST, BUSCO, the contig summary and the adapter screen feed the report in every mode. The read and mapping QC depend
-on the mode, and the AMR table appears only with the AMR screen on:
+on the mode, the table of the mitochondrial genome appears wherever the contamination and
+mitochondrion screen runs, and the AMR table only with the AMR screen on:
 
 | Tool | What MultiQC reads | Modes |
 |---|---|---|
@@ -32,18 +34,22 @@ on the mode, and the AMR table appears only with the AMR screen on:
 | NanoPlot 1.46.2 | `01.reads/{sample}/long/raw_qc/`, `filtered_qc/` (`{sample}_NanoStats.txt`) | `longread`, `hybrid` |
 | Qualimap 2.3 | `02.assembly/{sample}/eval/qualimap/`; in `hybrid` also `guide/eval/qualimap/` | `illumina`, `longread`, `hybrid` |
 | QUAST 5.3.0 | `02.assembly/{sample}/eval/quast/`; in `hybrid` the report holds the guide assembly and the final genome, two rows | all |
-| BUSCO 6.0.0 | `02.assembly/{sample}/eval/busco/` | all |
+| BUSCO 6.0.0, on the final genome | `02.assembly/{sample}/eval/busco/` | all |
+| BUSCO 2.0 of funannotate, on the predicted proteins | `04.annotation/{sample}/funannotate/annotate_misc/run_busco/short_summary_busco.txt` ([How to read it](#busco-proteins)) | all |
 | FunFlux contig summary | `02.assembly/{sample}/eval/contig_summary_mqc.tsv`: one row per contig of the draft assembly, with its verdict | all |
 | FunFlux adapter screen | `02.assembly/{sample}/eval/adapter_screen_mqc.tsv`: one row per sample, with the ONT adapter trimming of the reads and the adapter found on the contigs | all |
+| FunFlux annotation of the mitochondrial genome | `04.annotation/{sample}/mitochondrion/{sample}_mito_mqc.tsv`: one row per sample, with the size of the genome, the genes found and what to check | all, with the screen |
 | FunFlux AMR screen (ChroQueTas) | `05.amr/{sample}/amr_summary_mqc.tsv`: one row per target protein of the species, with the FungAMR mutations found and a verdict on resistance | all, with `parameters.amr.chroquetas: on` |
 
-The ITS taxonomy and the annotation are not in the report. Their results are in `03.taxonomy/`
-and `04.annotation/`.
+The ITS taxonomy is not in the report, and neither is the annotation of the nuclear genome, except
+for BUSCO's check of its proteins. Their results are in `03.taxonomy/` and `04.annotation/`.
 
 QUAST, BUSCO and Qualimap themselves are described under [Assembly QC](assembly-qc.md). The pages
 of the individual modes, reached from [Modes](../modes/index.md), describe fastp and NanoPlot. The
 contig summary is described under [Contig summary](contig-summary.md), the Adapters table under
-[Adapter trimming and the adapter screen](../methods/adapter-trimming.md), and the AMR table under
+[Adapter trimming and the adapter screen](../methods/adapter-trimming.md), the table of the
+mitochondrial genome under
+[The annotation of the mitochondrial genome](mitochondria.md#annotation), and the AMR table under
 [Antifungal resistance mutations](amr.md).
 
 !!! warning "A failed QUAST, Qualimap or NanoPlot run does not stop the workflow"
@@ -65,8 +71,10 @@ the files they come from and the modes that have them:
 | `QUAST guide assembly QC | <sample>` | `eval/quast/report.tsv`, the row labelled `{sample}_guide` | `hybrid` |
 | `QUAST assembly QC | <sample>` | `eval/quast/report.tsv` | all |
 | `BUSCO completeness QC (<lineage>) | <sample>` | `eval/busco/short_summary.generic.<lineage>.{sample}.txt` or `short_summary.specific.<lineage>.{sample}.txt` | all |
+| `BUSCO predicted proteins | <sample>` | `04.annotation/{sample}/funannotate/annotate_misc/run_busco/short_summary_busco.txt` | all |
 | `<sample>: <contig>` | `eval/contig_summary_mqc.tsv`, one row per contig of the draft assembly | all |
 | `<sample>` | `eval/adapter_screen_mqc.tsv`: the sample's row of the Adapters table | all |
+| `<sample>` | `04.annotation/{sample}/mitochondrion/{sample}_mito_mqc.tsv`: the sample's row of the table Mitochondrial genome | all, with the screen |
 | `<sample>: <target>` | `05.amr/{sample}/amr_summary_mqc.tsv`, one row per target protein | all, AMR screen on |
 
 These names were checked in finished runs of the three read-based modes on one public genome, and
@@ -76,8 +84,8 @@ FunFlux 2.1.0 runs, in `longread` and `hybrid` mode. The runs are described on
 above shows the raw folder path instead. Its numbers are not affected.
 
 With `parameters.busco.lineage: auto`, BUSCO writes a generic summary, for the broad lineage it
-tried first, and a specific one, for the lineage it ended with. Every sample then gets two BUSCO
-rows. With a named lineage, it gets one.
+tried first, and a specific one, for the lineage it ended with. The genome of every sample then
+gets two BUSCO rows. With a named lineage, it gets one. The predicted proteins have one more.
 
 Sample names are shown in full. Otherwise MultiQC would cut a name at the first file ending it
 knows, such as `.clean` or `.sorted`. A sample named `SAMPLE1.clean` would then get a wrong name,
@@ -88,7 +96,7 @@ and two such samples would share one row. The names do not depend on where the o
 For QUAST and BUSCO, the General Statistics table of the report shows by default the N50, the
 assembly length and the complete single-copy and missing BUSCO counts. Its numbers are in
 `06.report/multiqc_data/multiqc_general_stats.txt`. That file has one line for each row name
-listed above except the contig-summary, Adapters and AMR rows, for example `QUAST assembly QC | SAMPLE1`.
+listed above except the rows of the FunFlux tables, for example `QUAST assembly QC | SAMPLE1`.
 Each line fills only the columns of its own tool. The QUAST and BUSCO columns are these:
 
 | Column | Unit | In the General Statistics table of the report |
@@ -109,9 +117,10 @@ The sections of the report for QUAST, BUSCO and the FunFlux tables hold the foll
 | Section of the report | What it holds |
 |---|---|
 | QUAST | the full QUAST table and a plot of contig counts by length |
-| BUSCO | one bar chart per dataset |
+| BUSCO | one bar chart per dataset, with a remark above them on the rows of the predicted proteins ([How to read it](#busco-proteins)) |
 | **Adapters** | one row per sample: for ONT samples, the share of reads that started with the adapter before and after trimming, ONT's published barcodes found in the reads, and what was trimmed; for every sample, the contig ends with adapter, the adapter matches inside contigs and a verdict |
 | **Contig summary** | `contig_summary_mqc.tsv` of every sample as one table, one row per contig of the draft assembly with all 21 columns of the file; the table's column settings show or hide columns, and `multiqc_data/multiqc_contig_summary.txt` holds the numbers. It is not part of the General Statistics table |
+| **Mitochondrial genome**, in the modes with the screen | one row per sample: the contigs, the length and GC content, whether the genome is a closed circle and begins at `cox1`, the genetic code, the protein, rRNA and tRNA genes and the introns found, the copies per nuclear genome, and what to check, such as a gene that was not found or a search that failed. The files behind it are in `04.annotation/{sample}/mitochondrion/` ([The files](mitochondria.md#annotation-files)) |
 | **AMR mutations (ChroQueTas)**, with the AMR screen on | `amr_summary_mqc.tsv` of every sample as one table, one row per target protein of the species: its status, the positions compared, the verdict, the FungAMR mutations and new mutations found, and the drugs with evidence of resistance and of no resistance, with their levels ([The tables](amr.md#tables)) |
 
 !!! note "MultiQC shows a table with more than 500 rows as a violin plot"
@@ -120,6 +129,26 @@ The sections of the report for QUAST, BUSCO and the FunFlux tables hold the foll
     every sample, so for a batch of fragmented assemblies, read
     `02.assembly/{sample}/eval/contig_summary.tsv` itself, as described under
     [Contig summary](contig-summary.md#multiqc).
+
+### BUSCO of the predicted proteins { #busco-proteins }
+
+BUSCO looks for genes that nearly every species of a lineage has in one copy. The report shows it
+twice, and the two numbers answer different questions:
+
+| Row | Question | BUSCO genes |
+|---|---|---|
+| `BUSCO completeness QC (<lineage>) | <sample>` | How complete is the genome? | the lineage of `parameters.busco.lineage`, in the version `odb12` |
+| `BUSCO predicted proteins | <sample>` | Did the gene prediction find these genes? | funannotate's set `dikarya`, 1,312 genes in the older version `odb9` of 2016 |
+
+Read the second number as a check that the prediction worked, not as a measure of how good it is.
+funannotate trains its gene finders on genes of the same set, by default (`dikarya`), so they find
+these genes more easily than others, and a high value is expected. A low value, well below that of
+the genome, is a warning: the prediction then missed genes that are there. In four runs of
+*Botrytis cinerea* B05.10, one per mode, the genome had 99.3 to 99.4 % of the BUSCO genes and the
+predicted proteins 99.2 to 99.4 %.
+
+funannotate leaves this summary in its own folder. If its BUSCO step fails, the report has no such
+row for the sample.
 
 ## Files
 

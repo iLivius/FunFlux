@@ -27,24 +27,29 @@
 #                                                                       mode also map_guide_evaluation
 #   QUAST (assembly QC)           x          x       x (2)       x      rule genome_assembly_evaluation
 #   BUSCO (completeness)          x          x         x         x      rule completeness
+#   BUSCO of the proteins         x          x         x         x      rule funannotate_annotation
 #   Contig summary (table)        x          x         x         x      rule contig_summary
 #   Adapters (table)              x          x         x         x      rule screen_adapters
+#   Mitochondrial genome (table)  x          x         x        (4)     rule annotate_mitochondrion
 #   AMR mutations (table)        (3)        (3)       (3)       (3)     rule amr_chroquetas
 #                                                      (2) = the Illumina "guide" assembly gets its own
 #                                                            QUAST label and its own Qualimap report
 #                                                      (3) = only when parameters.amr.chroquetas is on
+#                                                      (4) = only with the opt-in screen
 #
 # The contig summary (shared/25_contig_summary.smk) is not the output of a tool MultiQC knows:
 # it is a table FunFlux writes itself, behind a few header lines that tell MultiQC what it is
 # ("custom content", in MultiQC's words), one row per contig of the draft assembly, named
 # "<sample>: <contig>". MultiQC shows the tables of all samples as one table. The Adapters table
 # (shared/25_contig_summary.smk) is custom content too, one row per sample, named after the
-# sample: the ONT adapter trimming of the reads and the adapter found on the contigs. The AMR table
+# sample: the ONT adapter trimming of the reads and the adapter found on the contigs. So is the table
+# of the mitochondrial genome (shared/15_mitochondria.smk): its length, whether it is a closed circle,
+# the genes found and what needs a look, one row per sample. The AMR table
 # (shared/50_amr.smk) is custom content in the same way: one row per target protein of the
 # species, named "<sample>: <target>", with the mutations found, a verdict on resistance, and
 # the drugs with evidence for and against it.
 #
-# Four details here go wrong quietly, or with a misleading message, so each is explained where it
+# Five details here go wrong quietly, or with a misleading message, so each is explained where it
 # is used:
 #   1. MultiQC is started from the output folder with relative paths (see params in rule multiqc).
 #      If wrong: the sample names are not rewritten.
@@ -55,11 +60,15 @@
 #   4. MultiQC's own shortening of sample names must be off (fn_clean_sample_names, explained in
 #      the command of rule multiqc). If wrong: a sample whose name contains a file ending MultiQC
 #      knows, such as SAMPLE1.clean or X.sorted, gets a wrong name, and two samples can merge.
+#   5. BUSCO's check of the predicted proteins lies inside funannotate's folder, where no rule can
+#      declare it, so it is looked for when the job runs (see _protein_busco_rel). If it were handed
+#      to MultiQC without a look and missing: MultiQC would stop.
 #
 # Everything referenced here is defined once in 00_common.smk and never worked out again: OUT (the
 # output folder), DIR_REPORT, MULTIQC_REPORT, FASTP_JSON, NANOPLOT_RAW_DIR, NANOPLOT_FILTERED_DIR,
 # QUALIMAP_DIR, GUIDE_QUALIMAP_DIR, QUAST_DIR, BUSCO_DIR, CONTIG_SUMMARY_MQC, ADAPTER_SCREEN_MQC,
-# AMR_SUMMARY_MQC, AMR_ENABLED, SAMPLES, LOGS and the capability flags. A name that 00_common.smk
+# MITO_GENOME_MQC, FUNANNOTATE_DIR, PREDICTION_BUSCO_DB, AMR_SUMMARY_MQC, AMR_ENABLED, SAMPLES, LOGS
+# and the capability flags, SCREEN among them. A name that 00_common.smk
 # does not have is defined below, starting with an underscore, except the three names that the
 # onerror handler at the end of workflow/Snakefile reads too: MULTIQC_INPUTS_BY_SAMPLE,
 # MULTIQC_REPORT_PARTIAL and MULTIQC_PARTIAL_COMMAND.
@@ -86,7 +95,8 @@ _MULTIQC_DATA = DIR_REPORT + "/multiqc_data"
 #              results of the active mode, in the order the table above has them: the read QC
 #              (fastp's JSON report, NanoPlot's two folders), the mapping QC (the Qualimap folder,
 #              and in hybrid mode the guide's Qualimap folder too), then QUAST_DIR, BUSCO_DIR, the
-#              contig summary table, the Adapters table and, when the AMR screen is on, the AMR
+#              contig summary table, the Adapters table, in the modes with the screen the table of
+#              the mitochondrial genomes and, when the AMR screen is on, the AMR
 #              table. MultiQC finds the right files inside the folders. Each group is added
 #              only when the run makes it: asking for a file that no rule makes would stop the
 #              workflow.
@@ -135,6 +145,12 @@ def multiqc_qc_inputs(samples):
     # into one table because their files share the table id. fastplong's own JSON report is not
     # listed: MultiQC's fastp module would read it as a fastp run.
     paths += expand(ADAPTER_SCREEN_MQC, sample=samples)
+    if SCREEN:
+        # The table of the mitochondrial genomes: one row per sample from the annotation (rule
+        # annotate_mitochondrion in shared/15_mitochondria.smk), in the modes that set the
+        # mitochondrion apart. The rows are named after the samples, by the script, as those of
+        # the Adapters table are.
+        paths += expand(MITO_GENOME_MQC, sample=samples)
     if AMR_ENABLED:
         # The AMR table of every sample (rule amr_chroquetas in shared/50_amr.smk), in its copy
         # written for MultiQC. Read the same way as the contig summary just above: the script
@@ -156,6 +172,46 @@ def _relative_to_output_root(paths):
     for path in paths:
         relative_paths.append(os.path.relpath(path, OUT))
     return relative_paths
+
+
+# ───────────── BUSCO's check of the predicted proteins ─────────────
+# funannotate annotate counts the BUSCO genes among the proteins of its gene prediction, with
+# BUSCO 2.0 and its set dikarya (funannotate's default; rule funannotate_annotation does not change
+# it), and leaves a summary in its own folder. MultiQC's BUSCO module reads that file as it reads
+# those of rule completeness, so the page can show both: how complete the genome is, and how many
+# of such genes the prediction found.
+#
+# The file cannot be an input of rule multiqc, because no rule declares it: it lies inside the
+# prediction folder, which is the directory() output of rule funannotate_prediction (the notes of
+# rule funannotate_annotation say why nothing in it can be declared twice). It is handed over in
+# params instead. It is there in time: the contig summary, an input of rule multiqc, is made after
+# the annotation. The command looks for each file and leaves out one that does not exist, as MultiQC
+# stops at a path that does not exist; the sample's row is then missing.
+#
+# _protein_busco_rel takes the names of the samples and gives back the paths relative to the output
+# folder, joined by spaces, as the params of the rules below need them.
+PROTEIN_BUSCO_SUMMARY = FUNANNOTATE_DIR + "/annotate_misc/run_busco/short_summary_busco.txt"
+
+
+def _protein_busco_rel(samples):
+    return " ".join(_relative_to_output_root(expand(PROTEIN_BUSCO_SUMMARY, sample=samples)))
+
+
+# The remark MultiQC shows above its BUSCO section. The two kinds of rows must not be compared
+# without it: the gene finders are trained on BUSCO genes, so they find these genes more easily than
+# others. funannotate checks with its set dikarya; the training uses parameters.prediction.busco_db
+# (PREDICTION_BUSCO_DB), by default the same set. The text goes into a YAML file between double
+# quotes, so it must not hold one, nor braces (see the notes on the rename lines below).
+if PREDICTION_BUSCO_DB == "dikarya":
+    _training_set_text = "The gene finders are trained on genes of this same set"
+else:
+    _training_set_text = f"The gene finders are trained on BUSCO genes too (set {PREDICTION_BUSCO_DB})"
+_BUSCO_REMARK = (
+    "Rows named BUSCO completeness QC: how many of the BUSCO genes the final genome holds. Rows named "
+    "BUSCO predicted proteins: how many are among the proteins that funannotate predicted, counted by "
+    f"funannotate with its set dikarya. {_training_set_text}, so a high value is expected and says "
+    "little about the other genes; a low value is a warning."
+)
 
 
 # ───────────── The sample-name rewrite rules, one literal block per mode ─────────────
@@ -200,6 +256,10 @@ def _relative_to_output_root(paths):
 #            hypocreales_odb12. MultiQC's own shortening of names is off (fn_clean_sample_names,
 #            see rule multiqc), so the name ends with the whole file name, which ends with the
 #            sample and ".txt": \.\1\.txt$ at the end of the pattern matches exactly that.
+#            A line of its own names the check of the predicted proteins (see "BUSCO's check of
+#            the predicted proteins" above). Its file name holds neither the sample nor the set, so
+#            the pattern takes the sample from the folder, and the page shows the set as the
+#            title of the chart.
 #   fastp    MultiQC does not take fastp's sample name from a file name but from the read files
 #            on the command line stored inside the JSON (-i and -I): it shortens each to its
 #            file name and, with the shortening of names off, cannot strip the _R1/_R2 endings,
@@ -245,6 +305,8 @@ _MULTIQC_RENAME_CONTIGS = r"""
   '^02\.assembly \| ([^|]+) \| eval \| quast \| \1$': 'QUAST assembly QC | \1'
   # genome completeness (BUSCO)
   '^02\.assembly \| ([^|]+) \| eval \| busco \| short_summary\.(?:generic|specific)\.([^.|]+_odb[0-9]+)\.\1\.txt$': 'BUSCO completeness QC (\2) | \1'
+  # completeness of the predicted proteins (funannotate's own BUSCO check)
+  '^04\.annotation \| ([^|]+) \| funannotate \| annotate_misc \| run_busco \| short_summary_busco\.txt$': 'BUSCO predicted proteins | \1'
 """
 
 _MULTIQC_RENAME_ILLUMINA = r"""
@@ -254,6 +316,8 @@ _MULTIQC_RENAME_ILLUMINA = r"""
   '^02\.assembly \| ([^|]+) \| eval \| quast \| \1$': 'QUAST assembly QC | \1'
   # genome completeness (BUSCO)
   '^02\.assembly \| ([^|]+) \| eval \| busco \| short_summary\.(?:generic|specific)\.([^.|]+_odb[0-9]+)\.\1\.txt$': 'BUSCO completeness QC (\2) | \1'
+  # completeness of the predicted proteins (funannotate's own BUSCO check)
+  '^04\.annotation \| ([^|]+) \| funannotate \| annotate_misc \| run_busco \| short_summary_busco\.txt$': 'BUSCO predicted proteins | \1'
   # mapping QC (Qualimap): the trimmed Illumina reads on the draft
   '^02\.assembly \| ([^|]+) \| eval \| qualimap \| .+$': 'mapping QC | \1'
 """
@@ -266,6 +330,8 @@ _MULTIQC_RENAME_LONGREAD = r"""
   '^02\.assembly \| ([^|]+) \| eval \| quast \| \1$': 'QUAST assembly QC | \1'
   # genome completeness (BUSCO)
   '^02\.assembly \| ([^|]+) \| eval \| busco \| short_summary\.(?:generic|specific)\.([^.|]+_odb[0-9]+)\.\1\.txt$': 'BUSCO completeness QC (\2) | \1'
+  # completeness of the predicted proteins (funannotate's own BUSCO check)
+  '^04\.annotation \| ([^|]+) \| funannotate \| annotate_misc \| run_busco \| short_summary_busco\.txt$': 'BUSCO predicted proteins | \1'
   # mapping QC (Qualimap): the filtered long reads on the draft
   '^02\.assembly \| ([^|]+) \| eval \| qualimap \| .+$': 'mapping QC | \1'
 """
@@ -281,6 +347,8 @@ _MULTIQC_RENAME_HYBRID = r"""
   '^02\.assembly \| ([^|]+) \| eval \| quast \| \1$': 'QUAST assembly QC | \1'
   # genome completeness (BUSCO)
   '^02\.assembly \| ([^|]+) \| eval \| busco \| short_summary\.(?:generic|specific)\.([^.|]+_odb[0-9]+)\.\1\.txt$': 'BUSCO completeness QC (\2) | \1'
+  # completeness of the predicted proteins (funannotate's own BUSCO check)
+  '^04\.annotation \| ([^|]+) \| funannotate \| annotate_misc \| run_busco \| short_summary_busco\.txt$': 'BUSCO predicted proteins | \1'
   # mapping QC (Qualimap): the Illumina reads on the guide, and the long reads on the draft
   '^02\.assembly \| ([^|]+) \| guide \| eval \| qualimap \| .+$': 'mapping Illumina QC | \1'
   '^02\.assembly \| ([^|]+) \| eval \| qualimap \| .+$': 'mapping QC | \1'
@@ -318,12 +386,14 @@ else:
 #              (and rule map_guide_evaluation in hybrid mode), the QUAST and BUSCO folders of
 #              rule genome_assembly_evaluation and rule completeness in shared/20_qc.smk, the
 #              contig summary table of rule contig_summary and the Adapters table of rule
-#              screen_adapters in shared/25_contig_summary.smk and, when the AMR screen is on,
-#              the AMR table of rule amr_chroquetas in shared/50_amr.smk.
+#              screen_adapters in shared/25_contig_summary.smk, in the modes with the screen the
+#              row of rule annotate_mitochondrion in shared/15_mitochondria.smk and, when the AMR
+#              screen is on, the AMR table of rule amr_chroquetas in shared/50_amr.smk. Through
+#              params, funannotate's BUSCO summary of each sample's proteins.
 # Does:        (1) writes MultiQC's configuration file: the names of the two outputs, two options
 #                  that keep the folder paths and the creation date out of the page header, the
-#                  option that stops MultiQC from shortening sample names on its own, and the
-#                  rename rules above;
+#                  option that stops MultiQC from shortening sample names on its own, the remark
+#                  above the BUSCO section, and the rename rules above;
 #              (2) changes into the output folder and runs MultiQC on the QC paths, given
 #                  relative to it (explained in params);
 #              (3) tells MultiQC to skip the folders in which BUSCO keeps its own copies of the
@@ -377,6 +447,8 @@ rule multiqc:
         data_name = os.path.basename(_MULTIQC_DATA),
         rename_block = _MULTIQC_RENAME_BLOCK,
         nanoplot_ignore = _MULTIQC_NANOPLOT_IGNORE,
+        protein_busco_rel = _protein_busco_rel(SAMPLES),
+        busco_remark = _BUSCO_REMARK,
     conda:
         "../../envs/multiqc.yaml"
     log:
@@ -396,6 +468,7 @@ rule multiqc:
         #       fn_clean_sample_names: false       MultiQC does not shorten the names (see below)
         #       sample_names_replace_regex: true   the patterns are regular expressions
         #       sample_names_replace_exact: true   a pattern must match the whole name
+        #       section_comments                   the remark above the BUSCO section (_BUSCO_REMARK)
         #     Why the shortening is off. By default MultiQC 1.33 shortens every name after -d has
         #     put the folder names in front, and before the rename rules see it: it cuts the whole
         #     name at the first place where any of 152 file endings occurs (.clean, .sorted, .trim,
@@ -423,7 +496,10 @@ rule multiqc:
         # (2) Change into the output folder, so that MultiQC can be given the QC folders as
         #     relative paths (see params).
         #
-        # (3) Run MultiQC; everything it prints goes to the log.
+        # (3) Look for funannotate's BUSCO summary of each sample's proteins, and keep the paths
+        #     that exist in protein_busco (see "BUSCO's check of the predicted proteins" above).
+        #
+        # (4) Run MultiQC; everything it prints goes to the log.
         #     -d puts the names of the folders in front of each sample name, joined with " | ":
         #     the rename rules above are written for exactly those names.
         #     --force: without it, MultiQC does not overwrite an earlier report, data folder or
@@ -456,11 +532,21 @@ fn_clean_sample_names: false
 sample_names_replace_regex: true
 sample_names_replace_exact: true
 
+section_comments:
+  busco: "{params.busco_remark}"
+
 sample_names_replace:
 {params.rename_block}
 EOF
 
         cd "{params.out_root}"
+
+        protein_busco=""
+        for summary in {params.protein_busco_rel}; do
+            if [ -s "$summary" ]; then
+                protein_busco="$protein_busco $summary"
+            fi
+        done
 
         multiqc \
           --config "{output.multiqc_yaml}" \
@@ -468,7 +554,7 @@ EOF
           -d \
           --ignore '*/busco/run_*' \
           --ignore '*/busco/auto_lineage' {params.nanoplot_ignore} \
-          {params.qc_rel} \
+          {params.qc_rel} $protein_busco \
           --outdir "{params.report_dir}" > "{log}" 2>&1
         """
 
@@ -585,6 +671,12 @@ def _partial_report_qc_rel(wildcards, input):
     return " ".join(_relative_to_output_root(input.qc_inputs))
 
 
+# The same for funannotate's BUSCO summaries: those of the samples in the partial report. Called by
+# Snakemake for params protein_busco_rel of rule multiqc_partial.
+def _partial_report_protein_busco_rel(wildcards):
+    return _protein_busco_rel(_samples_with_report_inputs())
+
+
 # The line Snakemake prints for the job of rule multiqc_partial, in place of its usual description
 # (the message of the rule, below): which samples are in the partial report, and which are left
 # out. For example:
@@ -643,8 +735,9 @@ MULTIQC_PARTIAL_COMMAND = f"snakemake multiqc_partial --sdm conda --cores 1 --co
 # below, among them the conda environment and the whole command, so both reports are always made
 # the same way; a second copy of the command, written out, could drift apart from the first. The
 # items listed below replace those of rule multiqc: the input, the outputs and the log as a whole;
-# of the params, only the ones named (the others, out_root, report_dir, rename_block and
-# nanoplot_ignore, stay those of rule multiqc). summary is a new param, used only by the message.
+# of the params, only the ones named (the others, out_root, report_dir, rename_block,
+# nanoplot_ignore and busco_remark, stay those of rule multiqc). summary is a new param, used only
+# by the message.
 # (Checked in the code of Snakemake 9.14.6 and 9.27.1, which treat these items the same way, and
 # by running a copied rule with both.)
 # The message replaces the usual description Snakemake prints for the job, in a dry run and in a
@@ -658,6 +751,7 @@ use rule multiqc as multiqc_partial with:
         data_dir = directory(_MULTIQC_PARTIAL_DATA),
     params:
         qc_rel = _partial_report_qc_rel,
+        protein_busco_rel = _partial_report_protein_busco_rel,
         report_name = os.path.basename(MULTIQC_REPORT_PARTIAL),
         data_name = os.path.basename(_MULTIQC_PARTIAL_DATA),
         summary = _partial_report_summary,

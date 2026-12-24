@@ -413,8 +413,8 @@ settings FunFlux passes to rules, and the first rule each one re-runs:
 | `directories.blast_db`, `parameters.nt_version`, `blast_max_target_seqs`, `blast_max_hsps` | `blast_contigs`; in `hybrid` also `blast_guide_contigs` |
 | `parameters.decontamination.*` | `select_contigs` |
 | `parameters.mitochondria.*`, except `genetic_code` and `reference_data_sha256` | `screen_mitochondria` |
-| `parameters.mitochondria.genetic_code` (or its old name, `parameters.amr.mito_genetic_code`) | `mitochondrial_genetic_code`, then `open_mitochondrion_at_cox1`, `annotate_mitochondrion` and `draw_mitochondrion_map` (all with the screen), and `amr_chroquetas` and `multiqc` (AMR screen on) |
-| `links.mitos2_refdata_link`, `parameters.mitochondria.reference_data_sha256` | `mitochondrion_reference_data`, then `open_mitochondrion_at_cox1`, `annotate_mitochondrion` and `draw_mitochondrion_map` of every sample, and `amr_chroquetas` and `multiqc` (AMR screen on) |
+| `parameters.mitochondria.genetic_code` (or its old name, `parameters.amr.mito_genetic_code`) | `mitochondrial_genetic_code`, then `open_mitochondrion_at_cox1`, `annotate_mitochondrion` and `draw_mitochondrion_map` (all with the screen), and `amr_chroquetas` (AMR screen on) and `multiqc` |
+| `links.mitos2_refdata_link`, `parameters.mitochondria.reference_data_sha256` | `mitochondrion_reference_data`, then `open_mitochondrion_at_cox1`, `annotate_mitochondrion` and `draw_mitochondrion_map` of every sample, and `amr_chroquetas` (AMR screen on) and `multiqc` |
 | `parameters.busco.lineage` | `busco_data` when a named lineage is not in `00.resources/busco/` yet, then `completeness` |
 | `parameters.contig_summary.telomere_motif`, `telomere_window`, `min_telomere_copies` | `telomere_units`, then `contig_summary` and `multiqc`; nothing else |
 | `parameters.contig_summary.min_rdna_units` | `contig_summary`, then `multiqc`; nothing else |

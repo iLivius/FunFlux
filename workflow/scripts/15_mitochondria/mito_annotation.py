@@ -9,8 +9,8 @@ assembly, and the opening of a circle at cox1). It finds the protein genes with 
 and rRNA genes, the group of each intron and the ORFs of homing endonucleases and
 maturases, and writes seven tables, the gene order, a summary and, with
 mito_files.py, the genes as GenBank, GFF3 and FASTA files (thirteen files in all)
-into 04.annotation/{sample}/mitochondrion/. The tools' own outputs go to the
-tools/ folder next to them.
+into 04.annotation/{sample}/mitochondrion/, with the sample's row of the MultiQC
+report. The tools' own outputs go to the tools/ folder next to them.
 """
 
 # =============================================================================
@@ -175,6 +175,8 @@ tools/ folder next to them.
 #                              TABLES' COLUMNS
 #   out --genbank, --gff3, --proteins-fasta, --cds-fasta
 #                              the genes in the four file formats of mito_files.py
+#   out --mqc                  the sample's row of the table "Mitochondrial genome" of
+#                              the MultiQC report (rule multiqc reads it)
 #   out --tools-dir            the tools' own files: the search sequences
 #                              (search.fasta), miniprot's alignments
 #                              (miniprot_base.gff, miniprot_sensitive.gff),
@@ -235,7 +237,8 @@ tools/ folder next to them.
 #        +--> positions mapped back to the contigs --> seven tables, the gene
 #        |                                             order and the summary
 #        +--> file_features() + mito_files.py -------> the GenBank, GFF3 and FASTA
-#                                                      files, from the same genes
+#        |                                             files, from the same genes
+#        +--> report_cells() ------------------------> the sample's row of the report
 #
 # The script needs Biopython (for the genetic codes and the GenBank file) and the five
 # programs it runs (miniprot, tRNAscan-SE, cmsearch, getorf and hmmsearch); rule
@@ -409,6 +412,19 @@ RRNAS_COLUMNS = ["gene", "product", "status", "contig", "strand", "start", "end"
 COMPOSITION_COLUMNS = ["part", "length", "gc_percent", "at_skew", "gc_skew"]
 # The codon usage of the complete protein genes.
 CODON_USAGE_COLUMNS = ["codon", "amino_acid", "count", "per_thousand", "rscu"]
+# The sample's row of the table "Mitochondrial genome" in the MultiQC report: the summary in
+# figures. The names are short, so that the whole table fits on a screen. NA: does not apply, or
+# is not known (a search that failed, no read depth).
+#   Circle, Begins at cox1   yes or no; "1 of 2" when the genome is in several contigs
+#   Code               the number of the genetic code
+#   Genes              the protein genes found
+#   Copies             copies of the genome per nuclear genome, from the read depth
+#   To check           what needs a look: genes not found or possibly cut, genes with a remark
+#                      in the genes table, a copy left in the contig, searches that failed;
+#                      otherwise "nothing"
+MQC_COLUMNS = ["Contigs", "Length (bp)", "GC (%)", "Circle", "Begins at cox1", "Code",
+               f"Genes (of {len(models_module.CORE_GENES)})", "Introns", f"rRNAs (of {len(RRNA_MODELS)})",
+               "tRNAs", "Copies", "To check"]
 
 
 class InputError(Exception):
@@ -428,6 +444,7 @@ class Contig:
     topology_reason: str      # why it counts as circular or linear, for the summary
     search: str = ""          # the contig, or (circular) the contig + a copy of its start
     beginning: str = ""       # where a circle begins and why, for the summary
+    opened_at_cox1: bool = False   # rule open_mitochondrion_at_cox1 let it begin before cox1
 
     @property
     def length(self):
@@ -2260,6 +2277,109 @@ def empty_summary(sample):
 
 
 # =============================================================================
+# THE ROW OF THE REPORT
+# =============================================================================
+
+def yes_or_share(count, total):
+    """yes or no for a genome in one contig, "1 of 2" for one in several, NA without any."""
+    if total == 0:
+        return "NA"
+    if total == 1:
+        return "yes" if count == 1 else "no"
+    return f"{count} of {total}"
+
+
+def report_cells(contigs, code, copies, gene_models, introns, trnas, rrnas, copy_flags, searched):
+    """The cells of the sample's row in the MultiQC report, in the order of MQC_COLUMNS.
+
+    Takes in:  what main() has worked out for the tables and the summary. copy_flags: the
+               flags of the copy check that apply to this genome (a copy left in it).
+    Does:      counts what the summary counts, with the same rules: a weak match is not a
+               gene, and a search that failed gives NA, not 0. What a person should look at
+               goes into the last cell, so that the samples of a batch that need a look can be
+               found without opening their files.
+    Used by:   main(), which hands the cells to write_mqc_row().
+    """
+    circles = [contig for contig in contigs if contig.circular]
+    at_cox1 = [contig for contig in circles if contig.opened_at_cox1]
+    sequence = "".join(contig.sequence for contig in contigs)
+    found = {gene: model for gene, model in gene_models.items() if model.status != "weak_match"}
+    rrna_found = [rrna.gene for rrna in rrnas if rrna.status == "gene"]
+    genes_searched, rrnas_searched = searched["protein genes"], searched["rRNA genes"]
+
+    to_check = []
+    if genes_searched:
+        missing = [gene for gene in models_module.CORE_GENES if gene not in found]
+        cut = [gene for gene in found if found[gene].status == "partial"]
+        # The column check of the genes table repeats the status partial, so a gene that is
+        # only cut is named once, above.
+        remarks = [gene for gene in found if found[gene].flags and gene not in cut]
+        if missing:
+            to_check.append(f"not found: {', '.join(missing)}")
+        if cut:
+            to_check.append(f"possibly cut by a contig end: {', '.join(cut)}")
+        if remarks:
+            to_check.append(f"remark in the genes table: {', '.join(remarks)}")
+    if rrnas_searched:
+        missing = [gene for gene in RRNA_PRODUCTS if gene not in rrna_found]
+        if missing:
+            to_check.append(f"not found: {', '.join(missing)}")
+    if copy_flags:
+        to_check.append(f"copy check: {', '.join(copy_flags)}")
+    for kind in searched:
+        if not searched[kind]:
+            to_check.append(f"{kind} not searched")
+
+    return [
+        str(len(contigs)),
+        str(len(sequence)),
+        f"{composition(sequence)[1]:.1f}",
+        yes_or_share(len(circles), len(contigs)),
+        yes_or_share(len(at_cox1), len(circles)),
+        str(code.number),
+        str(len(found)) if genes_searched else "NA",
+        str(len(introns)) if genes_searched and rrnas_searched else "NA",
+        str(len(rrna_found)) if rrnas_searched else "NA",
+        str(len(trnas)) if searched["tRNA genes"] else "NA",
+        "NA" if copies is None else f"{copies[0]:.0f}",
+        "; ".join(to_check) or "nothing",
+    ]
+
+
+def empty_report_cells():
+    """The cells of a sample without a mitochondrial contig: no contig, 0 bases, and why."""
+    reason = "no mitochondrial contig was set apart (see the summary)"
+    return ["0", "0"] + ["NA"] * (len(MQC_COLUMNS) - 3) + [reason]
+
+
+def write_mqc_row(path, sample, cells):
+    """Write the sample's row of the report, behind the header lines that make MultiQC take the
+    file as a table of its own ("custom content").
+
+    The rows of all samples merge into one table, because their files share the id below and
+    the row names (the sample names) differ. The description stands between single quotes, so
+    it must not hold one itself.
+    Used by:   main(). Rule multiqc (90_report.smk) lists the file among its inputs.
+    """
+    with open(path, "w", encoding="utf-8") as out:
+        out.write("# id: mitochondrial_genome\n")
+        out.write("# section_name: 'Mitochondrial genome'\n")
+        out.write(
+            "# description: 'The mitochondrial genome of each sample, set apart from the nuclear "
+            "genome and annotated by FunFlux. An automatic draft: check it by hand before you "
+            "publish it. Genes: the protein genes; one that is not found is not always an error, as some "
+            "fungi carry atp9 in the nucleus, and Saccharomyces and its close relatives have no nad "
+            "genes. Code: the genetic code. Copies: per nuclear genome, from the read depth, a rough "
+            "figure. To check: what to look at first in the files of the sample, which are, with a "
+            "map, in 04.annotation/(sample)/mitochondrion/.'\n"
+        )
+        out.write("# plot_type: 'table'\n")
+        out.write("# pconfig: {namespace: 'Mitochondrial genome'}\n")
+        out.write("\t".join(["Sample"] + MQC_COLUMNS) + "\n")
+        out.write("\t".join([sample] + cells) + "\n")
+
+
+# =============================================================================
 # WRITING
 # =============================================================================
 
@@ -2306,6 +2426,7 @@ def build_parser():
     parser.add_argument("--gff3", required=True, help="the output: the genes, GFF3")
     parser.add_argument("--proteins-fasta", required=True, help="the output: the proteins found, FASTA")
     parser.add_argument("--cds-fasta", required=True, help="the output: the coding sequences, FASTA")
+    parser.add_argument("--mqc", required=True, help="the output: the sample's row of the MultiQC report")
     parser.add_argument("--tools-dir", required=True, help="the folder for the tools' own files")
     return parser
 
@@ -2324,7 +2445,7 @@ def main(argv=None):
     try:
         for path in (args.summary, args.genes, args.introns, args.orfs, args.trnas, args.rrnas,
                      args.composition, args.codon_usage, args.gene_order, args.genbank, args.gff3,
-                     args.proteins_fasta, args.cds_fasta):
+                     args.proteins_fasta, args.cds_fasta, args.mqc):
             folder = os.path.dirname(path)
             if folder:
                 os.makedirs(folder, exist_ok=True)
@@ -2343,6 +2464,7 @@ def main(argv=None):
             write_text(args.gene_order, gene_order_text([], {}, [], [], args.sample))
             mito_files.write_files(args, contigs=[], features=[], code_number=0, incomplete=False)
             write_text(args.summary, empty_summary(args.sample))
+            write_mqc_row(args.mqc, args.sample, empty_report_cells())
             print(f"[FunFlux] NOTE annotate_mitochondrion {args.sample}: no mitochondrial contig, "
                   "so nothing was annotated.")
             return 0
@@ -2351,8 +2473,9 @@ def main(argv=None):
         code = models_module.GeneticCode(code_info["number"])
         copies_rows = read_table_rows(args.copies_table, ["contig", "circle", "flags"])
         choice_rows = read_table_rows(args.choice_table, ["kept"]) if args.choice_table else []
-        opening_rows = read_table_rows(args.opening_table, ["contig", "note"])
+        opening_rows = read_table_rows(args.opening_table, ["contig", "opened", "note"])
         beginnings = {row["contig"]: row["note"] for row in opening_rows}
+        at_cox1 = {row["contig"] for row in opening_rows if row["opened"] == "at_cox1"}
         names = [name for name, _sequence in records]
         topology = decide_topology(names, copies_rows, choice_rows)
         copies = None
@@ -2372,6 +2495,7 @@ def main(argv=None):
             if circular:
                 contig.search = sequence + sequence[:min(len(sequence), EXTENSION)]
                 contig.beginning = beginnings.get(name, "")
+                contig.opened_at_cox1 = name in at_cox1
             else:
                 contig.search = sequence
             contigs.append(contig)
@@ -2382,12 +2506,13 @@ def main(argv=None):
         # the cut contig. When the new assembly was kept instead (long-read modes), the
         # genome annotated is that assembly, which holds one copy (the choice checks
         # it), so the flags do not apply to it, although it carries the same name.
-        copies_notes = []
+        copies_notes, copies_flags = [], []
         reassembly_kept = bool(choice_rows) and choice_rows[0].get("kept", "") == "reassembly"
         if not reassembly_kept:
             for row in copies_rows:
                 flags = [flag for flag in row["flags"].split(",") if flag in NOT_ONE_COPY_FLAGS]
                 if flags and row["contig"] in contigs_by_name:
+                    copies_flags.extend(flag for flag in flags if flag not in copies_flags)
                     copies_notes.append(
                         f"The copy check flagged contig {row['contig']} ({', '.join(flags)}): its "
                         "tRNAs, rRNA matches and ORFs may be listed twice, while each protein gene "
@@ -2447,6 +2572,9 @@ def main(argv=None):
         write_text(args.summary, summary_text(args.sample, contigs, code_info, copies, gene_models,
                                               introns, orfs, trnas, rrnas,
                                               copies_notes + file_notes(features), warnings, searched))
+        write_mqc_row(args.mqc, args.sample,
+                      report_cells(contigs, code, copies, gene_models, introns, trnas, rrnas,
+                                   copies_flags, searched))
     except (InputError, OSError) as problem:
         print(f"[FunFlux] ERROR annotate_mitochondrion {args.sample}: {problem}")
         return 1

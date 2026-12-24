@@ -905,7 +905,7 @@ so that a slip in the number shows ([Messages](#genetic-code-messages)). With `a
 gets its own code, but a number cannot be set per sample: to give one sample of a mixed batch a
 number of its own, run it on its own, with its own configuration and output folder. A changed
 `genetic_code` runs the look-up again, then `open_mitochondrion_at_cox1`, `annotate_mitochondrion`,
-`draw_mitochondrion_map` and, when the AMR screen is on, `amr_chroquetas` and the MultiQC report;
+`draw_mitochondrion_map` and the MultiQC report and, when the AMR screen is on, `amr_chroquetas`;
 nothing else.
 
 The look-up reads `nodes.dmp` and `names.dmp`, the NCBI taxonomy files beside `core_nt`
@@ -1281,13 +1281,14 @@ near the contig's end can be joined to the copy of a match near its start.
 | `{sample}_mito.gbk`, `{sample}_mito.gff3` | the genes, ORFs and introns in GenBank format, with the sequence, and in GFF3 format, without it ([The GenBank, GFF3 and FASTA files](#annotation-gene-files)) |
 | `{sample}_mito_proteins.faa`, `{sample}_mito_cds.fna` | the proteins of the protein genes and the ORFs, and their coding sequences, in FASTA format |
 | `{sample}_mito_map.svg` | the map of the genome, a picture ([The map](#annotation-map)) |
+| `{sample}_mito_mqc.tsv` | the sample's row of the table **Mitochondrial genome** in the MultiQC report, which shows all samples of a run side by side ([Report](report.md#what-the-report-shows)) |
 | `tools/` | the tools' own files: the search sequences (`search.fasta`), miniprot's alignments (`miniprot_base.gff`, `miniprot_sensitive.gff`), tRNAscan-SE's table and the structures of the tRNAs (`trnascan.txt`, `trnascan.ss`) and the file that tells it which codons the genetic code reads differently from the standard code (`trnascan_code.txt`; none for code 1), cmsearch's tables (`rrna.tbl`, `introns.tbl`) and the file of the intron search, the search sequences followed by each intron on its gene's strand (`introns.fasta`), every ORF as getorf gives it, from stop codon to stop codon (`orfs.faa`), and the domains found (`orfs.domtbl`), and one log per tool run |
 
 Positions count from 1, on the + strand of the contig, and `start` is the smaller of the two,
 except for a feature that crosses position 1 of a circular contig. With no mitochondrial contig,
 because none was confirmed or `parameters.mitochondria.mode` is `off` or `report`, the tables hold
 their header line only, the GenBank and FASTA files are empty, the GFF3 file holds no gene, the map
-is one sentence that says so, and the summary says why.
+is one sentence that says so, and the summary says why. The row of the report then counts 0 contigs.
 
 The summary of the B05.10 `hybrid` run described [below](#annotation-test-runs):
 

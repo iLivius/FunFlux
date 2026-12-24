@@ -1473,12 +1473,14 @@ if SCREEN:
     #              the GenBank, GFF3 and FASTA files: one job writes both, so that they
     #              always agree.
     # Produces:    thirteen files in 04.annotation/{sample}/mitochondrion/ (00_common.smk
-    #              describes them, next to MITO_ANNOTATION_FILES), and the tools' own
-    #              outputs in its tools/ folder (MITO_ANNOTATION_TOOLS_DIR). With no
-    #              mitochondrial contig, the tables hold their header line only, the
-    #              GenBank, GFF3 and FASTA files hold no gene, and the summary says why.
-    # Consumed by: draw_mitochondrion_map (below) reads the GenBank file. All thirteen are
-    #              delivered, and rule all asks for them.
+    #              describes them, next to MITO_ANNOTATION_FILES), MITO_GENOME_MQC, the
+    #              sample's row of the report, and the tools' own outputs in its tools/
+    #              folder (MITO_ANNOTATION_TOOLS_DIR). With no mitochondrial contig, the
+    #              tables hold their header line only, the GenBank, GFF3 and FASTA files hold
+    #              no gene, and the summary and the row of the report say why.
+    # Consumed by: draw_mitochondrion_map (below) reads the GenBank file, and rule multiqc
+    #              (90_report.smk) the row. All thirteen are delivered, and rule all asks for
+    #              them.
     #
     # A tool that fails does not stop the run, as only the map is made from these files: the
     # script prints a "[FunFlux] WARNING" line that says what is missing, leaves that part
@@ -1526,6 +1528,7 @@ if SCREEN:
             gff3 = MITO_GFF3,
             proteins_fasta = MITO_PROTEINS_FASTA,
             cds_fasta = MITO_CDS_FASTA,
+            mqc = MITO_GENOME_MQC,
             tools = directory(MITO_ANNOTATION_TOOLS_DIR),
         params:
             script = MITO_ANNOTATION_SCRIPT,
@@ -1573,6 +1576,7 @@ if SCREEN:
                 --gff3 {output.gff3:q} \
                 --proteins-fasta {output.proteins_fasta:q} \
                 --cds-fasta {output.cds_fasta:q} \
+                --mqc {output.mqc:q} \
                 --tools-dir {output.tools:q} > {log} 2>&1 || status=$?
 
             # Copy the NOTE and WARNING lines, or the ERROR line, to the console, then end

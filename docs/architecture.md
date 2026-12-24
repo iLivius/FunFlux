@@ -75,7 +75,8 @@ flowchart TD
     and mitochondrion screen and the mitochondrion split are shared by all modes.
 
 The MultiQC report holds QUAST, BUSCO and the contig summary in every mode. It adds the read and
-mapping QC of the read-based modes, and the AMR table when the AMR screen is on. See
+mapping QC of the read-based modes, the table of the mitochondrial genome where the screen runs,
+and the AMR table when the AMR screen is on. See
 [Report](analysis/report.md).
 
 ## From the draft to the nuclear genome

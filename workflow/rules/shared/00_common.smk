@@ -1310,7 +1310,10 @@ TIBERIUS_GFF3 = ANNOTATION_DIR + "/tiberius/tiberius.evm.gff3"
 #   MITO_CDS_FASTA       their coding sequences
 # And a picture, drawn from the GenBank file by a rule of its own (draw_mitochondrion_map):
 #   MITO_MAP             the map of the genome, a circle or rows (SVG)
-# MITO_ANNOTATION_FILES lists the fourteen; rule all asks for them (section 15).
+# MITO_ANNOTATION_FILES lists the fourteen; rule all asks for them (section 15). One more
+# file goes with them, for the report and not for people:
+#   MITO_GENOME_MQC      the sample's row of the table "Mitochondrial genome" (rule multiqc
+#                        in 90_report.smk reads it)
 MITO_ANNOTATION_DIR       = ANNOTATION_DIR + "/mitochondrion"
 MITO_SUMMARY              = MITO_ANNOTATION_DIR + "/{sample}_mito_summary.txt"
 MITO_GENES_TSV            = MITO_ANNOTATION_DIR + "/{sample}_mito_genes.tsv"
@@ -1326,6 +1329,7 @@ MITO_GFF3                 = MITO_ANNOTATION_DIR + "/{sample}_mito.gff3"
 MITO_PROTEINS_FASTA       = MITO_ANNOTATION_DIR + "/{sample}_mito_proteins.faa"
 MITO_CDS_FASTA            = MITO_ANNOTATION_DIR + "/{sample}_mito_cds.fna"
 MITO_MAP                  = MITO_ANNOTATION_DIR + "/{sample}_mito_map.svg"
+MITO_GENOME_MQC           = MITO_ANNOTATION_DIR + "/{sample}_mito_mqc.tsv"
 MITO_ANNOTATION_TOOLS_DIR = MITO_ANNOTATION_DIR + "/tools"
 MITO_ANNOTATION_FILES = [
     MITO_SUMMARY, MITO_GENES_TSV, MITO_INTRONS_TSV, MITO_ORFS_TSV, MITO_TRNAS_TSV,
