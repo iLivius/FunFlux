@@ -350,6 +350,17 @@ def match(model, start, end, score, strand="+", name="ctg1", evalue=1e-20):
                       strand=strand, score=score, evalue=evalue)
 
 
+def test_a_short_rrna_match_inside_a_longer_one_changes_nothing():
+    """The match 2000-2100 lies inside 1000-5000. The gap to the next match is counted from base
+    5000: exactly 6,000 bases, the most that still counts as an intron. So all three are one
+    gene, and its first piece still ends at 5000, whatever the order of the matches."""
+    contigs = [contig(sequence="A" * 20000)]
+    matches = [match("rrnL-bact", 11001, 11500, 90.0), match("rrnL-bact", 2000, 2100, 20.0),
+               match("rrnL-bact", 1000, 5000, 500.0)]
+    genes = anno.join_rrna_matches(matches, contigs)
+    assert [(gene.status, gene.pieces) for gene in genes] == [("gene", [(1000, 5000), (11001, 11500)])]
+
+
 def test_rrna_matches_are_joined_into_one_gene_with_its_introns():
     """Three matches of the rnl model: 1000-2000 and 4000-4500 lie 2 kb apart (an
     intron), 4600-4700 only 99 bases after the second (one piece with it). A
@@ -375,6 +386,18 @@ def test_a_short_gap_in_an_rrna_gene_is_a_divergent_stretch_not_an_intron(gap, p
     matches = [match("rrnL-bact", 1000, 2000, 500.0), match("rrnL-bact", 2001 + gap, 3500, 300.0)]
     genes = anno.join_rrna_matches(matches, [contig(sequence="A" * 20000)])
     assert [len(gene.pieces) for gene in genes] == [pieces]
+
+
+def test_the_gaps_of_an_extra_rrna_match_are_not_announced_as_introns():
+    """The rnl gene has two pieces, and so has the extra match 10 kb behind it. Only the introns of the
+    gene go into the introns table, so only its note may say that the gap is listed there."""
+    contigs = [contig(sequence="A" * 30000)]
+    matches = [match("rrnL-bact", 1000, 2000, 500.0), match("rrnL-bact", 4000, 4500, 300.0),
+               match("rrnL-bact", 15000, 15300, 100.0), match("rrnL-bact", 16000, 16300, 90.0)]
+    rows = anno.rrna_rows(anno.join_rrna_matches(matches, contigs), {"ctg1": contigs[0]})
+    assert [(row["status"], row["pieces"]) for row in rows[:2]] == [("gene", 2), ("extra_match", 2)]
+    assert "the gaps between them are listed as introns" in rows[0]["note"]
+    assert "the gaps between them are not listed as introns" in rows[1]["note"]
 
 
 def test_an_rrna_match_in_the_copy_of_a_circular_contig_is_not_a_second_gene():
@@ -952,6 +975,18 @@ def test_composition_and_skews():
     assert (length, gc_percent, at_skew, gc_skew) == (4, 50.0, 1.0, 0.0)
 
 
+def test_a_gene_across_position_1_leaves_the_stretch_between_the_genes():
+    """A circle of 1,000 bases with one gene at 951-1050: it covers 951-1000 and 1-50, so 900
+    bases lie between the genes."""
+    searched = {"protein genes": True, "tRNA genes": True, "rRNA genes": True,
+                "intron groups": True, "ORFs": True}
+    circle = contig(sequence="ACGT" * 250, circular=True)
+    rows = anno.composition_rows([circle], {"atp9": gene_model("atp9", [(951, 1050)])}, [], [], [], searched)
+    lengths = {row["part"]: row["length"] for row in rows}
+    assert lengths["protein-coding exons"] == 100
+    assert lengths["between the genes"] == 900
+
+
 def test_a_part_whose_search_failed_is_left_out_of_the_composition():
     """With the protein genes not searched, the composition table has no row for
     the protein-coding exons and the introns, nor for the stretch between the
@@ -984,6 +1019,18 @@ def test_codon_usage_and_rscu_in_code_4():
     assert by_codon["TGA"]["amino_acid"] == "Trp" and by_codon["TGA"]["rscu"] == "2.00"
     assert by_codon["TAA"]["amino_acid"] == "Stop" and by_codon["TAA"]["count"] == 1
     assert by_codon["TAA"]["per_thousand"] == "-"
+
+
+def test_codon_usage_passes_over_a_gene_with_a_stop_codon_inside():
+    """Two complete genes. cob has TAG inside, as after a frameshift, so its codons are not
+    counted; those of atp9 are."""
+    good = "ATG" + "GCT" * 2 + "TAA"
+    broken = "ATG" + "GCC" + "TAG" + "GCC" + "TAA"
+    models = {"atp9": gene_model("atp9", [(1, len(good))]),
+              "cob": gene_model("cob", [(len(good) + 1, len(good) + len(broken))])}
+    rows = anno.codon_usage_rows(models, {"ctg1": contig(sequence=good + broken)}, gm.GeneticCode(4))
+    counts = {row["codon"]: row["count"] for row in rows}
+    assert (counts["GCT"], counts["GCC"], counts["TAA"], counts["TAG"]) == (2, 0, 1, 0)
 
 
 def test_gene_order_starts_at_cox1_and_follows_its_strand():
@@ -1224,10 +1271,11 @@ def test_genes_across_position_1_say_so_in_their_notes_and_in_the_summary():
 ALL_SEARCHED = {"protein genes": True, "tRNA genes": True, "rRNA genes": True, "intron groups": True, "ORFs": True}
 
 
-def report_row(contigs, models, searched=ALL_SEARCHED, copies=None, copy_flags=(), introns=(), trnas=(), rrnas=()):
+def report_row(contigs, models, searched=ALL_SEARCHED, copies=None, copy_flags=(), introns=(), trnas=(), rrnas=(),
+               warnings=()):
     """The cells of the report's row as a dictionary, {column: cell}."""
     cells = anno.report_cells(contigs, gm.GeneticCode(4), copies, {model.gene: model for model in models},
-                              list(introns), list(trnas), list(rrnas), list(copy_flags), searched)
+                              list(introns), list(trnas), list(rrnas), list(copy_flags), searched, list(warnings))
     assert len(cells) == len(anno.MQC_COLUMNS)
     return dict(zip(anno.MQC_COLUMNS, cells))
 
@@ -1265,6 +1313,15 @@ def test_the_row_names_what_needs_a_look():
     assert row["Copies"] == "NA"
     assert row["To check"] == ("not found: atp9, rps3; possibly cut by a contig end: cob; remark in the genes table: "
                                "nad1; not found: rns; copy check: extra_copy_not_removed")
+
+
+def test_a_warning_shows_in_the_row_although_every_search_ran():
+    """When only the second, more sensitive miniprot run fails, the protein genes count as searched, but
+    their shortest exons are missing. The summary has a warning, and the row must not say "nothing"."""
+    row = report_row([contig("ctg1", "AC" * 500, circular=False)], whole_genes(),
+                     rrnas=[rrna_gene([(500, 600)], gene="rns"), rrna_gene([(700, 900)], gene="rnl")],
+                     warnings=["miniprot_sensitive failed (exit status 1); its messages are in ..."])
+    assert row["To check"] == "see Warnings in the summary"
 
 
 def test_a_failed_search_gives_na_and_not_zero():
@@ -1500,6 +1557,8 @@ def test_one_failed_tool_is_enough_to_mark_the_files_incomplete(tmp_path, monkey
     argv, out = script_arguments(str(tmp_path), *write_inputs(tmp_path, "ACGT" * 500))
     assert anno.main(argv) == 0
     assert "INCOMPLETE" in read_output(out, "SAM1_mito.gbk") and "INCOMPLETE" in read_output(out, "SAM1_mito.gff3")
+    # The sample's row of the report points to the warning too.
+    assert read_output(out, "SAM1_mito_mqc.tsv").rstrip().endswith("see Warnings in the summary")
 
 
 @pytest.mark.skipif(any(shutil.which(tool) is None for tool in TOOLS),

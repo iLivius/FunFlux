@@ -959,10 +959,10 @@ ASSEMBLY_DIR = DIR_ASSEMBLY + "/{sample}"
 #                   begins just before the gene cox1 (rule open_mitochondrion_at_cox1,
 #                   which writes this file; the mitochondrion paths below say more about
 #                   all three rules). An empty file when no contig was confirmed.
-#                   A delivered result, read by the contig summary (for the contig names;
-#                   section 9h), by rule annotate_mitochondrion (which finds its genes) and,
-#                   when it is on, by the AMR screen (rule amr_chroquetas, for cytochrome b;
-#                   section 9i).
+#                   A delivered result, read by rule annotate_mitochondrion (which finds its
+#                   genes) and, when it is on, by the AMR screen (rule amr_chroquetas, for
+#                   cytochrome b; section 9i). The contig summary only needs the names of these
+#                   contigs, and takes them from the file before the opening (section 9h).
 # Without the screen (contigs mode, screen: false) only FINAL_CONTIGS exists, and
 # the contig filter (rule filter_contigs) writes it directly.
 CONTIGS_ALL   = ASSEMBLY_DIR + "/contigs_all.fasta"

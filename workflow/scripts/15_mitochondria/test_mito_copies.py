@@ -339,6 +339,52 @@ def test_fold_backs_at_both_ends_name_both_pieces():
     assert row["flags"] == "long_repeat,circle_not_shown"
 
 
+def test_a_contig_that_is_one_whole_hairpin_keeps_one_half():
+    # The genome (20 kb), 244 bases, and the same genome reversed. BLAST gives the match between
+    # the two halves from both sides, so each half looks like the reversed piece of the other.
+    # With both set aside, only the 244 bases between them would be left of the genome.
+    row = check_and_cut(40244, [match(1, 20000, 40244, 20245)])
+    assert row["verdict"] == "fold_back"
+    assert row["fold_back"] == "end 20245-40244 (20000 bp)"
+    assert row["action"] == "cut_to_one_copy"
+    assert kept(row) == ("1", "20244")
+    assert row["longest_internal_repeat"] == ""
+    assert row["flags"] == "circle_not_shown"
+
+
+def test_a_hairpin_that_turns_round_at_once_keeps_one_half():
+    # The same without any base between the halves. BLAST then does not stop at the turning point: it
+    # gives one match, and both of its places are the whole contig.
+    row = check_and_cut(40000, [match(1, 40000, 40000, 1)])
+    assert row["verdict"] == "fold_back"
+    assert row["fold_back"] == "end 20001-40000 (20000 bp)"
+    assert row["action"] == "cut_to_one_copy"
+    assert kept(row) == ("1", "20000")
+    assert row["longest_internal_repeat"] == ""
+    assert row["flags"] == "circle_not_shown"
+
+
+def test_a_hairpin_whose_match_stops_early_is_still_cut_at_the_turning_point():
+    # As above, but the match runs through the turning point and ends 10,000 bases before the other
+    # end of the contig; BLAST lists it from both sides. The turning point is still base 20,000.
+    row = check_and_cut(40000, [match(1, 30000, 40000, 10001), match(10001, 40000, 30000, 1)])
+    assert row["fold_back"] == "end 20001-40000 (20000 bp)"
+    assert kept(row) == ("1", "20000")
+
+
+def test_a_reversed_end_that_follows_at_once_is_a_fold_back():
+    # A genome of 80 kb whose last (or first) 5 kb follow again, reversed, without a base between them.
+    at_end = check_and_cut(85000, [match(75001, 85000, 85000, 75001)])
+    assert at_end["fold_back"] == "end 80001-85000 (5000 bp)"
+    assert kept(at_end) == ("1", "80000")
+    at_start = check_and_cut(85000, [match(1, 10000, 10000, 1)])
+    assert at_start["fold_back"] == "start 1-5000 (5000 bp)"
+    assert kept(at_start) == ("5001", "85000")
+    # A short stretch that reads the same on both strands can belong to the genome: it is left alone.
+    short = check_and_cut(85000, [match(83001, 85000, 85000, 83001)])
+    assert (short["verdict"], short["action"]) == ("one_copy", "unchanged")
+
+
 def test_inverted_repeat_with_a_distant_partner_is_not_a_fold_back():
     # A genuine inverted repeat of the genome that happens to sit at the contig end:
     # its partner lies 50 kb away, not right next to it.
@@ -566,3 +612,18 @@ def test_real_blastn_illumina_overlap_is_trimmed(tmp_path):
     assert row["verdict"] == "overlapping_ends"
     assert row["action"] == "cut_to_one_copy"
     assert sequence == genome
+
+
+@pytest.mark.skipif(shutil.which("blastn") is None, reason="blastn is not installed")
+@pytest.mark.parametrize("bases_between", [0, 50, 244, 900])
+def test_real_blastn_a_whole_hairpin_keeps_one_half(tmp_path, bases_between):
+    # The genome, some other bases (or none), and the same genome reversed. What is kept is the first
+    # half: the whole genome, and at most the bases between the two halves behind it.
+    genome = random_dna(20000, 31)
+    reversed_genome = genome.translate(str.maketrans("ACGT", "TGCA"))[::-1]
+    contig = genome + random_dna(bases_between, 32) + reversed_genome
+    row, sequence = run_real(tmp_path, contig, random_dna(50000, 33))
+    assert row["verdict"] == "fold_back"
+    assert row["action"] == "cut_to_one_copy"
+    assert sequence.startswith(genome[:19990])
+    assert 19990 <= len(sequence) <= 20000 + bases_between

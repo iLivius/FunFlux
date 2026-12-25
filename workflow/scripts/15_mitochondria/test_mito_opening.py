@@ -201,7 +201,7 @@ def test_a_circle_without_a_sure_beginning_of_cox1_stays(model, reason):
 
 
 def test_the_beginning_counts_as_found_up_to_amino_acid_10():
-    assert opening.reason_to_leave(circle(), cox1_model(300, 600, reference_from=10)) is None
+    assert opening.reason_to_leave(cox1_model(300, 600, reference_from=10)) is None
 
 
 def test_a_contig_that_is_no_circle_stays_even_with_cox1():

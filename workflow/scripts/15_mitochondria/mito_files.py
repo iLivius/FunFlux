@@ -57,8 +57,9 @@ other programs can open: {sample}_mito.gbk, {sample}_mito.gff3,
 #                 contig (mito_annotation.py, rrna_feature() and trna_feature())
 #   ORF           its start, always (mito_annotation.py, orf_feature()); its end, when a
 #                 linear contig ends before a stop codon
-# This is not the status "partial" of the genes table, which says that a contig end may cut
-# the gene: a gene that starts with TTG can be complete there, and have an unknown start here.
+# The status "partial" of the genes table is something else: it says that a contig end may cut
+# the gene. A gene that starts with TTG can be "complete" in that table and still have an
+# unknown start in these files.
 #
 # The files mark an end that is not known in the usual way of each format:
 #   GenBank  "<" before the lowest or ">" before the highest position: <365..1390
@@ -67,9 +68,9 @@ other programs can open: {sample}_mito.gbk, {sample}_mito.gff3,
 #            as in NCBI's own GFF3 files
 #   FASTA    [partial=5'] (the start) or [partial=3'] (the end) in the header line
 #
-# These formats mean by it that the gene goes on beyond that position. Here it only means
-# "not known": a start that was guessed, such as that of every ORF, can also lie further
-# inside the gene.
+# In these formats, such a mark normally says that the gene goes on beyond that position. Here
+# it only says that the end is not known: a start that was guessed, such as that of every ORF,
+# can also lie further inside the gene.
 #
 # A protein gene with a stop codon inside, or whose bases are not a whole number of
 # codons, cannot be translated from end to end. It gets no protein, so it stands in the CDS
@@ -86,9 +87,11 @@ from Bio.Seq import Seq
 from Bio.SeqFeature import AfterPosition, BeforePosition, CompoundLocation, SeqFeature, SimpleLocation
 from Bio.SeqRecord import SeqRecord
 
-# mito_gene_models.py sits in the same folder as this script; to_contig() turns
-# positions that count on past the end of a circular contig into the contig's own.
-from mito_gene_models import to_contig
+# mito_gene_models.py sits in the same folder as this script. to_contig() turns positions that
+# count on past the end of a circular contig into the contig's own. bases_to_complete_codon() gives
+# the phase of a CDS line in the GFF3 file: how many bases at the start of an exon finish a codon
+# that began in the exon before.
+from mito_gene_models import bases_to_complete_codon, to_contig
 
 
 # =============================================================================
@@ -97,7 +100,15 @@ from mito_gene_models import to_contig
 
 @dataclass
 class Feature:
-    """One gene, ORF or intron, with everything the four files say about it."""
+    """One gene, ORF or intron, with everything the four files say about it.
+
+    file_features() in mito_annotation.py makes one of each gene, ORF and intron that goes into
+    the files, through protein_gene_feature(), orf_feature(), rrna_feature(), trna_feature() and
+    intron_feature(); write_files() below gets the whole list. The class only holds values, each
+    under a name (that is what @dataclass is for). A value with a default behind it, such as
+    = "", can be left out, because not every kind has it: an intron has no protein.
+    field(default_factory=list) stands for a new empty list.
+    """
     kind: str                 # "protein gene", "ORF", "rRNA gene", "tRNA gene" or "intron"
     gene: str                 # the gene's name in the tables: cox1, ORF3, rnl or trnW(uca);
                               # for an intron, the gene that it splits
@@ -111,6 +122,8 @@ class Feature:
     tool: str                 # the program that found it
     product: str = ""         # what the gene encodes: "cytochrome b", "tRNA-Trp"
     notes: list = field(default_factory=list)     # remarks, such as those of the tables
+    # Is the start of the gene known, and its end? The top of this script says when they are not.
+    # The start is where the gene begins: on the - strand, that is its highest position.
     start_known: bool = True
     end_known: bool = True
     coding: str = ""          # protein genes and ORFs: the exons joined, from start to stop
@@ -118,17 +131,27 @@ class Feature:
     intron_number: int = 0    # introns: the number in the gene, as in the introns table
     intron_group: str = ""    # introns: "group I", "group II", "unknown" or "not searched"
 
+    # A function under @property is read like a value, without brackets: feature.start.
     @property
     def start(self):
+        """The lowest position: where a gene on the + strand starts, and one on the - strand
+        ends."""
         return self.pieces[0][0]
 
     @property
     def end(self):
+        """The highest position: where a gene on the + strand ends, and one on the - strand
+        starts."""
         return self.pieces[-1][1]
 
     def known_ends(self):
         """Whether the lowest and whether the highest position of the gene are known.
-        On the - strand, the gene starts at its highest position."""
+        On the - strand, the gene starts at its highest position.
+
+        Two values, True or False each: a gene whose start is not known gives (False, True) on
+        the + strand and (True, False) on the - strand. Used by genbank_location() and
+        gff3_marks().
+        """
         if self.strand == "+":
             return self.start_known, self.end_known
         return self.end_known, self.start_known
@@ -138,8 +161,13 @@ def protein_of(coding, code):
     """The protein of a coding sequence, without its stop, or "" when the sequence cannot
     be translated from end to end: a stop codon lies inside it, or its bases are not a
     whole number of codons. The first codon is translated like any other. (In a gene
-    whose start is known, it is ATG.) mito_annotation.py calls this for each protein gene
-    and ORF; code is the sample's GeneticCode (mito_gene_models.py)."""
+    whose start is known, it is ATG.)
+
+    coding holds the exons joined, from the start of the gene to its stop codon; code is the
+    sample's GeneticCode (mito_gene_models.py). ATGGCATAA gives "MA". Called by
+    protein_gene_feature() and orf_feature() in mito_annotation.py.
+    """
+    # translate() writes a stop codon as *. One at the very end is the gene's own.
     protein = code.translate(coding)
     if protein.endswith("*"):
         protein = protein[:-1]
@@ -150,7 +178,11 @@ def protein_of(coding, code):
 
 def contig_stretches(pieces, contig_length):
     """The pieces of a gene in the contig's own positions. A piece that crosses position 1
-    of a circular contig becomes two stretches, one at each end of the contig."""
+    of a circular contig becomes two stretches, one at each end of the contig.
+
+    On a contig of 1,000 bp, the exons [(901, 1049), (1101, 1104)] become [(901, 1000), (1, 49),
+    (101, 104)]. Used by genbank_location() and fasta_header().
+    """
     stretches = []
     for start, end in pieces:
         stretches.extend(to_contig(start, end, contig_length))
@@ -182,19 +214,27 @@ def genbank_location(feature, pieces):
         but whoever reads it gets a wrong protein;
       * an end that is not known is marked: "<" at the lowest position of the feature, ">"
         at the highest, on either strand.
+    Called by genbank_entries().
     """
     low_known, high_known = feature.known_ends()
     stretches = contig_stretches(pieces, feature.contig_length)
+    # Biopython calls the + strand 1 and the - strand -1.
+    strand_number = 1 if feature.strand == "+" else -1
     parts = []
     for number, (start, end) in enumerate(stretches, start=1):
+        # number counts the stretches from 1; low and high are Biopython's two numbers for this
+        # one. BeforePosition() puts a "<" in front of a number, AfterPosition() a ">". Along the
+        # + strand, the feature begins in the first stretch and ends in the last one, also when it
+        # crosses position 1.
         low, high = start - 1, end
         if number == 1 and not low_known:
             low = BeforePosition(low)
         if number == len(stretches) and not high_known:
             high = AfterPosition(high)
-        parts.append(SimpleLocation(low, high, strand=1 if feature.strand == "+" else -1))
+        parts.append(SimpleLocation(low, high, strand=strand_number))
     if feature.strand == "-":
         parts.reverse()
+    # A single stretch is written as it is, several as join(...).
     if len(parts) == 1:
         return parts[0]
     return CompoundLocation(parts)
@@ -203,8 +243,24 @@ def genbank_location(feature, pieces):
 def genbank_entries(feature, code_number):
     """The entries of one Feature: for an intron, a single "intron" entry; for a gene, a
     "gene" entry from its first to its last base, then its CDS, rRNA or tRNA entry with
-    the exons joined."""
+    the exons joined. A protein gene with two exons, for example, is written like this:
+
+      gene            101..353
+                      /gene="cox1"
+                      /locus_tag="mito_cox1"
+      CDS             join(101..200,301..353)
+                      /gene="cox1"
+                      /locus_tag="mito_cox1"
+                      /codon_start=1
+                      /transl_table=4
+                      /product="cytochrome c oxidase subunit 1"
+                      /translation="M..."
+
+    code_number is the number of the genetic code. Gives back a list of Biopython's SeqFeatures,
+    whose qualifiers are a dictionary {name: value}. Called by write_genbank().
+    """
     place = genbank_location(feature, feature.pieces)
+    # These two stand in every entry of a gene, and show which entries belong together.
     names = {"gene": feature.gene, "locus_tag": feature.gene_id}
     if feature.kind == "intron":
         qualifiers = dict(names)
@@ -212,6 +268,8 @@ def genbank_entries(feature, code_number):
         qualifiers["note"] = "; ".join(feature.notes)
         return [SeqFeature(place, type="intron", qualifiers=qualifiers)]
 
+    # A gene: gene_qualifiers are for its "gene" entry, qualifiers for the entry below it, which
+    # says all the rest. dict() makes a copy, so that each of the two can be added to by itself.
     entry_type = ENTRY_TYPES[feature.kind]
     gene_qualifiers = dict(names)
     qualifiers = dict(names)
@@ -231,6 +289,8 @@ def genbank_entries(feature, code_number):
         qualifiers["note"] = "; ".join(notes)
     if feature.protein:
         qualifiers["translation"] = feature.protein
+    # The "gene" entry runs from the first to the last base, introns included: one stretch, or two
+    # when the gene crosses position 1.
     whole_gene = genbank_location(feature, [(feature.start, feature.end)])
     return [SeqFeature(whole_gene, type="gene", qualifiers=gene_qualifiers),
             SeqFeature(place, type=entry_type, qualifiers=qualifiers)]
@@ -239,11 +299,19 @@ def genbank_entries(feature, code_number):
 def write_genbank(path, contigs, features, species, sample, code_number, remarks):
     """The GenBank file: one record per contig, in the order of the contigs, each with its
     sequence and its features. The remarks are the record's COMMENT. Without a contig the
-    file is empty."""
+    file is empty.
+
+    path is the file to write. contigs, features and code_number are those that write_files()
+    got; species is the name with a space in it, and remarks a list of sentences. Called by
+    write_files().
+    """
     records = []
     for contig in contigs:
+        # The sequence with its name; the description becomes the DEFINITION line.
         record = SeqRecord(Seq(contig.sequence), id=contig.name, name=contig.name,
                            description=f"{species} mitochondrion, sample {sample}, contig {contig.name}")
+        # The other lines at the top of the record: LOCUS (the first four), ACCESSION and VERSION,
+        # SOURCE, ORGANISM and COMMENT.
         record.annotations = {
             "molecule_type": "DNA",
             "topology": "circular" if contig.circular else "linear",
@@ -262,6 +330,7 @@ def write_genbank(path, contigs, features, species, sample, code_number, remarks
                   "strain": sample}
         record.features.append(SeqFeature(SimpleLocation(0, contig.length), type="source",
                                           qualifiers=source))
+        # Then the genes, ORFs and introns that lie on this contig.
         for feature in features:
             if feature.contig == contig.name:
                 record.features.extend(genbank_entries(feature, code_number))
@@ -294,24 +363,38 @@ def write_genbank(path, contigs, features, species, sample, code_number, remarks
 INTRON_TYPES = {"group I": "group_I_intron", "group II": "group_II_intron"}
 
 
+# The signs that have a meaning of their own in column 9, and how the GFF3 format writes them
+# there instead: a % and a code of two characters, as in web addresses. gff3_text() replaces them
+# one after the other, in this order. The % itself comes first, so that the % signs added for the
+# others are not replaced again. (\t is a tab, \n and \r are line breaks.)
+GFF3_SIGNS = {"%": "%25", ";": "%3B", "=": "%3D", "&": "%26", ",": "%2C",
+              "\t": "%09", "\n": "%0A", "\r": "%0D"}
+
+
 def gff3_text(text):
-    """A text for column 9, where % ; = & , and a tab or line break have a meaning of their
-    own. Each is written as % and its character code, as in web addresses: a comma becomes
-    %2C. The % sign goes first, so that the % signs added for the others are not replaced
-    again."""
-    for character in "%;=&,\t\n\r":
-        text = text.replace(character, f"%{ord(character):02X}")
+    """A text for column 9, with the signs of GFF3_SIGNS replaced: "one, two; a=b" becomes
+    "one%2C two%3B a%3Db". Used by gff3_attributes()."""
+    for sign, written_as in GFF3_SIGNS.items():
+        text = text.replace(sign, written_as)
     return text
 
 
 def gff3_attributes(attributes):
     """Column 9, from {name: value} or {name: list of values}: name=value pairs, separated by
-    semicolons. The values of a list are separated by commas; an empty list is left out."""
+    semicolons. The values of a list are separated by commas; an empty list is left out.
+
+    {"ID": "mito_cox1", "Note": ["one, two", "a=b"], "number": 3} gives
+    "ID=mito_cox1;Note=one%2C two,a%3Db;number=3". Used by gff3_line() and write_gff3().
+    """
     pairs = []
     for name, value in attributes.items():
+        # A single value is treated as a list of one.
         values = value if isinstance(value, list) else [value]
-        if values:
-            pairs.append(name + "=" + ",".join(gff3_text(str(item)) for item in values))
+        texts = []
+        for item in values:
+            texts.append(gff3_text(str(item)))
+        if texts:
+            pairs.append(name + "=" + ",".join(texts))
     return ";".join(pairs)
 
 
@@ -319,8 +402,14 @@ def gff3_marks(feature, start, end):
     """The attributes that mark a gene that is not whole, for its line from start to end:
     pseudo=true when it cannot be translated; partial=true when one of its ends is not
     known, and start_range or end_range on a line that begins or ends right there. The dot
-    in these two stands for "not known"."""
+    in these two stands for "not known".
+
+    Gives back a dictionary for gff3_attributes(), empty for a whole gene. For the first exon of
+    a gene on the + strand whose start, at 101, is not known, it is {"partial": "true",
+    "start_range": [".", 101]}. Called by gff3_line().
+    """
     marks = {}
+    # Only protein genes and ORFs have a coding sequence.
     if feature.coding and not feature.protein:
         marks["pseudo"] = "true"
     low_known, high_known = feature.known_ends()
@@ -335,7 +424,11 @@ def gff3_marks(feature, start, end):
 
 def gff3_line(feature, line_type, start, end, phase, attributes):
     """One line of a Feature. Its column 9 holds the attributes given and the marks of a gene
-    that is not whole."""
+    that is not whole.
+
+    line_type is the word for column 3 (gene, CDS, ...); start, end and phase are those of this
+    line, and "." as a phase means none. Called by gff3_lines().
+    """
     column_9 = dict(attributes)
     column_9.update(gff3_marks(feature, start, end))
     columns = [feature.contig, feature.tool, line_type, str(start), str(end), ".", feature.strand,
@@ -346,8 +439,17 @@ def gff3_line(feature, line_type, start, end, phase, attributes):
 def gff3_lines(feature, code_number):
     """The lines of one Feature: an intron's one line, or the gene's line and those below it.
     The exons come in the order in which the gene is read: on the - strand, the last one
-    first."""
+    first.
+
+    A protein gene with exons of 100 and 53 bases gets three lines (columns 1 to 8 here, and the
+    first words of column 9):
+      ctg1  miniprot  gene  101  353  .  +  .  ID=mito_cox1;Name=cox1;gene=cox1
+      ctg1  miniprot  CDS   101  200  .  +  0  ID=mito_cox1.cds;Parent=mito_cox1;gene=cox1
+      ctg1  miniprot  CDS   301  353  .  +  2  ID=mito_cox1.cds;Parent=mito_cox1;gene=cox1
+    code_number is the number of the genetic code. Called by write_gff3().
+    """
     start, end = feature.start, feature.end
+    # An intron whose group is not known, or was not searched, gets the type "intron".
     if feature.kind == "intron":
         line_type = INTRON_TYPES.get(feature.intron_group, "intron")
         return [gff3_line(feature, line_type, start, end, ".", {
@@ -365,14 +467,16 @@ def gff3_lines(feature, code_number):
         bases_before = 0                       # the coding bases in the exons already written
         for exon_start, exon_end in exons:
             # The phase: how many bases at the start of this exon finish a codon that began
-            # in the exon before (0, 1 or 2).
-            phase = (3 - bases_before % 3) % 3
+            # in the exon before (0, 1 or 2). After 100 coding bases, 33 codons and 1 base, it is 2.
+            phase = bases_to_complete_codon(bases_before)
             lines.append(gff3_line(feature, "CDS", exon_start, exon_end, phase, {
                 "ID": f"{feature.gene_id}.cds", "Parent": feature.gene_id, "gene": feature.gene,
                 "product": feature.product, "transl_table": code_number}))
             bases_before += exon_end - exon_start + 1
         return lines
 
+    # An rRNA or tRNA gene: the line of the RNA, then one line per exon, tied to the RNA and
+    # numbered from the start of the gene.
     rna_id = f"{feature.gene_id}.rna"
     lines.append(gff3_line(feature, entry_type, start, end, ".", {
         "ID": rna_id, "Parent": feature.gene_id, "gene": feature.gene, "product": feature.product}))
@@ -385,13 +489,17 @@ def gff3_lines(feature, code_number):
 def write_gff3(path, contigs, features, species, code_number, remarks):
     """The GFF3 file: the version line, one line with the length of each contig, the remarks
     as comment lines, then for each contig a "region" line, which describes the contig as a
-    whole, and the lines of its features."""
+    whole, and the lines of its features. The arguments are those of write_genbank(), without
+    the sample. Called by write_files()."""
     with open(path, "w", encoding="utf-8") as out:
+        # The top of the file. Lines with ## belong to the format, those with one # are remarks.
         out.write("##gff-version 3\n")
         for contig in contigs:
             out.write(f"##sequence-region {contig.name} 1 {contig.length}\n")
         for remark in remarks:
             out.write(f"# {remark}\n")
+        # Contig by contig: its region line, with the nine columns of the format, then the lines
+        # of the genes, ORFs and introns that lie on it.
         for contig in contigs:
             attributes = {"ID": contig.name, "Name": contig.name}
             if contig.circular:
@@ -413,12 +521,22 @@ def write_gff3(path, contigs, features, species, code_number, remarks):
 def fasta_header(feature, sample, code_number):
     """The header line of a gene, the same in the protein and in the CDS file: a name with
     the sample in front, so that the files of several samples can be joined, then the
-    gene's name and facts in square brackets, in the way of NCBI's own CDS files."""
+    gene's name and facts in square brackets, in the way of NCBI's own CDS files. For a gene of
+    sample S1 whose start is not known (one line in the file):
+
+      S1_mito_cox1 cox1 [protein=cytochrome c oxidase subunit 1] [contig=ctg1] [strand=+]
+      [exons=101-200,301-353] [transl_table=4] [partial=5']
+
+    Called by write_fasta(). The > in front of it comes from write_fasta_record().
+    """
+    # The exons in the contig's own positions, along the + strand, as in the genes table.
     exons = contig_stretches(feature.pieces, feature.contig_length)
     exons_text = ",".join(f"{start}-{end}" for start, end in exons)
     words = [f"{sample}_{feature.gene_id}", feature.gene, f"[protein={feature.product}]",
              f"[contig={feature.contig}]", f"[strand={feature.strand}]", f"[exons={exons_text}]",
              f"[transl_table={code_number}]"]
+    # The marks of a gene that is not whole. 5' is the start of the gene, 3' its end, on either
+    # strand; when neither is known, the mark is [partial=5',3'].
     unknown = []
     if not feature.start_known:
         unknown.append("5'")
@@ -433,7 +551,9 @@ def fasta_header(feature, sample, code_number):
 
 def write_fasta(protein_path, cds_path, features, sample, code_number):
     """The proteins and the coding sequences, 80 letters per line: the protein genes, then
-    the ORFs. A gene that cannot be translated is in the CDS file only."""
+    the ORFs. A gene that cannot be translated is in the CDS file only. protein_path and
+    cds_path are the two files to write. Called by write_files()."""
+    # Two lists, each in the order of the features: by contig and position.
     protein_genes = [feature for feature in features if feature.kind == "protein gene"]
     orfs = [feature for feature in features if feature.kind == "ORF"]
     with open(protein_path, "w", encoding="utf-8") as proteins, open(cds_path, "w", encoding="utf-8") as cds:
@@ -445,26 +565,31 @@ def write_fasta(protein_path, cds_path, features, sample, code_number):
 
 
 def write_fasta_record(out, header, sequence):
-    """One FASTA record: the header line, then the sequence, 80 letters per line."""
+    """One FASTA record: the header line, then the sequence, 80 letters per line. out is the
+    open file. Called by write_fasta()."""
     out.write(f">{header}\n")
     for i in range(0, len(sequence), 80):
         out.write(sequence[i:i + 80] + "\n")
 
 
 # =============================================================================
-# ALL FOUR
+# WRITING ALL FOUR FILES
 # =============================================================================
 
 def write_files(args, contigs, features, code_number, incomplete):
-    """Write the four files; mito_annotation.py calls this once per sample.
+    """Write the four files. Called by main() of mito_annotation.py, once per sample.
 
     Takes in:  args, that script's options, with the four paths, the sample's name and its
-               species; the contigs; the features, in the order in which to write them; the
-               number of the genetic code; and incomplete, True when a tool failed.
+               species; the contigs (that script's Contig objects: name, sequence, length and
+               circular are read here); the features, in the order in which to write them; the
+               number of the genetic code; and incomplete, True when a search failed or had to
+               leave something out.
     Without a contig, the GFF3 file holds its version line and a comment that says why, and
     the other three files are empty.
     """
+    # The annotation table can hold the species as Botrytis_cinerea; the files want a space.
     species = args.species.replace("_", " ")
+    # The remarks stand at the top of the GenBank and the GFF3 file.
     if contigs:
         remarks = ["Automatic annotation by FunFlux: a draft, made by comparison with the genes of other "
                    "fungi. Check it by hand before you publish it or submit it to a database."]

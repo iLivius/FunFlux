@@ -196,7 +196,7 @@ files:
 | rDNA units | a contig made of rDNA units is a piece of the rDNA array, not a chromosome | `03.taxonomy/{sample}/its_windows.tsv`, one row per 5.8S gene found ([ITS taxonomy](its-taxonomy.md#step-1-one-window-per-rdna-copy)) | all |
 | BUSCO markers | genuine nuclear sequence, as against rDNA and debris | `eval/busco/run_<lineage>/full_table.tsv` of the specific lineage, the markers with status `Complete` or `Duplicated` ([BUSCO](assembly-qc.md#busco)) | all |
 | predicted genes | the same | the mRNA features of `04.annotation/{sample}/funannotate/annotate_results/<Genus_species>_{sample}.gff3`, joined to the draft contig through `04.annotation/{sample}/contigs_sort.fasta` ([the join](#genes)) | all |
-| the screen | removed as a contaminant, with its genus; confirmed mitochondrial | `contaminants/contig_taxonomy_decisions.tsv`, `mitochondria/mitochondrial_screen.tsv`, `contigs_mitochondrial.fasta` | screen |
+| the screen | removed as a contaminant, with its genus; confirmed mitochondrial | `contaminants/contig_taxonomy_decisions.tsv`, `mitochondria/mitochondrial_screen.tsv`, and the contig names in `mitochondria/contigs_mitochondrial_chosen.fasta` (`longread`, `hybrid`) or `mitochondria/contigs_mitochondrial_cut.fasta` (`illumina`, `contigs`) | screen |
 | adapter loci | adapter or barcode sequence left within 100 bp of a contig end or inside the contig; reported, never used for the verdict | `eval/adapter_screen.tsv` ([The contig adapter screen](../methods/adapter-trimming.md#the-contig-adapter-screen)) | all |
 
 Paths without a stage prefix are under `02.assembly/{sample}/`. In `hybrid` mode the screen files

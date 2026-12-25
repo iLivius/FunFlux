@@ -454,7 +454,7 @@ if SCREEN:
     #              2. blastn compares the same contigs with the nuclear genome, with the same
     #                 settings. Where two copies differ, this shows whether one version is
     #                 nuclear DNA that the assembler joined into the mitochondrial contig (in
-    #                 GXU-8616, 558 bp of one copy are identical to a nuclear contig). It takes
+    #                 GXU-8616, 557 of 558 bp of one copy match a nuclear contig). It takes
     #                 about a second for an 82 kb mitogenome against a 42 Mb nuclear genome.
     #                 With an empty MITO_CONTIGS_UNCUT there is nothing to compare, and BLAST
     #                 would stop with an error on the empty file, so the shell writes two empty
@@ -485,8 +485,9 @@ if SCREEN:
     #              evidence behind each decision.
     # Consumed by: MITO_CONTIGS_CUT in illumina and contigs mode by rule
     #              open_mitochondrion_at_cox1 (below), which writes the mitochondrial genome
-    #              file (MITO_CONTIGS) from it; in the long-read modes by rule
-    #              subsample_mitochondrial_reads (for the genome length) and rule
+    #              file (MITO_CONTIGS) from it, and by the contig summary (rule contig_summary,
+    #              shared/25_contig_summary.smk, for the contig names); in the long-read modes by
+    #              rule subsample_mitochondrial_reads (for the genome length) and rule
     #              choose_mitochondrion (both below), and there it is a delivered file too.
     #              MITO_COPIES_TSV is a delivered file, which rule all asks for; three rules
     #              read it as well: choose_mitochondrion (the copy_length and flags columns),
@@ -1103,7 +1104,9 @@ if SCREEN:
         #              MITO_REASSEMBLY_CUT_HITS: the BLAST matches, kept as the evidence
         #              behind the choice.
         # Consumed by: MITO_CONTIGS_CHOSEN by rule open_mitochondrion_at_cox1 (below), which
-        #              writes the mitochondrial genome file (MITO_CONTIGS) from it.
+        #              writes the mitochondrial genome file (MITO_CONTIGS) from it, and by the
+        #              contig summary (rule contig_summary, shared/25_contig_summary.smk, for the
+        #              contig names).
         #              MITO_CHOICE_TSV is a delivered file, which rule all asks for; that rule
         #              and annotate_mitochondrion read its kept column.
         #
@@ -1381,12 +1384,11 @@ if SCREEN:
     #              mitochondrial contig. MITO_OPENING_TSV: one row per contig (a header line
     #              alone when there is none): opened at cox1 or left as it was, which position
     #              of the earlier file is position 1 now, and why.
-    # Consumed by: MITO_CONTIGS by rule annotate_mitochondrion (below, which finds its genes),
-    #              by the contig summary (rule contig_summary, shared/25_contig_summary.smk,
-    #              for the contig names) and, with the AMR screen on, by rule amr_chroquetas
-    #              (shared/50_amr.smk, for cytochrome b, which the mitochondrion encodes).
-    #              Rule annotate_mitochondrion reads MITO_OPENING_TSV for its summary. Both
-    #              are delivered files, which rule all asks for.
+    # Consumed by: MITO_CONTIGS by rule annotate_mitochondrion (below, which finds its genes)
+    #              and, with the AMR screen on, by rule amr_chroquetas (shared/50_amr.smk, for
+    #              cytochrome b, which the mitochondrion encodes). Rule annotate_mitochondrion
+    #              reads MITO_OPENING_TSV for its summary. Both are delivered files, which rule
+    #              all asks for.
     #
     # A miniprot that fails does not stop the run: the contigs pass unchanged, with a
     # "[FunFlux] WARNING" line. Each circle also gets a "[FunFlux] NOTE" line that says where

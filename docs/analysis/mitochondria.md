@@ -365,7 +365,7 @@ cut writes four files:
 
 | File, in `02.assembly/{sample}/` | Content | Read by |
 |---|---|---|
-| `mitochondria/contigs_mitochondrial_cut.fasta` | the confirmed mitochondrial contigs, each cut to one copy or as it came; an empty file when there are none | in `longread` and `hybrid` the second assembly and the choice ([A second assembly from the reads](#reassembly)); in the other modes the opening ([Where a circle begins](#opening)) |
+| `mitochondria/contigs_mitochondrial_cut.fasta` | the confirmed mitochondrial contigs, each cut to one copy or as it came; an empty file when there are none | in `longread` and `hybrid` the second assembly and the choice ([A second assembly from the reads](#reassembly)); in the other modes the opening ([Where a circle begins](#opening)) and the [contig summary](contig-summary.md), for the contig names |
 | `mitochondria/mitochondrial_copies.tsv` | one row per mitochondrial contig: what was found, what was done and why ([The copy table](#the-copy-table)) | you; the opening and the annotation, to know which contigs are circles; in `longread` and `hybrid` also the choice, which reads the length of one copy and the flags from it |
 | `mitochondria/mitochondrial_self_hits.tsv` | BLAST of each mitochondrial contig against itself | the cut |
 | `mitochondria/mitochondrial_nuclear_hits.tsv` | BLAST of each mitochondrial contig against `contigs_final.fasta` | the cut |
@@ -405,8 +405,12 @@ A reversed piece at one end, a fold-back, matches the stretch right next to it o
 strand: a piece at the end mirrors the stretch just before it, and a piece at the start the
 stretch just after it. The piece must reach the end of the contig, to within 500 bp, and its
 mirror image must lie within 1,000 bp of it; a reversed repeat with a partner further away is a
-repeat of the genome. The cut sets the piece aside first and then looks for copies in the rest of
-the contig. Each contig gets one of four verdicts:
+repeat of the genome. Where the contig turns round at once, or within about 200 bp, BLAST can
+report the piece and its mirror image as one match; such a match counts when it is at least
+5,000 bp long, because a shorter one can be part of the genome. When the whole contig is the
+genome followed by the same genome reversed, the second half is the reversed piece. The cut sets
+the piece aside first and then looks for copies in the rest of the contig. Each contig gets one
+of four verdicts:
 
 | `verdict` | What the contig holds |
 |---|---|
@@ -417,6 +421,15 @@ the contig. Each contig gets one of four verdicts:
 
 A contig with both an extra copy and a reversed piece is `more_than_one_copy`, and its `fold_back`
 column gives the piece.
+
+!!! warning "When the genome itself ends in an inverted repeat"
+
+    A few mitochondrial genomes hold an inverted repeat whose two halves lie close together. When
+    the contig happens to begin or end at its border, the cut takes one half for a reversed piece
+    and drops it: this is so for 9 of 773 published genomes of fungi, mostly for less than
+    1,000 bp, once for 15,078 bp. The other half stays in the contig. So look at the column
+    `fold_back` when you give FunFlux a finished genome in `contigs` mode; the contig as it came is
+    in `mitochondria/contigs_mitochondrial_uncut.fasta`.
 
 The copies of one genome can differ, through the assembler's errors or through a stretch that one
 copy holds and the other does not. BLAST then reports several pieces with nearly the same shift,
@@ -877,7 +890,7 @@ first one that gives a code:
 
 | Order | Source | `source` in the table | Gives a code when |
 |---|---|---|---|
-| 1 | the organism of the best direct hit of a confirmed mitochondrial contig (the screen table's `best_mito_taxids`), the longest contig first | `best_hit` | the taxonomy gives a code for that organism. When BLAST lists several taxonomy IDs for the hit, they must all give the same code; if not, the next contig is tried |
+| 1 | the organism of the best direct hit of a confirmed mitochondrial contig (the screen table's `best_mito_taxids`), the longest contig first | `best_hit` | the taxonomy gives a code for that organism. When BLAST lists several taxonomy IDs for the hit, those with a code in the taxonomy must all give the same one; if not, the next contig is tried |
 | 2 | the species in column 2 of the [annotation parameter table](../reference/configuration.md#annotation-parameter-table): the name as written, then its first two words, for a name with a strain after it. Each is looked for among the scientific names of the taxonomy first, then among its synonyms | `species` | the taxonomy holds the name, with a code |
 | 3 | the genus of that species, its first word | `genus` | the species itself is not in the taxonomy, for example because it was described after the taxonomy was made |
 | 4 | code 4, the code of most fungi | `default` | none of the above gives a code; the console line is then a WARNING |
@@ -1426,8 +1439,8 @@ The columns of the tables:
     | `at_skew`, `gc_skew` | (A − T) / (A + T) and (G − C) / (G + C): above 0, the strand read holds more A than T, or more G than C |
 
     The whole genome and the stretches between the genes are read on the + strand of the
-    contigs; each gene, exon and intron on its own strand, as it is transcribed. An intron that
-    holds a gene, such as `rps3` in an intron of `rnl`, counts in both parts. When the search for
+    contigs; each gene, exon and intron on its own strand, as it is transcribed. A gene inside an
+    intron, such as `rps3` in an intron of `rnl`, counts in both parts. When the search for
     some genes failed, their part is left out; so is `introns` when the protein or the rRNA genes
     were not searched, as it would hold only some of the introns, and so is `between the genes`,
     which would then hold the genes not searched for.

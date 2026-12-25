@@ -102,13 +102,14 @@ Between the draft and the genome files, each step works on the file the step bef
 mode without the screen, the contig filter writes `contigs_final.fasta` directly, and rows 2 to 12
 do not run.
 
-Three of these files are read by more than the next step:
+Four of the FASTA files are read by more than the next step:
 
 | File | Also read by |
 |---|---|
 | the draft (row 1; in `contigs` mode without the screen, `contigs_final.fasta`) | the telomere search and the [contig summary](analysis/contig-summary.md), which therefore describes every contig of the draft, also those the screen removed |
 | `contigs_final.fasta` | QUAST, BUSCO, the ITS extraction, the annotation and the AMR screen |
-| `contigs_mitochondrial.fasta` | the contig summary and the [annotation of the mitochondrial genome](analysis/mitochondria.md#annotation), in every run with the screen; the AMR screen, when it is on ([Two runs](analysis/amr.md#two-runs)) |
+| `mitochondria/contigs_mitochondrial_chosen.fasta`; in `illumina` and `contigs` mode `mitochondria/contigs_mitochondrial_cut.fasta` | the [contig summary](analysis/contig-summary.md), which takes the names of the mitochondrial contigs from it |
+| `contigs_mitochondrial.fasta` | the [annotation of the mitochondrial genome](analysis/mitochondria.md#annotation), in every run with the screen; the AMR screen, when it is on ([Two runs](analysis/amr.md#two-runs)) |
 
 [Delivered genome files](index.md#delivered-genome-files) shows what `contigs_all.fasta`,
 `contigs_final.fasta` and `contigs_mitochondrial.fasta` hold for each setting of the screen.

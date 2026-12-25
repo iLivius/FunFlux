@@ -30,7 +30,7 @@ contig: what was found, what was done, and why.
 #   116,252 bp   1 copy + its first 33.9 kb again                 1.41 copies
 #    49,194 bp   2 copies; 558 bp differ between them             2.00 copies
 #
-# Every gene on such a contig is there twice, which spoils any annotation of the
+# Every gene in the repeated part is there twice, which spoils any annotation of the
 # mitochondrial genome. Before FunFlux 2.2.0 only a length rule flagged such
 # contigs (the contig more than 1.5 times as long as its best reference, and not
 # marked circular), nothing was cut, and of the four above the rule flagged only
@@ -50,10 +50,11 @@ contig: what was found, what was done, and why.
 #            1                              C                           L
 #   match:   query 1 ... L-C   is the same as   subject C+1 ... L
 #
-# The match is shifted by C, the length of one copy; it starts at the first base
-# of the contig and ends at the last. So the rule is: a same-strand match whose
-# two halves are shifted by a fixed distance, and which together reach both ends
-# of the contig, means more than one copy, and the shift is one copy's length.
+# The match is shifted by C, the length of one copy: its first place begins at the
+# first base of the contig, and its second place ends at the last. So the rule is:
+# when a contig matches itself on the same strand, and the two places of the match
+# together reach both ends of the contig, it holds more than one copy, and the
+# distance between the two places (the shift) is the length of one copy.
 #
 # Two refinements, both seen in real contigs:
 #   * The copies can differ. In GXU-8616, 558 bp of copy 1 are nuclear sequence
@@ -79,8 +80,8 @@ contig: what was found, what was done, and why.
 #   * the copies differ over a stretch of at least SHORTEST_TESTABLE_STRETCH bp
 #     and only the first copy's version of that stretch matches the nuclear
 #     genome. That version is then nuclear DNA that the assembler joined into the
-#     mitochondrial contig (in GXU-8616, copy 1's 558 bp are identical to a
-#     stretch of a nuclear contig), and the LAST copy, which ends at the last
+#     mitochondrial contig (in GXU-8616, 557 of copy 1's 558 bp are identical to
+#     a stretch of a nuclear contig), and the LAST copy, which ends at the last
 #     base, is kept instead. When only the later copy's version matches the
 #     nuclear genome, the first copy is kept.
 #
@@ -175,9 +176,11 @@ from dataclasses import dataclass
 # usual shortfall.
 END_TOLERANCE = 500
 
-# The share of the repeated part that the joined same-shift pieces must cover.
-# In GXU-8616 they cover 97.7 % (558 bp differ out of 24,597). A chance pair of
-# short repeats near both ends covers far less.
+# The share of the repeated part that the joined same-shift pieces must cover. The
+# repeated part is what the contig holds a second time, one copy further on: bases
+# 1 to L-C in the drawing above. In GXU-8616 the pieces cover 97.7 % of it (558 bp
+# differ out of 24,597). A chance pair of short repeats near both ends covers far
+# less.
 MINIMUM_SPAN_COVER = 0.90
 
 # The shortest shift that can be one copy of a genome. Below this, a match is a
@@ -185,20 +188,27 @@ MINIMUM_SPAN_COVER = 0.90
 MINIMUM_COPY_LENGTH = 5000
 
 # How far apart (in bp) a fold-back piece and its mirror image may be. In the
-# 139,240 bp contig they are 244 bp apart. A genuine inverted repeat of the
-# genome has its partner far away, so it is not mistaken for a fold-back.
+# 139,240 bp contig they are 244 bp apart. An inverted repeat of the genome itself
+# mostly has its partner further away, but not always: in 9 of 773 published fungal
+# mitochondrial genomes, one lies at the end of the sequence with its partner this
+# near, and the cut would take 55 to 15,078 bp of the genome for a reversed piece.
+# The columns fold_back and note show what was cut off, so that a reader can check it.
 FOLD_BACK_MAXIMUM_GAP = 1000
 
 # Matches with nearly the same shift belong to one copy: an insertion or a
 # deletion between the copies changes the shift by its own length. Two shifts
-# count as the same when they differ by at most 1 % of the shift (at least
-# 100 bp).
+# count as the same when they differ by at most 1 % of the shift, or by at most
+# 100 bp where 1 % is less than that. mito_choice.py takes both settings from here
+# for its check of the new assembly's length, so a change here changes that check
+# as well.
 SHIFT_TOLERANCE_SHARE = 0.01
 SHIFT_TOLERANCE_MINIMUM = 100
 
 # A duplicated part shorter than this share of one copy is reported as
 # "overlapping ends" (a circle closed with a short overlap) rather than as more
-# than one copy. Both are cut the same way; the word only helps the reader.
+# than one copy. In illumina mode the difference decides: overlapping ends are cut
+# when they overlap exactly, more than one copy never is. In the other modes both
+# are cut the same way, and the word only helps the reader.
 OVERLAP_SHARE = 0.05
 
 # Below this identity between the copies (in %, over the joined pieces) nothing
@@ -221,25 +231,32 @@ SHORTEST_TESTABLE_STRETCH = 100
 NUCLEAR_MINIMUM_IDENTITY = 95.0
 NUCLEAR_MINIMUM_COVER = 0.80
 
-# A repeat inside the contig at least this long, which the checks above leave
-# unexplained, is flagged (long_repeat). It is as long as the shortest copy the
+# A repeat inside the contig at least this long that is neither an extra copy nor a
+# fold-back is flagged (long_repeat). It is as long as the shortest copy the copy
 # check accepts, so it could be part of an extra copy that was not recognised
 # (for example, copies that differ by an insertion longer than the shift
 # tolerance, which keeps their pieces apart). The longest repeat of the B05.10
 # mitogenome is 480 bp.
 LONG_REPEAT_LENGTH = MINIMUM_COPY_LENGTH
 
+# The columns of the table this script writes, mitochondrial_copies.tsv, in their
+# order. The table has one row per contig; table_row() fills it and write_table()
+# writes it. Later scripts look some of the columns up by name: mito_choice.py reads
+# contig, copy_length and flags; mito_opening.py and mito_annotation.py read contig,
+# circle and flags. A column that is renamed here must be renamed there as well.
 TABLE_COLUMNS = [
     "contig",                   # contig name, as in both FASTA files
     "length",                   # contig length in bp, as it came (the uncut file)
     "verdict",                  # one_copy, overlapping_ends, more_than_one_copy, fold_back
     "copies",                   # contig length (without a fold-back) / copy_length
-    "copy_length",              # the shift: the length of one copy, in bp
+    "copy_length",              # the length of one copy, in bp: the shift, or for a contig of one
+                                # copy its own length without a fold-back
     "duplicated_bp",            # bases beyond one copy, fold-back not counted
     "copy_identity",            # % identity between the copies, over the joined pieces
     "joined_pieces",            # how many same-shift BLAST matches were joined
     "differing_stretches",      # where the copies differ: copy 1's bases = the later copy's bases
-    "nuclear_match",            # per differing stretch: the version that matches the nuclear genome
+    "nuclear_match",            # per differing stretch: which version matches the nuclear genome
+                                # (copy1, copy2, both, neither or not_tested)
     "fold_back",                # the reversed end piece, if any
     "longest_internal_repeat",  # the longest repeat that is neither a copy nor a fold-back
     "circle",                   # closed_by_assembler, shown_by_repeat or not_shown
@@ -254,13 +271,24 @@ TABLE_COLUMNS = [
 
 # ── The data the script works with ────────────────────────────────────────────
 
+# Each class below is a small record: a set of values with names, like one row of a
+# table. "@dataclass" lets Python build the record from the list of its fields, so
+# that hit.identity is the identity of the match `hit`. "@property" marks a value
+# that is not stored but worked out from the fields each time it is read; it is read
+# like a field, without brackets (hit.shift).
+
 @dataclass
 class SelfHit:
-    """One BLAST match between two places of the same contig.
+    """One BLAST match between two places of the same contig: one row of the
+    self-comparison table, as read_self_hits() stores it.
 
-    query_start..query_end and subject_start..subject_end are the two places.
-    On a reverse-strand match BLAST writes subject_start > subject_end; the
-    properties below give both places as (low, high) whatever the strand.
+    query_start..query_end and subject_start..subject_end are the two places. BLAST
+    calls the first of the two sequences it compares the query and the second the
+    subject; here both are the same contig. length is the length of the alignment
+    (gaps included), and identity the share of it that is the same base in both
+    places (%). The query place always runs from low to high. On a reverse-strand
+    match BLAST writes subject_start > subject_end, so subject_low and subject_high
+    below give that place from low to high whatever the strand.
     """
     query_start: int
     query_end: int
@@ -271,25 +299,39 @@ class SelfHit:
 
     @property
     def same_strand(self):
+        """True when both places read in the same direction, as an extra copy and a
+        direct repeat do; False when one is the reverse complement of the other."""
         return self.subject_start <= self.subject_end
 
     @property
     def shift(self):
-        """How far the subject place lies after the query place (same strand)."""
+        """How far the subject place lies after the query place, in bp (same strand).
+
+        For an extra copy of the genome this is the length of one copy. The table
+        holds every match from both sides; on the side where the later place is the
+        query, the shift is negative.
+        """
         return self.subject_start - self.query_start
 
     @property
     def subject_low(self):
+        """The lower of the two ends of the subject place, whatever the strand."""
         return min(self.subject_start, self.subject_end)
 
     @property
     def subject_high(self):
+        """The higher of the two ends of the subject place, whatever the strand."""
         return max(self.subject_start, self.subject_end)
 
 
 @dataclass
 class FoldBack:
     """A reversed piece at one end of the contig, and what is left without it.
+
+    Made by find_fold_back(). In the 139,240 bp contig of B05.10 the side is "end",
+    the piece is 123369-139240, and 1-123368 is left. find_extra_copies() looks for
+    copies only in the contig without the piece, effective_start..effective_end, and
+    a cut keeps bases from that part only.
 
     With a piece at each end (side "both"), piece_start..piece_end spans the whole
     contig and describes neither piece. The two pieces are then the bases before
@@ -308,6 +350,11 @@ class Stretch:
     """A place where the copies differ: the bases of copy 1 there, and the bases
     of the later copy that stand in the same place.
 
+    Made by differing_stretches(). In GXU-8616 the stretch is bases 16639-17196 of the
+    contig in copy 1 and bases 41236-41793 in copy 2. In a contig of more than two
+    copies, "copy 1" stands for the earlier of two neighbouring copies: where copy 2
+    differs from copy 3, it is copy 2.
+
     One of the two versions can be empty, when the other copy holds extra bases
     (an insertion) that this copy lacks. An empty version has its end one less
     than its start, so that its length works out as 0.
@@ -319,19 +366,27 @@ class Stretch:
 
     @property
     def copy1_length(self):
+        """How many bases copy 1 holds at this place; 0 for an empty version."""
         return max(0, self.copy1_end - self.copy1_start + 1)
 
     @property
     def copy2_length(self):
+        """How many bases the later copy holds at this place; 0 for an empty version."""
         return max(0, self.copy2_end - self.copy2_start + 1)
 
     @property
     def longer_length(self):
+        """The length of the longer version. It decides whether the stretch is long
+        enough to be compared with the nuclear genome (SHORTEST_TESTABLE_STRETCH)."""
         return max(self.copy1_length, self.copy2_length)
 
     def text(self):
         """The stretch as the table writes it: "16639-17196=41236-41793", copy 1
-        first; an empty version is written "none"."""
+        first; an empty version is written "none" ("10001-10200=none").
+
+        Used by table_row() for the column differing_stretches, and by decide_cut()
+        in the sentence of the flag copies_differ.
+        """
         if self.copy1_length > 0:
             copy1_text = f"{self.copy1_start}-{self.copy1_end}"
         else:
@@ -345,7 +400,12 @@ class Stretch:
 
 @dataclass
 class CopyCall:
-    """More than one copy: the shift and the evidence for it."""
+    """More than one copy: the shift and the evidence for it.
+
+    Made by find_extra_copies(). decide_cut() reads from it where the first and the
+    last copy lie and how well the copies agree; table_row() and describe() write it
+    out.
+    """
     copy_length: int           # the shift of the longest joined piece
     pieces: list               # the joined same-shift SelfHits, sorted by query_start
     identity: float            # length-weighted % identity of the pieces
@@ -362,7 +422,11 @@ class CopyCall:
 
 @dataclass
 class Findings:
-    """What the three steps of the copy check found in one contig."""
+    """What the three steps of the copy check found in one contig.
+
+    Made by examine_contig(). decide_cut(), describe() and table_row() work from it;
+    measure() in mito_choice.py reads only its verdict, for the new assembly.
+    """
     length: int              # contig length as it came
     fold_back: object        # a FoldBack, or None
     copy_call: object        # a CopyCall, or None
@@ -372,11 +436,13 @@ class Findings:
 
     @property
     def effective_length(self):
+        """The length of the contig without a reversed end piece, in bp."""
         return self.effective_end - self.effective_start + 1
 
     @property
     def duplicated_bp(self):
-        """Bases beyond one copy (0 without a copy call)."""
+        """Bases beyond one copy (0 without a copy call); a reversed end piece does
+        not count. A contig of 122,980 bp with a copy length of 82,369 bp has 40,611."""
         if self.copy_call is None:
             return 0
         return self.effective_length - self.copy_call.copy_length
@@ -387,7 +453,9 @@ class Findings:
 
         overlapping_ends and more_than_one_copy differ only in how much is
         duplicated (OVERLAP_SHARE); a contig with both extra copies and a reversed
-        piece is called more_than_one_copy, and its fold_back column shows the piece.
+        piece is called more_than_one_copy, and its fold_back column shows the piece
+        (overlapping ends and a reversed piece give overlapping_ends in the same way).
+        fold_back therefore means one copy and a reversed piece.
         """
         if self.copy_call is not None:
             if self.duplicated_bp < OVERLAP_SHARE * self.copy_call.copy_length:
@@ -400,13 +468,18 @@ class Findings:
 
 @dataclass
 class Decision:
-    """What the cut does with one contig, and what it flags."""
+    """What the cut does with one contig, and what it flags.
+
+    Made by decide_cut(). cut() writes the bases kept_start..kept_end to the one-copy
+    file and prints each flag as a WARNING line; describe() and table_row() write the
+    decision into the table.
+    """
     action: str              # unchanged, cut_to_one_copy or not_cut
     kept_start: int          # the bases written to the one-copy file, 1-based
     kept_end: int
     circle: str              # closed_by_assembler, shown_by_repeat or not_shown
     nuclear_matches: list    # one word per differing stretch (see nuclear_match())
-    flags: list              # flag words, in the order of the list at the top of the file
+    flags: list              # flag words, in the order in which decide_cut() raises them
     sentences: list          # one plain sentence per flag, in the same order
 
 
@@ -415,9 +488,17 @@ class Decision:
 def read_fasta(path):
     """Return {contig name: (header line, sequence)} in file order.
 
+    Takes in a FASTA file, for the cut contigs_mitochondrial_uncut.fasta (rule
+    separate_mitochondria). A sequence may be wrapped over several lines; they are
+    joined into one text.
     The name is the first word of the header line, as BLAST uses it. The header
     line is kept whole (without the ">") so that the output can repeat it
-    unchanged. An empty file (no mitochondrial contig) gives an empty dictionary.
+    unchanged: ">ptg000029l some words" is stored as
+    {"ptg000029l": ("ptg000029l some words", "ACGT...")}.
+    An empty file (no mitochondrial contig) gives an empty dictionary. Each name is
+    expected once: of two records with the same name only the last would be kept.
+    Called by cut(), by run() in mito_choice.py (for the cut's file and the new
+    assembly) and by main() in mito_opening.py.
     """
     records = {}
     current_name = None
@@ -429,6 +510,8 @@ def read_fasta(path):
             if not line:
                 continue
             if line.startswith(">"):
+                # A new header closes the record before it: store that one, then start
+                # the new one. line[1:] is the line without its first character, ">".
                 if current_name is not None:
                     records[current_name] = (current_header, "".join(current_pieces))
                 current_header = line[1:]
@@ -436,20 +519,33 @@ def read_fasta(path):
                 current_pieces = []
             elif current_name is not None:
                 current_pieces.append(line)
+    # No header follows the last record, so it is stored here.
     if current_name is not None:
         records[current_name] = (current_header, "".join(current_pieces))
     return records
 
 
 def read_blast_rows(path):
-    """Yield (line number, the nine fields) for every row of a BLAST table.
+    """Yield every row of a BLAST table, as the list of its nine fields.
+
+    Takes in a table that blastn wrote with the nine columns listed at the top of this
+    file. A row looks like this (tabs shown as spaces; one of the matches of the
+    GXU-8616 contig with itself):
+        ptg000011c ptg000011c 1 16638 24598 41235 16638 100.000 49194
+    "Yield" hands the rows over one at a time, as the loop that called this function
+    asks for them. The fields stay text; the readers below turn them into numbers.
+    Blank lines and lines starting with # are skipped, and an empty table (there was
+    nothing to compare) has no rows.
 
     A short line, or a column that should hold a number but does not, means the
     table was not made with the nine columns this script reads, in their order.
     The ValueError raised then names the file and the line; cut() catches it and
-    stops with that message.
+    stops with that message, and so does run() in mito_choice.py.
+    Used by read_self_hits() and read_nuclear_hits(), and by read_cut_hits() and
+    read_hits_between_cut_contigs() in mito_choice.py.
     """
     with open(path) as handle:
+        # enumerate(..., start=1) numbers the lines from 1, as a text editor does.
         for line_number, line in enumerate(handle, start=1):
             line = line.rstrip("\n")
             if not line or line.startswith("#"):
@@ -474,21 +570,31 @@ def read_blast_rows(path):
                     f"line {line_number} of {path} has text where a number belongs "
                     f"(columns 3 to 9: {' '.join(fields[2:9])}); expected the columns "
                     "qseqid sseqid qstart qend sstart send length pident qlen.")
-            yield line_number, fields
+            yield fields
 
 
 def read_self_hits(path):
     """Return {contig name: [SelfHit, ...]} from the self-comparison table.
 
+    Takes in the BLAST table of the contigs against themselves:
+    mitochondrial_self_hits.tsv for the cut, and reassembly/self_hits.tsv, the same
+    comparison of the new assembly, when mito_choice.py calls this function.
     Kept: matches of a contig with itself (qseqid equals sseqid). Dropped: the
     trivial match of the whole contig with itself (both places identical), and
     matches between two different contigs, which this check does not use.
-    BLAST reports every off-diagonal match twice, once from each side; both are
-    kept, because a fold-back or a copy is easiest to see from one particular
-    side and the functions below pick the side they need.
+    BLAST reports every match between two different places twice, once from each
+    side: place A as the query and B as the subject, then B and A. (The two rows of
+    a short match, of about 100 bp, can differ by a few bases.) Both rows are kept,
+    because a fold-back or a copy is easiest to see from one particular side and the
+    functions below pick the side they need.
+    A contig without any match but the trivial one is not in the dictionary.
+    Called by cut(), and by run() in mito_choice.py.
     """
     hits_by_contig = {}
-    for _, fields in read_blast_rows(path):
+    for fields in read_blast_rows(path):
+        # Python counts the columns from 0: fields[0] is column 1 (qseqid), fields[1]
+        # column 2 (sseqid), fields[2] to fields[7] columns 3 to 8 (the two places, the
+        # length and the identity).
         query_name, subject_name = fields[0], fields[1]
         if query_name != subject_name:
             continue
@@ -500,10 +606,13 @@ def read_self_hits(path):
             length=int(fields[6]),
             identity=float(fields[7]),
         )
+        # The match of a contig with itself, base for base: both places are the same.
         is_trivial = (hit.query_start == hit.subject_start
                       and hit.query_end == hit.subject_end)
         if is_trivial:
             continue
+        # setdefault() gives the contig's list, and starts an empty one the first time
+        # the contig is met.
         hits_by_contig.setdefault(query_name, []).append(hit)
     return hits_by_contig
 
@@ -513,13 +622,22 @@ def read_nuclear_hits(path):
     mitochondrial contig that BLAST matched to the nuclear genome at
     NUCLEAR_MINIMUM_IDENTITY % or more.
 
+    Takes in mitochondrial_nuclear_hits.tsv, the BLAST table of the mitochondrial
+    contigs against contigs_final.fasta. In GXU-8616 one row matches bases 16639 to
+    17195 of the mitochondrial contig to a nuclear contig at 100 %; it is kept as
+    (16639, 17195), the place on the mitochondrial contig. Which nuclear contig it is,
+    and where in it the match lies, does not matter here.
     The query is the mitochondrial contig, so qstart is always the smaller
     coordinate. Matches below the identity are dropped, but every contig named in
     the table gets an entry (an empty list at worst), so that cut() can check
     that the table and the FASTA belong together.
+    Called by cut(); nuclear_match() then asks which version of a differing stretch
+    these places cover.
     """
     places_by_contig = {}
-    for _, fields in read_blast_rows(path):
+    for fields in read_blast_rows(path):
+        # Column 1 (fields[0]) is the mitochondrial contig, columns 3 and 4 its first and
+        # last matched base, column 8 the identity.
         contig_name = fields[0]
         places = places_by_contig.setdefault(contig_name, [])
         identity = float(fields[7])
@@ -533,12 +651,20 @@ def read_assembler_circles(path):
     contig as a closed circle, from the screen report's assembler_circular
     column (Y or N).
 
+    Takes in mitochondrial_screen.tsv (rule screen_mitochondria), a tab-separated
+    table with a header line and one row per contig of the draft assembly, the
+    nuclear ones included. Only the columns contig and assembler_circular are read.
     In contigs and illumina mode there is no assembler evidence and the column is
     empty; those contigs are left out of the dictionary, which means "not known".
+    Called by cut(). decide_cut() then gets the mark of each mitochondrial contig.
     """
     circles = {}
     with open(path, newline="") as handle:
+        # Each row is read as a dictionary: column name (from the header line) to text.
         reader = csv.DictReader(handle, delimiter="\t")
+        # The minus between two sets leaves the names that only the first one holds:
+        # the columns that are needed and not there. An empty file has no header line
+        # (fieldnames is None), and "or []" then makes both columns missing.
         missing = {"contig", "assembler_circular"} - set(reader.fieldnames or [])
         if missing:
             raise ValueError(f"{path} has no column {', '.join(sorted(missing))}; "
@@ -557,23 +683,59 @@ def read_assembler_circles(path):
 def find_fold_back(hits, contig_length):
     """Return a FoldBack, or None when neither end has a reversed piece.
 
+    Takes in hits, the contig's matches with itself (SelfHits, from
+    read_self_hits()), and the length of the contig.
     A fold-back piece is matched, on the reverse strand, by the stretch right
     next to it: the contig reads forward, turns round and reads the same bases
     backwards. So we look for a reverse-strand match with one place touching a
     contig end and the other place lying just inside it (at most
-    FOLD_BACK_MAXIMUM_GAP away). When several qualify at one end, the longest
-    piece is taken. If both ends have one (not seen so far), both are set aside.
+    FOLD_BACK_MAXIMUM_GAP away). In the 139,240 bp contig of B05.10, bases 123,369 to
+    139,240 are the reversed piece, and its mirror image ends 244 bp before it.
+    At the end of a contig it looks like this, with the names used below (> reads
+    forward, < backwards); at the start it is the other way round:
+
+        ...>>>>>>|>>>>>> mirror image >>>>>>| gap |<<<<<< reversed piece <<<<<<|
+                  partner_low   partner_high       piece_low         piece_high = contig end
+
+    When several qualify at one end, the longest piece is taken. If both ends have
+    one (not seen so far), both are set aside, except when they are the two halves of
+    one hairpin: then only the piece at the end is.
+    Called by examine_contig(), which looks for copies in what is left.
     """
     end_piece_start = None      # smallest start of a qualifying piece at the end
     start_piece_end = None      # largest end of a qualifying piece at the start
 
     for hit in hits:
+        # A fold-back shows on the reverse strand only.
         if hit.same_strand:
             continue
+        # Take the query place as the piece and the subject place as its mirror image
+        # (its partner). Every match comes from both sides, so each of its two places
+        # is tried as the piece once.
         piece_low, piece_high = hit.query_start, hit.query_end
         partner_low, partner_high = hit.subject_low, hit.subject_high
 
-        # The piece reaches the contig end, and its partner ends just before it.
+        # Where the contig turns round at once, or within about 200 bases, BLAST often does not
+        # stop there: it gives one match that runs through the piece and its mirror image, and
+        # both of its places are that whole stretch. A genome of 20,000 bp followed by the same
+        # genome reversed gives 1-40000 = 40000-1. The contig turns round half-way between the
+        # first base of the one place and the last base of the other, here at base 20,000. At the
+        # end of the contig, what follows is the piece and what comes before it the mirror image;
+        # at the start, it is the other way round. (Where some bases lie between the two, half of
+        # them go with the piece.) A short stretch of this kind can be part of the genome, so only
+        # one of at least LONG_REPEAT_LENGTH bp counts.
+        is_one_stretch = partner_low <= piece_high and piece_low <= partner_high
+        if is_one_stretch and hit.length >= LONG_REPEAT_LENGTH:
+            turning_point = (piece_low + partner_high) // 2
+            if piece_high >= contig_length - END_TOLERANCE:
+                partner_high = turning_point
+                piece_low = turning_point + 1
+            else:
+                piece_high = turning_point
+                partner_low = turning_point + 1
+
+        # The piece reaches the contig end, and its partner ends just before it. Of
+        # several such pieces, the one that starts first is the longest.
         touches_end = piece_high >= contig_length - END_TOLERANCE
         partner_just_before = (partner_high < piece_low
                                and piece_low - partner_high <= FOLD_BACK_MAXIMUM_GAP)
@@ -582,6 +744,7 @@ def find_fold_back(hits, contig_length):
                 end_piece_start = piece_low
 
         # The piece reaches the contig start, and its partner starts just after it.
+        # Here the piece that ends last is the longest.
         touches_start = piece_low <= 1 + END_TOLERANCE
         partner_just_after = (partner_low > piece_high
                               and partner_low - piece_high <= FOLD_BACK_MAXIMUM_GAP)
@@ -592,6 +755,21 @@ def find_fold_back(hits, contig_length):
     if end_piece_start is None and start_piece_end is None:
         return None
 
+    # A contig can be one whole hairpin: the genome, a few hundred bases, and the same genome
+    # reversed. BLAST lists the match between the two halves from both sides, so each half was
+    # found above as the reversed piece of the other. Both hold the same genome (apart from up to
+    # END_TOLERANCE bases at their outer ends). Only the one at the end is set aside: without
+    # either of them, just the few bases between them would be left. The two halves are recognised
+    # by the short distance between them, which is no longer than the gap allowed between a
+    # reversed piece and its mirror image.
+    if end_piece_start is not None and start_piece_end is not None:
+        bases_between = end_piece_start - start_piece_end - 1
+        if bases_between <= FOLD_BACK_MAXIMUM_GAP:
+            start_piece_end = None
+
+    # What is left without the piece. The piece is taken to run to the very end (or
+    # start) of the contig, also where the match stopped a little short of it, so
+    # that no leftover bases stay behind.
     effective_start = 1
     effective_end = contig_length
     if start_piece_end is not None and end_piece_start is not None:
@@ -613,18 +791,28 @@ def find_fold_back(hits, contig_length):
 def group_by_shift(hits):
     """Group same-strand forward matches whose shifts are (nearly) equal.
 
+    Takes in the SelfHits of the part of the contig where copies are looked for.
     Only matches whose subject place lies after their query place (shift > 0)
     are used; the mirror image of each match is ignored, so every match counts
     once. Shifts below MINIMUM_COPY_LENGTH are repeats inside the genome and are
     left out here. Returns a list of groups, smallest shift first; each group is
-    a list of SelfHits.
+    a list of SelfHits. Two copies that differ in the middle give two matches with the
+    same shift, which land in one group; three copies of 20,000 bp give a group with
+    the shift 20,000 (neighbouring copies) and one with 40,000 (copy 1 and copy 3).
+    Called by find_extra_copies(), which tries the groups in this order.
     """
+    # Keep the forward matches that could be copies, and sort them by their shift. The
+    # key tells sort() what to compare: "lambda hit: hit.shift" is a small function
+    # written in place that gives, for a match, its shift.
     forward_hits = []
     for hit in hits:
         if hit.same_strand and hit.shift >= MINIMUM_COPY_LENGTH:
             forward_hits.append(hit)
     forward_hits.sort(key=lambda hit: hit.shift)
 
+    # Go through them from the smallest shift to the largest. A match joins the last
+    # group when its shift is within the tolerance of that group's first, smallest
+    # shift; otherwise it starts a new group. (groups[-1] is the last one of the list.)
     groups = []
     for hit in forward_hits:
         if groups:
@@ -639,25 +827,41 @@ def group_by_shift(hits):
 
 
 def union_length(intervals):
-    """Total length covered by a list of (start, end) intervals, 1-based inclusive."""
+    """Total length covered by a list of (start, end) intervals, 1-based inclusive.
+
+    Each base counts once, however many intervals hold it: (1, 100), (51, 150) and
+    (201, 250) cover 200 bases, not 250. An empty list gives 0.
+    Called by find_extra_copies() and nuclear_cover(), and by find_versions() and
+    match_to_cut() in mito_choice.py.
+    """
     covered = 0
+    # The run of overlapping or touching intervals that is being put together.
     current_start = current_end = None
+    # Sorted by start, so that an interval can only overlap the run before it.
     for start, end in sorted(intervals):
         if current_end is None or start > current_end + 1:
+            # A gap before this interval (or no run yet): count the finished run and
+            # start a new one.
             if current_end is not None:
                 covered += current_end - current_start + 1
             current_start, current_end = start, end
         else:
+            # It overlaps or touches the run, which then reaches to the further end.
             current_end = max(current_end, end)
+    # No interval follows the last run, so it is counted here.
     if current_end is not None:
         covered += current_end - current_start + 1
     return covered
 
 
 def find_extra_copies(hits, effective_start, effective_end):
-    """Return a CopyCall when the stretch effective_start..effective_end holds
-    more than one copy of the genome, otherwise None.
+    """Return a CopyCall when the examined part of the contig holds more than one copy
+    of the genome, otherwise None.
 
+    Takes in hits, the contig's matches with itself (SelfHits, from
+    read_self_hits()), and the first and last base of the examined part,
+    effective_start and effective_end: the contig without a reversed end piece
+    (find_fold_back()), or the whole contig when it has none.
     For each group of same-shift matches, smallest shift first:
       * the copy length is the shift of the group's longest match;
       * the repeated part runs from effective_start to effective_end minus one
@@ -668,8 +872,11 @@ def find_extra_copies(hits, effective_start, effective_end):
     The first group that passes wins. With more than two copies, the matches
     shifted by one copy and those shifted by two copies both pass; the smaller
     shift is the true copy length, which is why the groups are tried in order.
-    Matches that reach outside the stretch (into a fold-back piece) are left out.
+    Matches that reach outside the examined part (into a fold-back piece) are left out.
+    Called by examine_contig().
     """
+    # The matches inside the examined part; END_TOLERANCE lets them reach a little over
+    # its two ends.
     hits_inside = []
     for hit in hits:
         inside = (hit.query_start >= effective_start - END_TOLERANCE
@@ -678,20 +885,32 @@ def find_extra_copies(hits, effective_start, effective_end):
             hits_inside.append(hit)
 
     for group in group_by_shift(hits_inside):
+        # Suppose these matches come from a second copy: the shift of the longest one is
+        # then the length of one copy. (key tells max() what to compare: the lengths of
+        # the matches.)
         longest_hit = max(group, key=lambda hit: hit.length)
         copy_length = longest_hit.shift
+        # The repeated part: the bases that come a second time, one copy further on. They
+        # run from the first base to one copy length before the last base. A contig of
+        # 30,000 bp with copies of 20,000 bp, for example, holds its bases 1 to 10,000 twice.
         repeated_start = effective_start
         repeated_end = effective_end - copy_length
         repeated_length = repeated_end - repeated_start + 1
+        # A shift as long as the examined part, or longer, leaves no repeated part. (Only a
+        # match that reaches a little into a reversed end piece can have such a shift.)
         if repeated_length <= 0:
             continue
 
+        # Do the matches, taken together, reach both ends of the examined part? The first
+        # one must start near its first base (query side: the earlier copy), and the
+        # furthest one must end near its last base (subject side: the later copy).
         pieces = drop_nested_pieces(group)
         starts_near_beginning = pieces[0].query_start <= effective_start + END_TOLERANCE
         last_subject_end = max(hit.subject_end for hit in pieces)
         reaches_end = last_subject_end >= effective_end - END_TOLERANCE
 
-        # Count only the part of each match that lies in the repeated part.
+        # Count only the part of each match that lies in the repeated part, and work
+        # out which share of the repeated part (0 to 1) the matches cover together.
         clipped = []
         for hit in pieces:
             clipped_start = max(hit.query_start, repeated_start)
@@ -701,9 +920,15 @@ def find_extra_copies(hits, effective_start, effective_end):
         cover = union_length(clipped) / repeated_length
 
         if starts_near_beginning and reaches_end and cover >= MINIMUM_SPAN_COVER:
+            # More than one copy. The identity between the copies is the mean of the
+            # pieces' identities, in which each piece counts by its length. The
+            # stretches where the copies differ lie between the pieces, so they do not
+            # lower it.
             total_length = sum(hit.length for hit in pieces)
             identity = sum(hit.length * hit.identity for hit in pieces) / total_length
             stretches = differing_stretches(pieces)
+            # The length of the first copy is the shift before any difference, that of
+            # the last copy the shift after every difference (see CopyCall).
             first_piece = pieces[0]
             last_piece = max(pieces, key=lambda hit: hit.subject_end)
             first_copy_length = first_piece.subject_start - first_piece.query_start
@@ -717,15 +942,23 @@ def drop_nested_pieces(group):
     """Return the group's matches sorted by query_start, without those that lie
     entirely inside another match of the group.
 
-    A short repeat inside the genome also occurs in the second copy, at the same
-    shift, so it joins the group as a small match nested in a large one (two
-    192 bp matches inside the 16.6 kb match of GXU-8616, for example). It adds
-    nothing to the cover, and its lower identity would make the copies look less
-    alike than they are.
+    Such a match can come from a short repeat inside the genome whose two places lie
+    close together. The first place in copy 1 then also matches the second place in
+    copy 2, at nearly the shift of the copies: with copies of 20,000 bp and places
+    50 bp apart, the shift is 20,050. So the match joins the group although it lies
+    inside a large one (two 192 bp matches inside the 16.6 kb match of GXU-8616, for
+    example). It adds nothing to the cover, and its lower identity would make the
+    copies look less alike than they are. It would also open a false gap in
+    differing_stretches(), which compares each piece with the next one only.
+    Takes in one group of group_by_shift(). Called by find_extra_copies().
     """
+    # Sort by the first base; of two matches that start at the same base, the longer
+    # one comes first (the minus sign turns the order of the last bases round). A
+    # match can then only lie inside one that came before it.
     by_start = sorted(group, key=lambda hit: (hit.query_start, -hit.query_end))
     kept = []
     for hit in by_start:
+        # Compare it with every match kept so far, and keep it when it lies in none.
         is_nested = False
         for other in kept:
             if other.query_start <= hit.query_start and hit.query_end <= other.query_end:
@@ -743,23 +976,30 @@ def differing_stretches(pieces):
     bases of the later copy that stand in the same place. A gap counts when
     either version holds bases, so an insertion in one copy is found as well as
     a replacement (GXU-8616: 558 bp in each copy). Overlapping pieces (BLAST
-    sometimes reports a little overlap) leave no gap on that side. The pieces
-    come sorted by query_start; `furthest` is the piece that reaches furthest so
-    far, so that a short piece lying inside a longer one does not open a false gap.
+    sometimes reports a little overlap) leave no gap on that side. The pieces come
+    from drop_nested_pieces(): sorted by their place in copy 1, where none lies inside
+    another, so in copy 1 each one ends further on than the one before it. (In the later
+    copy a short piece can end before the end of the one in front of it.)
+    A single piece has no gap and gives an empty list.
+    Called by find_extra_copies().
     """
     stretches = []
-    furthest = pieces[0]
-    for later in pieces[1:]:
-        copy1_gap = later.query_start - furthest.query_end - 1
-        copy2_gap = later.subject_start - furthest.subject_end - 1
+    # zip() pairs each piece with the next one (pieces[1:] is every piece but the first).
+    for earlier, later in zip(pieces, pieces[1:]):
+        # How many bases lie between the two pieces, in copy 1 (the query side) and in
+        # the later copy (the subject side). In GXU-8616 the pieces end at 16,638 and
+        # 41,235 and go on at 17,197 and 41,794: 558 bases on either side. Zero or
+        # less means that the pieces touch or overlap there.
+        copy1_gap = later.query_start - earlier.query_end - 1
+        copy2_gap = later.subject_start - earlier.subject_end - 1
         if copy1_gap > 0 or copy2_gap > 0:
-            copy1_start = furthest.query_end + 1
+            # The gap as first and last base. max(..., 0) counts an overlap as no
+            # bases, and the end is then one less than the start: an empty version.
+            copy1_start = earlier.query_end + 1
             copy1_end = copy1_start + max(copy1_gap, 0) - 1
-            copy2_start = furthest.subject_end + 1
+            copy2_start = earlier.subject_end + 1
             copy2_end = copy2_start + max(copy2_gap, 0) - 1
             stretches.append(Stretch(copy1_start, copy1_end, copy2_start, copy2_end))
-        if later.query_end > furthest.query_end:
-            furthest = later
     return stretches
 
 
@@ -770,8 +1010,13 @@ def is_whole_copies_apart(hit, copy_length):
 
     With two copies and a bit, the start of copy 1 also matches the start of
     copy 3, two copies further on. Such matches are part of the repeated genome,
-    not repeats inside it.
+    not repeats inside it. With copies of 20,000 bp, a shift of 40,000 is two copies;
+    a shift of 47,000 is not a whole number of copies, and a shift of 5,000 is less
+    than one copy: both are repeats inside the genome.
+    Called by longest_internal_repeat().
     """
+    # The nearest whole number of copies, then how far the shift is from exactly that,
+    # with the same tolerance as in group_by_shift().
     copies_apart = round(hit.shift / copy_length)
     if copies_apart < 1:
         return False
@@ -783,15 +1028,25 @@ def is_whole_copies_apart(hit, copy_length):
 def longest_internal_repeat(hits, copy_call, fold_back):
     """Return the longest match that belongs neither to the repeated genome nor to
     the fold-back (a SelfHit), or None. Reported so that a reader can see that a
-    repeat was looked at and left alone; a long one is flagged (long_repeat)."""
+    repeat was looked at and left alone; a long one is flagged (long_repeat).
+
+    Takes in hits, the contig's matches with itself, and what the first two steps
+    found: a CopyCall and a FoldBack, or None for either. In a B05.10 contig of one
+    copy, for example, it finds the genome's own 480 bp repeat.
+    Called by examine_contig(). table_row() writes the repeat in the column
+    longest_internal_repeat, and decide_cut() raises the flag.
+    """
     best = None
     for hit in hits:
-        # Each repeat appears twice (once from each side): count it once.
+        # Each repeat appears twice (once from each side): count it once, on the row
+        # where the query is the earlier place. This is the test for the same strand.
         if hit.same_strand and hit.shift <= 0:
             continue
+        # The copies of the genome themselves, one or more copy lengths apart.
         if copy_call is not None and hit.same_strand:
             if is_whole_copies_apart(hit, copy_call.copy_length):
                 continue
+        # The same "count it once" for the reverse strand.
         if not hit.same_strand and hit.query_start > hit.subject_low:
             continue
         if fold_back is not None and not hit.same_strand:
@@ -813,10 +1068,17 @@ def longest_internal_repeat(hits, copy_call, fold_back):
 def examine_contig(contig_length, hits):
     """Run the three steps on one contig and return its Findings.
 
+    Takes in the contig's length and its matches with itself (the contig's list of
+    read_self_hits(), empty when it has no second match). The sequence itself is not
+    needed.
     The fold-back comes first, because the copy check must look at the contig
     without the reversed piece; the internal repeat comes last, because it is
     whatever the first two steps did not explain.
+    Called by cut() for each mitochondrial contig, and by measure() in mito_choice.py
+    for the new assembly.
     """
+    # Step 1, and the part of the contig that is left for step 2: the contig without
+    # the reversed piece, or the whole contig when there is none.
     fold_back = find_fold_back(hits, contig_length)
     if fold_back is not None:
         effective_start = fold_back.effective_start
@@ -825,6 +1087,8 @@ def examine_contig(contig_length, hits):
         effective_start = 1
         effective_end = contig_length
 
+    # Step 2 looks for more than one copy (or overlapping ends) in that part; step 3 for
+    # the longest repeat that the first two steps leave unexplained.
     copy_call = find_extra_copies(hits, effective_start, effective_end)
     repeat = longest_internal_repeat(hits, copy_call, fold_back)
     return Findings(contig_length, fold_back, copy_call, repeat,
@@ -836,11 +1100,19 @@ def examine_contig(contig_length, hits):
 def nuclear_cover(nuclear_places, start, end):
     """The share of the bases start..end that the nuclear matches cover (0 to 1).
 
+    Takes in nuclear_places, the places of this contig that BLAST matched to the
+    nuclear genome, [(start, end), ...] (read_nuclear_hits()), and one version of a
+    differing stretch as its first and last base. In GXU-8616 the place 16639-17195
+    covers 557 of the 558 bases 16639-17196: 0.998.
     An empty version (end < start) has nothing to cover and gives 0.
+    Called by nuclear_match().
     """
     length = end - start + 1
     if length <= 0:
         return 0.0
+    # Keep the part of each match that lies in start..end: from the later of the two
+    # starts to the earlier of the two ends. A match beside the stretch has no such
+    # part (its end would come before its start).
     clipped = []
     for match_start, match_end in nuclear_places:
         clipped_start = max(match_start, start)
@@ -853,11 +1125,18 @@ def nuclear_cover(nuclear_places, start, end):
 def nuclear_match(stretch, nuclear_places):
     """Say which version of a differing stretch matches the nuclear genome.
 
+    Where the copies differ, one version can be nuclear DNA that the assembler joined
+    into the mitochondrial contig. That version then matches the nuclear genome, and
+    the other one, the mitochondrial sequence, does not.
+    Takes in a Stretch and the contig's nuclear matches (read_nuclear_hits()).
     Returns copy1, copy2, both or neither; or not_tested when both versions are
     shorter than SHORTEST_TESTABLE_STRETCH, too short for BLAST to match reliably.
+    Called by decide_cut(), which keeps the copy without the nuclear DNA; the word is
+    also written in the table's column nuclear_match.
     """
     if stretch.longer_length < SHORTEST_TESTABLE_STRETCH:
         return "not_tested"
+    # A version counts as nuclear when enough of its bases are matched.
     copy1_cover = nuclear_cover(nuclear_places, stretch.copy1_start, stretch.copy1_end)
     copy2_cover = nuclear_cover(nuclear_places, stretch.copy2_start, stretch.copy2_end)
     copy1_is_nuclear = copy1_cover >= NUCLEAR_MINIMUM_COVER
@@ -874,18 +1153,26 @@ def nuclear_match(stretch, nuclear_places):
 def scattered_differences(copy_call):
     """About how many bases differ between the copies outside the long stretches.
 
-    Two sources: the differences inside the joined pieces (BLAST's % identity
-    times the match length) and the differing stretches too short to test. BLAST
-    rounds its identity to three decimals, so one difference in a long match can
-    round away; any identity below 100 % therefore counts as at least one base.
+    Two sources: the differences inside the joined pieces, worked out from BLAST's
+    identity and the length of the match (99.998 % over 40,612 bp is 0.8, so about
+    one base), and the differing stretches too short to test. The number is an
+    estimate, because BLAST gives the identity with three decimals only; in a very
+    long match a single difference can round away altogether (BLAST then prints
+    100.000) and is not counted.
+    Takes in the contig's CopyCall. Called by decide_cut() in the last of its five cases,
+    when it keeps one of the copies: any difference raises the flag copies_not_identical,
+    and the number goes into the sentence of that flag. (In illumina mode only identical
+    ends are cut, so there is nothing to count.)
     """
     inside_pieces = 0.0
     for hit in copy_call.pieces:
         inside_pieces += hit.length * (100.0 - hit.identity) / 100.0
+    # A short stretch counts with the length of its longer version.
     in_short_stretches = 0
     for stretch in copy_call.differing_stretches:
         if stretch.longer_length < SHORTEST_TESTABLE_STRETCH:
             in_short_stretches += stretch.longer_length
+    # A safeguard: an identity below 100 % never gives 0 differences.
     count = round(inside_pieces) + in_short_stretches
     if count == 0 and inside_pieces > 0:
         count = 1
@@ -897,7 +1184,10 @@ def fold_back_text(fold_back):
 
     With a piece at each end, both are named:
     "start 1-5000 (5000 bp) and end 95001-100000 (5000 bp)".
+    Takes in a FoldBack. Called by table_row() for the column fold_back, and by
+    describe() and flags_for_what_is_left() for their sentences.
     """
+    # The two pieces are the bases before effective_start and after effective_end.
     if fold_back.side == "both":
         start_piece_end = fold_back.effective_start - 1
         end_piece_start = fold_back.effective_end + 1
@@ -912,9 +1202,18 @@ def flags_for_what_is_left(findings, reason, first_copy):
     """The flags of a contig that is written as it came although the check found
     something to cut: what is still in it, each with `reason` (why it was not
     cut), and the bases that one copy would be, so that a reader can take them
-    from the uncut file. Returns (flags, sentences)."""
+    from the uncut file. Returns (flags, sentences).
+
+    Takes in the contig's Findings, the reason as the end of a sentence, and
+    first_copy, the first and last base of the first copy, for example (1, 82369);
+    None when the contig has a reversed piece only, where it is not needed.
+    Returns two lists of the same length, for example (["extra_copy_not_removed"],
+    ["the contig still holds 1.49 copies of the genome: ..."]).
+    Called by decide_cut() whenever its action is not_cut.
+    """
     flags = []
     sentences = []
+    # The duplicated part, if there is one: overlapping ends or more than one copy.
     verdict = findings.verdict
     if verdict == "overlapping_ends":
         flags.append("end_overlap_not_removed")
@@ -925,6 +1224,7 @@ def flags_for_what_is_left(findings, reason, first_copy):
         flags.append("extra_copy_not_removed")
         sentences.append(f"the contig still holds {copies:.2f} copies of the genome: {reason}. "
                          f"One copy would be bases {first_copy[0]}-{first_copy[1]}.")
+    # The reversed piece, if there is one; a contig can have both.
     if findings.fold_back is not None:
         flags.append("reversed_piece_not_removed")
         sentence = (f"the reversed piece at the {fold_back_text(findings.fold_back)} "
@@ -954,7 +1254,9 @@ def decide_cut(findings, nuclear_places, circular_by_assembler, cuts, contig_cou
                                   evidence is not clear enough; the contig is
                                   written as it came
                and collects the flags, each with one plain sentence.
-    Produces:  a Decision.
+    Produces:  a Decision. cut() writes the bases it names to the one-copy file and
+               prints its flags; describe() and table_row() write it into the table.
+    Called by cut(), once for each mitochondrial contig.
     """
     copy_call = findings.copy_call
     fold_back = findings.fold_back
@@ -964,7 +1266,9 @@ def decide_cut(findings, nuclear_places, circular_by_assembler, cuts, contig_cou
 
     # The two places where one whole copy lies: from the first base of the contig
     # (the first copy) or ending at its last base (the last copy). With a fold-back,
-    # "first base" and "last base" mean those of the contig without the piece.
+    # "first base" and "last base" mean those of the contig without the piece. In a
+    # contig of 1.5 copies the last copy starts half-way through the first one. Each
+    # place is written as (first base, last base), counted from 1.
     first_copy = None
     last_copy = None
     if copy_call is not None:
@@ -973,7 +1277,9 @@ def decide_cut(findings, nuclear_places, circular_by_assembler, cuts, contig_cou
         last_copy = (findings.effective_end - copy_call.last_copy_length + 1,
                      findings.effective_end)
 
-    # Which version of each differing stretch matches the nuclear genome.
+    # Which version of each differing stretch matches the nuclear genome: one word per
+    # stretch, for example ["copy1"]. The table shows them in every case; only the
+    # last of the five cases below uses them to decide.
     nuclear_matches = []
     if copy_call is not None:
         for stretch in copy_call.differing_stretches:
@@ -983,13 +1289,22 @@ def decide_cut(findings, nuclear_places, circular_by_assembler, cuts, contig_cou
     action = "unchanged"
     kept = (1, findings.length)
 
+    # Five cases; the first one that fits decides.
+    #   1. one copy                      nothing to cut
+    #   2. illumina mode                 only an exact overlap of the two ends is cut
+    #   3. one copy + a reversed piece   the piece is cut off
+    #   4. the copies are too different  nothing is cut
+    #   5. the copies agree well enough  one copy is kept, unless they differ over a long
+    #                                    stretch and the nuclear genome does not tell
+    #                                    which version is right
     if verdict == "one_copy":
         pass    # nothing to cut: the whole contig is written, as set just above
 
     elif cuts == "exact_end_overlaps":
         # Illumina mode: only two ends that overlap exactly are trimmed. "Exactly"
         # means one BLAST match at 100 % identity that covers the whole overlap,
-        # from the first base of the contig to its last.
+        # from the first base of the contig to its last. The B05.10 contig of
+        # 82,466 bp is one: its first 127 bases are also its last 127.
         exact_overlap = False
         if verdict == "overlapping_ends" and fold_back is None and len(copy_call.pieces) == 1:
             piece = copy_call.pieces[0]
@@ -1000,6 +1315,7 @@ def decide_cut(findings, nuclear_places, circular_by_assembler, cuts, contig_cou
             action = "cut_to_one_copy"
             kept = first_copy
         else:
+            # Anything else SPAdes should not have made: leave the contig and flag it.
             action = "not_cut"
             reason = "in illumina mode FunFlux removes only an exact overlap of the two ends"
             if verdict == "overlapping_ends" and fold_back is None:
@@ -1014,6 +1330,8 @@ def decide_cut(findings, nuclear_places, circular_by_assembler, cuts, contig_cou
         kept = (findings.effective_start, findings.effective_end)
 
     elif copy_call.identity < MINIMUM_CUT_IDENTITY:
+        # The "copies" are too different to be copies of one genome: leave the contig as
+        # it came, and flag what is still in it.
         action = "not_cut"
         reason = (f"the copies are only {copy_call.identity:.3f} % identical, more different "
                   "than an assembler's errors would make them")
@@ -1024,6 +1342,8 @@ def decide_cut(findings, nuclear_places, circular_by_assembler, cuts, contig_cou
     else:
         # The copies agree well enough. Long differing stretches decide which copy
         # is kept; without any, the first copy is kept.
+        # tested: the answers for the long stretches (copy1, copy2, both or neither).
+        # stretch_list: the same stretches as text, for the sentences below.
         tested = []
         for word in nuclear_matches:
             if word != "not_tested":
@@ -1035,9 +1355,13 @@ def decide_cut(findings, nuclear_places, circular_by_assembler, cuts, contig_cou
         stretch_list = ", ".join(stretch_texts)
 
         if not tested:
+            # No long stretch: the copies differ at most at scattered bases and over
+            # stretches shorter than SHORTEST_TESTABLE_STRETCH. Keep the first copy.
             action = "cut_to_one_copy"
             kept = first_copy
         elif all(word == "copy1" for word in tested):
+            # In every long stretch only copy 1's version is nuclear DNA: keep the last
+            # copy, which does not hold it.
             action = "cut_to_one_copy"
             kept = last_copy
             flags.append("copies_differ")
@@ -1048,6 +1372,8 @@ def decide_cut(findings, nuclear_places, circular_by_assembler, cuts, contig_cou
                 f"so the last copy (bases {last_copy[0]}-{last_copy[1]}) was kept. The matches are "
                 "in mitochondrial_nuclear_hits.tsv.")
         elif all(word == "copy2" for word in tested):
+            # In every long stretch only the later copy's version is nuclear DNA: keep
+            # the first copy.
             action = "cut_to_one_copy"
             kept = first_copy
             flags.append("copies_differ")
@@ -1058,6 +1384,9 @@ def decide_cut(findings, nuclear_places, circular_by_assembler, cuts, contig_cou
                 f"contig, so the first copy (bases {first_copy[0]}-{first_copy[1]}) was kept. The "
                 "matches are in mitochondrial_nuclear_hits.tsv.")
         else:
+            # Both versions match the nuclear genome, or neither does, or two stretches
+            # point to different copies: nothing shows which copy is right, so nothing
+            # is cut, and the sentence names both copies for the reader to compare.
             action = "not_cut"
             flags.append("copies_differ")
             sentences.append(
@@ -1071,6 +1400,8 @@ def decide_cut(findings, nuclear_places, circular_by_assembler, cuts, contig_cou
             flags += more_flags
             sentences += more_sentences
 
+        # One copy was kept. At a scattered difference the dropped copy holds another
+        # base, and nothing here tells which of the two is right.
         if action == "cut_to_one_copy":
             differences = scattered_differences(copy_call)
             if differences > 0:
@@ -1080,7 +1411,9 @@ def decide_cut(findings, nuclear_places, circular_by_assembler, cuts, contig_cou
                     "places the kept copy may hold the wrong base; polishing the one-copy "
                     "sequence with the reads would settle them.")
 
-    # A long repeat that the copy check and the fold-back check left unexplained.
+    # The last three flags are looked at for every contig, whatever was decided above.
+    # A long repeat that the copy check and the fold-back check left unexplained. In a
+    # direct repeat both places read in the same direction, in an inverted one they do not.
     if findings.repeat is not None and findings.repeat.length >= LONG_REPEAT_LENGTH:
         strand_word = "direct" if findings.repeat.same_strand else "inverted"
         flags.append("long_repeat")
@@ -1103,6 +1436,7 @@ def decide_cut(findings, nuclear_places, circular_by_assembler, cuts, contig_cou
             "neither the assembler nor the sequence shows that this contig closes into a "
             "circle, so the mitochondrial genome in it may be incomplete.")
 
+    # More than one mitochondrial contig in the sample: every one of them is flagged.
     if contig_count > 1:
         flags.append("several_mitochondrial_contigs")
         sentences.append(
@@ -1116,8 +1450,16 @@ def decide_cut(findings, nuclear_places, circular_by_assembler, cuts, contig_cou
 
 def describe(name, findings, decision):
     """One plain sentence for the log and the note column: what the check found
-    in the contig, and what was done with it."""
+    in the contig, and what was done with it. For example:
+    "ptg000011c (49194 bp): 2.00 copies of 24597 bp (100.000 % identical, 2 piece(s)
+    joined); cut to one copy, bases 24598-49194 (24597 bp)."
+
+    Takes in the contig's name, its Findings (examine_contig()) and its Decision
+    (decide_cut()). Called by cut() for the NOTE line, and by table_row() for the
+    start of the note column.
+    """
     copy_call = findings.copy_call
+    # What was found: the part before the semicolon.
     verdict = findings.verdict
     if verdict == "one_copy":
         found = "one copy"
@@ -1132,25 +1474,40 @@ def describe(name, findings, decision):
         if findings.fold_back is not None:
             found += f" and a reversed piece at the {fold_back_text(findings.fold_back)}"
 
+    # What was done with it: the part after the semicolon.
     if decision.action == "unchanged":
         done = "kept as it is"
     elif decision.action == "cut_to_one_copy":
         kept_length = decision.kept_end - decision.kept_start + 1
-        done = f"cut to one copy, bases {decision.kept_start}-{decision.kept_end} ({kept_length} bp)"
+        done = (f"cut to one copy, bases {decision.kept_start}-{decision.kept_end} "
+                f"({kept_length} bp)")
     else:
         done = "not cut (see the warnings)"
     return f"{name} ({findings.length} bp): {found}; {done}."
 
 
 def table_row(name, findings, decision):
-    """Return the contig's table row as a dict of text, one entry per column."""
+    """Return the contig's table row as a dictionary of text, one entry per column
+    of TABLE_COLUMNS: {"contig": "ptg000011c", "length": "49194", ...}.
+
+    Takes in the contig's name, its Findings (examine_contig()) and its Decision
+    (decide_cut()), and turns their numbers into text: identities with three
+    decimals, the number of copies with two. A column that does not apply to the
+    contig (copy_identity for one copy, for example) stays empty.
+    Called by cut(). write_table() writes all the rows at the end.
+    """
     copy_call = findings.copy_call
+    # Start with every column empty; the steps below fill the ones that apply.
     row = {column: "" for column in TABLE_COLUMNS}
     row["contig"] = name
     row["length"] = str(findings.length)
     row["verdict"] = findings.verdict
     row["joined_pieces"] = "0"
 
+    # The copies: how many, how long, how much alike, and where they differ. Several
+    # stretches are separated by semicolons, and nuclear_match has one word for each
+    # of them in the same order. A contig of one copy gets its own length, without a
+    # reversed end piece, as the length of one copy.
     if copy_call is not None:
         row["copies"] = f"{findings.effective_length / copy_call.copy_length:.2f}"
         row["copy_length"] = str(copy_call.copy_length)
@@ -1167,6 +1524,9 @@ def table_row(name, findings, decision):
         row["copy_length"] = str(findings.effective_length)
         row["duplicated_bp"] = "0"
 
+    # The reversed end piece and the longest repeat, where there is one. A repeat reads
+    # like "480 bp direct, 1188-1667 = 27670-28149"; "inverted" means that its second
+    # place lies on the reverse strand and is written from high to low.
     if findings.fold_back is not None:
         row["fold_back"] = fold_back_text(findings.fold_back)
     if findings.repeat is not None:
@@ -1176,6 +1536,7 @@ def table_row(name, findings, decision):
             f"{repeat.length} bp {strand_word}, {repeat.query_start}-{repeat.query_end}"
             f" = {repeat.subject_start}-{repeat.subject_end}")
 
+    # What was decided, and which bases of the contig were written.
     row["circle"] = decision.circle
     row["action"] = decision.action
     row["kept_start"] = str(decision.kept_start)
@@ -1183,6 +1544,8 @@ def table_row(name, findings, decision):
     row["final_length"] = str(decision.kept_end - decision.kept_start + 1)
     row["flags"] = ",".join(decision.flags)
 
+    # The note: the sentence of describe(), then each flag with its own sentence.
+    # zip() pairs the first flag with the first sentence, and so on.
     note_parts = [describe(name, findings, decision)]
     for flag, sentence in zip(decision.flags, decision.sentences):
         note_parts.append(f"{flag}: {sentence}")
@@ -1193,6 +1556,14 @@ def table_row(name, findings, decision):
 # ── Writing the outputs ───────────────────────────────────────────────────────
 
 def make_parent_folder(path):
+    """Make the folder a file will be written into, if it is not there yet.
+
+    os.path.dirname() gives the folder part of the path; it is empty for a bare file
+    name, and then there is nothing to make. A folder that is already there is fine
+    (exist_ok=True).
+    Called by write_fasta() and write_table(), by run() and write_table() in
+    mito_choice.py, and by write_table() in mito_opening.py.
+    """
     parent = os.path.dirname(path)
     if parent:
         os.makedirs(parent, exist_ok=True)
@@ -1200,16 +1571,31 @@ def make_parent_folder(path):
 
 def write_fasta(path, records):
     """Write (header line, sequence) pairs, 80 bases per line, as the split step
-    does. An empty list gives an empty file."""
+    does. An empty list gives an empty file.
+
+    Called by cut() with every contig, cut to one copy or as it came, by run() in
+    mito_choice.py with the new assembly (or an empty list for a sample without a
+    mitochondrial contig), and by main() in mito_opening.py with every contig, a circle
+    opened just before cox1 where that gene was found.
+    """
     make_parent_folder(path)
     with open(path, "w") as handle:
         for header, sequence in records:
             handle.write(f">{header}\n")
+            # start is 0, 80, 160, ...; each line takes the 80 bases from there, and the
+            # last line whatever is left.
             for start in range(0, len(sequence), 80):
                 handle.write(sequence[start:start + 80] + "\n")
 
 
 def write_table(path, rows):
+    """Write mitochondrial_copies.tsv: a header line, then one row per contig.
+
+    rows are the dictionaries table_row() made (column name -> text), and the columns
+    come out in the order of TABLE_COLUMNS. Without any mitochondrial contig rows is
+    empty and the table holds its header line alone, so the rules that read it always
+    find a file with the columns they expect. Called by cut().
+    """
     make_parent_folder(path)
     with open(path, "w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=TABLE_COLUMNS, delimiter="\t",
@@ -1222,6 +1608,14 @@ def write_table(path, rows):
 
 def cut(args):
     """Read the inputs, decide each contig, and write the contigs and the table.
+
+    Takes in args, the values of the command-line options (build_parser() lists them):
+    args.contigs holds what was given after --contigs, and so on.
+    Does, for each mitochondrial contig: the copy check (examine_contig()), the
+    decision what to keep (decide_cut()), and the cut itself, which takes the kept
+    bases out of the sequence.
+    Produces the one-copy file and the table; DATA FLOW at the top of this file says
+    which steps read them. main() starts it for the subcommand "cut".
 
     Every line meant for the person running the workflow starts with
     "[FunFlux] NOTE", "[FunFlux] WARNING" or "[FunFlux] ERROR", then
@@ -1237,7 +1631,8 @@ def cut(args):
     # A file that cannot be opened (OSError) or a line that cannot be read
     # (ValueError: a short BLAST line, text in a BLAST column that should hold a
     # number, a report without its columns) stops the script with one line that
-    # says which file and why.
+    # says which file and why. (sys.exit() with a text prints it and ends the script
+    # with exit status 1, which makes the rule fail.)
     try:
         contigs = read_fasta(args.contigs)
         hits_by_contig = read_self_hits(args.self_hits)
@@ -1246,7 +1641,11 @@ def cut(args):
     except (OSError, ValueError) as error:
         sys.exit(f"{error_prefix} {error}")
 
-    # Both hit tables must have been made from these contigs.
+    # Both hit tables must have been made from these contigs. Each round of the loop
+    # takes one table: its path, for the message, and what was read from it. set(a) -
+    # set(b) leaves the names in the table that the FASTA file does not have. (In the
+    # self-hit table only a contig with a second match is looked at, because
+    # read_self_hits() leaves out a contig that has the trivial match alone.)
     for table_path, named_contigs in ((args.self_hits, hits_by_contig),
                                       (args.nuclear_hits, nuclear_by_contig)):
         unknown = sorted(set(named_contigs) - set(contigs))
@@ -1254,16 +1653,19 @@ def cut(args):
             sys.exit(f"{error_prefix} the hit table {table_path} names contig(s) that are not "
                      f"in {args.contigs}: {', '.join(unknown)}. Were both made from the same file?")
 
+    # One contig after the other, in the order of the FASTA file. get(name, []) gives a
+    # contig that is not in a hit table an empty list of matches, and circles.get(name)
+    # gives None when the assembler left no mark.
     rows = []
     one_copy_records = []
     for name, (header, sequence) in contigs.items():
         findings = examine_contig(len(sequence), hits_by_contig.get(name, []))
         decision = decide_cut(findings, nuclear_by_contig.get(name, []), circles.get(name),
                               args.cuts, len(contigs))
-        # The kept bases must lie inside the contig. The rules above cannot give
-        # anything else, but if a change ever broke that, Python would quietly cut
-        # the wrong bases (a slice that starts below 0 counts from the end), so the
-        # script stops instead.
+        # A safeguard: the kept bases must lie inside the contig. If they did not, Python
+        # would quietly cut the wrong ones (a slice that starts below 0 counts from the
+        # end, one that ends too far on just stops at the end), so the script stops
+        # instead.
         if not 1 <= decision.kept_start <= decision.kept_end <= len(sequence):
             sys.exit(f"{error_prefix} {name}: the bases to keep, {decision.kept_start}-"
                      f"{decision.kept_end}, do not lie inside the contig (1-{len(sequence)}). "
@@ -1273,25 +1675,36 @@ def cut(args):
         # kept_start..kept_end (1-based, inclusive) are [kept_start - 1 : kept_end].
         kept_sequence = sequence[decision.kept_start - 1:decision.kept_end]
         one_copy_records.append((header, kept_sequence))
+        # The lines for the log and the console: what was found and done, then the flags.
         print(f"{note_prefix} {describe(name, findings, decision)}")
         for flag, sentence in zip(decision.flags, decision.sentences):
             print(f"{warning_prefix} {name}: {flag}: {sentence}")
-    # No contig in the input: none was confirmed, or mitochondria.mode is off or
-    # report, in which case the screen table can still show a confirmed contig that
-    # was not set apart. The words "set apart" cover both.
+    # No contig in the input: none was confirmed, or mitochondria.mode is off (nothing was
+    # screened) or report (the screen's table can then show a confirmed contig that stayed
+    # in the assembly). The words "set apart" fit every case.
     if not rows:
         print(f"{note_prefix} no mitochondrial contig was set apart, so the one-copy FASTA is "
               "empty and the table holds its header only.")
 
+    # Both files are written last, when every contig has been decided.
     write_fasta(args.one_copy_fasta, one_copy_records)
     write_table(args.table, rows)
 
 
 def build_parser():
+    """The command line: the subcommand "cut" and its options, all of which rule
+    cut_mitochondria_to_one_copy gives.
+
+    A subcommand is the word after the script's name that says what to do (python
+    mito_copies.py cut --contigs ...); this script has one. The first line of the
+    text at the top of the file is shown as the description in --help.
+    Called by main().
+    """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     subcommands = parser.add_subparsers(dest="command", required=True)
     cut_parser = subcommands.add_parser(
         "cut", help="cut each mitochondrial contig to one copy; one table row per contig")
+    # The inputs: the contigs, the two BLAST tables and the screen's report.
     cut_parser.add_argument("--contigs", required=True,
                             help="the mitochondrial contigs before the cut, as they are in the "
                                  "finished assembly (contigs_mitochondrial_uncut.fasta)")
@@ -1304,23 +1717,30 @@ def build_parser():
     cut_parser.add_argument("--screen-report", required=True,
                             help="the mitochondrion screen's report (mitochondrial_screen.tsv), "
                                  "read for its assembler_circular column")
+    # Which cuts are allowed (MITO_CUTS in rules/shared/00_common.smk).
     cut_parser.add_argument("--cuts", required=True, choices=["all", "exact_end_overlaps"],
                             help="all: make every cut the evidence supports; exact_end_overlaps "
                                  "(illumina mode): remove only an exact overlap of the two ends")
+    # The outputs, and the sample's name for the messages.
     cut_parser.add_argument("--table", required=True, help="the table to write")
     cut_parser.add_argument("--one-copy-fasta", required=True,
                             help="the contigs to write, one copy each or as they came "
                                  "(contigs_mitochondrial_cut.fasta)")
     cut_parser.add_argument("--sample", required=True,
                             help="the sample name, written in every line for the console")
+    # Store the function that does the work of this subcommand with its options;
+    # main() calls it as args.function.
     cut_parser.set_defaults(function=cut)
     return parser
 
 
 def main():
+    """Read the command line and run the function of the subcommand, cut()."""
     args = build_parser().parse_args()
     args.function(args)
 
 
+# True when this file is run as a script. When mito_choice.py, mito_opening.py or a test
+# imports it, only its functions are wanted, and nothing runs.
 if __name__ == "__main__":
     main()

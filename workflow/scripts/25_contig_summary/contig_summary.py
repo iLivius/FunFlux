@@ -1613,7 +1613,8 @@ def parse_arguments(argv):
     # at all, so a rule can write every flag and leave the value empty in the modes
     # that lack the file, as rule select_contigs does with its policy flags.
     optional_inputs = [
-        ("--mito-contigs", "the mitochondrial genome file, contigs_mitochondrial.fasta"),
+        ("--mito-contigs", "the finished mitochondrial contigs, before they are opened at cox1 "
+                           "(read for their names)"),
         ("--decisions", "contig_taxonomy_decisions.tsv of the contamination screen"),
         ("--mito-screen", "mitochondrial_screen.tsv of the mitochondrion screen"),
         ("--depth-table", "the samtools coverage table of the reads mapped to the draft "

@@ -63,7 +63,7 @@ apart as the sample's mitochondrion.
 #                                     (mito_copies.py) cuts each down to one copy of
 #                                     the genome; the rules after it make
 #                                     contigs_mitochondrial.fasta, a deliverable,
-#                                     which the contig summary, the annotation (rule
+#                                     which the annotation (rule
 #                                     annotate_mitochondrion) and the optional AMR
 #                                     screen (for cytochrome b) read
 #

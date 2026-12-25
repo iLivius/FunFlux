@@ -300,6 +300,14 @@ def test_a_border_moves_by_up_to_four_bases(off, refined):
     assert gm.refine_intron_borders(sequence, [(1, 30 + off), (231 + off, 290)], "+", CODE4) == refined
 
 
+@pytest.mark.parametrize("exons, refined", [
+    ([(30, 31), (232, 290)], [(30, 30), (231, 290)]),      # one base of the first exon is left
+    ([(31, 31), (232, 290)], [(31, 31), (232, 290)]),      # it would lose its only base
+])
+def test_an_intron_moves_only_when_both_exons_keep_a_base(exons, refined):
+    assert gm.refine_intron_borders(INTRON_GENE, exons, "+", CODE4) == refined
+
+
 # =============================================================================
 # 5. The clean-up
 # =============================================================================
@@ -498,6 +506,14 @@ def test_of_two_short_end_exons_inside_each_other_only_the_shorter_is_dropped():
     gm._drop_borrowed_end_exons(atp6, same_length)
     assert atp8.exons == [(1, 400), (701, 740)]
     assert atp6.exons == [(711, 750), (1000, 1500)]
+
+
+def test_the_flag_of_a_borrowed_end_exon_names_the_end_of_the_gene():
+    """On the - strand, the exon with the lowest positions is the last one of the gene."""
+    gene = model([(1, 40), (701, 1100)], strand="-", gene="atp8")
+    gm._drop_borrowed_end_exons(gene, {"atp8": ("ctg1", [(1, 40), (701, 1100)]), "atp6": ("ctg1", [(1, 200)])})
+    assert gene.exons == [(701, 1100)]
+    assert gene.flags == ["last exon 1-40 dropped (inside atp6)"]
 
 
 @pytest.mark.parametrize("strand", ["+", "-"])
@@ -823,6 +839,19 @@ def test_a_mini_exon_that_would_shift_the_frame_is_not_taken():
     assert base["cox3"].exons == [(1, 30), (400, 450)]
 
 
+@pytest.mark.parametrize("size, gap, taken", [(30, 150, 1), (33, 150, 0), (30, 149, 0)])
+def test_the_longest_mini_exon_and_the_shortest_intron_beside_it(size, gap, taken):
+    """A mini-exon has at most 30 bases, and each of the two introns beside it at least 150."""
+    start, end = 31 + gap, 30 + gap + size
+    right = (end + gap + 1, end + gap + 51)
+    sequence = set_bases("C" * right[1], {1: "ATG", 30: "T", start - 1: "G", end: "T", right[0] - 1: "G",
+                                          right[1] - 2: "TAA"})
+    base = {"cox3": model([(1, 30), right])}
+    sensitive = {"cox3": model([(1, 30), (start, end), right])}
+    gm.borrow_mini_exons(base, sensitive, {"ctg1": sequence}, CODE4)
+    assert base["cox3"].mini_exons == taken
+
+
 @pytest.mark.parametrize("strand", ["+", "-"])
 def test_the_flag_of_a_joined_gap_stays_when_the_mini_exon_lies_elsewhere(strand):
     """As in the test of the joined gap that is gone, but here the exon that holds the gap stays
@@ -1059,7 +1088,7 @@ def test_a_stretch_across_the_end_of_a_circular_contig_becomes_two_pieces():
 
 
 def test_coding_sequence_reads_a_minus_strand_gene_from_its_start():
-    sequence = "TTACCCCAT"          # the reverse complement is ATGGGGGTAA
+    sequence = "TTACCCCAT"          # the reverse complement is ATGGGGTAA
     assert gm.coding_sequence(sequence, [(1, 9)], "-") == "ATGGGGTAA"
     assert gm.coding_sequence("ATGAAACCCTAA", [(1, 3), (7, 12)], "+") == "ATGCCCTAA"
 
