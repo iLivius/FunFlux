@@ -58,10 +58,13 @@ before it, says which version its numbers come from.
       files, the screen gave the same result in all four, and the contig summary the same
       verdicts. FunFlux 2.2.0 cuts a mitochondrial contig that holds its genome more than once
       down to one copy, and in the long-read modes it assembles the mitochondrial reads again.
-      No run was repeated with it; the cut was run on the runs' own mitochondrial contigs, all
-      but that of the GXU-8616 `hybrid` run, the second assembly on the reads of the four B05.10
-      runs with ONT reads, and the tables of [Other results](#other-results) and
-      [Assembly](#hifi-assembly) give what they make of them.
+      The cut was run on the runs' own mitochondrial contigs, all but that of the GXU-8616
+      `hybrid` run, the second assembly on the reads of the four B05.10 runs with ONT reads, and
+      the tables of [Other results](#other-results) and [Assembly](#hifi-assembly) give what
+      they make of them. The B05.10 `longread` 136x run was then made again with 2.2.0, from
+      the same reads and with the same assembly settings: `contigs_final.fasta` came out the
+      same, byte for byte, and the mitochondrial genome as one circle of 82,348 bp, 2 bp shorter
+      than the second assembly in the table.
     - **Tiberius** has seen genes of this species. *B. cinerea* is one of the species the Tiberius
       `fungi` model was trained on ([its training list](citation.md#validation-references)). On
       three species it had not been trained on, with proteins of related species as evidence, it

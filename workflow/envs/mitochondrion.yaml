@@ -9,9 +9,10 @@
 #   miniprot 0.14        aligns reference proteins to find the protein genes (as in chroquetas.yaml)
 #   tRNAscan-SE 2.0.13   finds the tRNA genes (as in the funannotate environment)
 #   Infernal 1.1.5       finds the rRNA genes and intron groups with RNA models (as in funannotate)
-#   HMMER 3.4            finds Pfam domains in the ORFs inside introns (as in funannotate)
+#   HMMER 3.4            finds Pfam domains in the ORFs (as in funannotate)
 #   EMBOSS 6.6.0         its getorf finds open reading frames (as in chroquetas.yaml)
-#   Biopython 1.87       writes GenBank and GFF3 files, with Python 3.12 (as in busco.yaml)
+#   Biopython 1.87       gives the genetic codes and writes the GenBank file, with Python 3.12
+#                        (as in busco.yaml)
 #
 # Biopython brings numpy, whose maths library (OpenBLAS) starts one thread per CPU core when it
 # loads. The rules that use Biopython set OPENBLAS_NUM_THREADS=1, so that a one-thread step uses

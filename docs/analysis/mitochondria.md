@@ -835,6 +835,9 @@ passed every check and was kept:
 | B05.10, `longread` 42x + Medaka | one contig, 82,370 bp | 232 | one circle, 82,371 bp, polished with Medaka | 99.977 %, over 100 % |
 | B05.10, `hybrid` | one contig, 82,369 bp | 160 | one circle, 82,377 bp, polished with Polypolish (the run skips Medaka) | 99.988 %, over 100 % |
 
+The whole `longread` 136x run was later made again with FunFlux 2.2.0, from the same reads. Its
+second assembly, from 160 reads, was one circle of 82,348 bp, 99.986 % identical to the cut.
+
 In the Flye run, the second assembly closes the circle that Flye's whole-genome assembly had left
 in two pieces, which the cut could only flag. Both the cut and the second assembly of every run
 cover the strain's published mitochondrial genome, KC832409 (82,212 bp), over its whole length.
@@ -1281,7 +1284,7 @@ of these three flags, which the cut left holding more than one copy of part of t
 as linear too. Its tRNA genes, rRNA matches and ORFs may then be listed twice, while each protein
 gene is listed once, at its best copy, and the summary says so in a note. The summary gives each
 contig's reading in a sentence, such as
-`ptg000027l (82375 bp): circular: it is the new assembly of the mitochondrial reads, which Flye closed into a circle.`
+`ptg000019l (82376 bp): circular: it is the new assembly of the mitochondrial reads, which Flye closed into a circle.`
 
 A circular contig shorter than about 10 kb, such as a small plasmid, is a case the annotation does
 not handle well: two matches of an rRNA model up to 6 kb apart are joined into one gene, so a match
@@ -1312,17 +1315,18 @@ because none was confirmed or `parameters.mitochondria.mode` is `off` or `report
 their header line only, the GenBank and FASTA files are empty, the GFF3 file holds no gene, the map
 is one sentence that says so, and the summary says why. The row of the report then counts 0 contigs.
 
-The summary of the B05.10 `hybrid` run described [below](#annotation-test-runs):
+The summary of a B05.10 `hybrid` run made with FunFlux 2.2.0, from the Illumina pairs and the 42x
+ONT reads of the [validation page](../about/validation.md), corrected with Medaka:
 
 ```text
 Mitochondrial genome of B0510: automatic annotation by FunFlux.
 This is a draft, made by comparison with the genes of other fungi: check it by hand before you publish it or submit it to a database.
 
-Genome: 1 contig, 82375 bp in total, GC 29.9 %.
-  ptg000027l (82375 bp): circular: it is the new assembly of the mitochondrial reads, which Flye closed into a circle.
-    Its beginning: opened 50 bases before cox1: position 45501 of contigs_mitochondrial_chosen.fasta is now position 1.
-Copy number: about 6 copies per nuclear genome (read depth 759x on the mitochondrial genome, against 117x, the median of the other contigs of the draft). A rough figure: the library preparation and, for long reads, the selection of long fragments change it.
-Genetic code: 4 (Mold Mitochondrial; Protozoan Mitochondrial; Coelenterate Mitochondrial; Mycoplasma; Spiroplasma), source: species (Botrytis cinerea).
+Genome: 1 contig, 82376 bp in total, GC 29.9 %.
+  ptg000019l (82376 bp): circular: it is the new assembly of the mitochondrial reads, which Flye closed into a circle.
+    Its beginning: opened 50 bases before cox1: position 78481 of contigs_mitochondrial_chosen.fasta is now position 1, and the contig runs in the other direction, because cox1 lay on the - strand.
+Copy number: about 7 copies per nuclear genome (read depth 248x on the mitochondrial genome, against 36x, the median of the other contigs of the draft). A rough figure: the library preparation and, for long reads, the selection of long fragments change it.
+Genetic code: 4 (Mold Mitochondrial; Protozoan Mitochondrial; Coelenterate Mitochondrial; Mycoplasma; Spiroplasma), source: best_hit (Botrytis cinerea B05.10).
 
 Protein genes: 15 of the 15 looked for (atp6, atp8, atp9, cob, cox1, cox2, cox3, nad1, nad2, nad3, nad4, nad4L, nad5, nad6 and rps3).
   With something to check (column check of the genes table): cob, cox1, nad5 and rps3.
@@ -1387,8 +1391,8 @@ The columns of the tables:
     a few cases just after the intron.
 
     For example, in the B05.10 `hybrid` run of the summary above, the stretch with the ORF in the
-    `nad2` intron runs from 43265 to 45208, across two tRNA genes and the first exon of `nad2`. The
-    intron begins at 43850, so the table gives the ORF from 43850 to 45211, its stop codon included.
+    `nad2` intron runs from 43268 to 45211, across two tRNA genes and the first exon of `nad2`. The
+    intron begins at 43853, so the table gives the ORF from 43853 to 45214, its stop codon included.
     The file `tools/orfs.faa` holds the whole stretches, without the stop codon and under getorf's
     own names.
 
@@ -1470,7 +1474,7 @@ The columns of the tables:
     the file says which were not searched. B05.10:
 
     ```text
-    ptg000027l (circular, 82375 bp; from cox1, on the strand of cox1):
+    ptg000019l (circular, 82376 bp; from cox1, on the strand of cox1):
     cox1 nad4 cob atp9 trnR(ucu) nad1 atp8 atp6 trnK(uuu) trnG(ucc) trnD(guc) trnS(gcu) trnW(uca) nad2 nad3 cox2 nad4L nad5 rns trnY(gua) trnN(guu) trnR(ucg) nad6 trnV(uac) cox3 trnR(ucu) trnK(uuu) trnG(ucc) trnD(guc) trnS(gcu) trnW(uca) trnI(gau) trnS(uga) trnP(ugg) rnl rps3 trnT(ugu) trnE(uuc) trnM(cau) trnM(cau) trnL(uaa) trnA(ugc) trnF(gaa) trnL(uag) trnQ(uug) trnH(gug) trnM(cau)
     ```
 
@@ -1506,7 +1510,7 @@ numbered by position, so `ORF3` of one sample is not `ORF3` of another.
 | Unknown end: GenBank `365..>1390`; GFF3 `partial=true` with `end_range`; FASTA `[partial=3']` | there is no stop codon, or the end of a linear contig has probably cut the gene there |
 | The same on the − strand: `complement(365..>1390)` and `end_range` for an unknown start, `complement(<365..1390)` and `start_range` for an unknown end | a gene on the − strand starts at its highest position |
 | GenBank `/pseudo`; GFF3 `pseudo=true`; FASTA `[pseudo=true]` | the gene cannot be translated from end to end: a stop codon lies inside it, or its bases are not a whole number of codons. It is in the CDS file, but not in the protein file. The cause is often an error in the sequence or in the gene model, so the mark does not mean that the gene is dead |
-| GenBank `join(82300..82375,1..200)`; GFF3 `82300` to `82575` | the gene runs across position 1 of a circular contig, here one of 82,375 bp. GenBank joins the two stretches. The GFF3 format asks for positions that count on past the contig's end, and some programs refuse such a gene or cut it off: use the GenBank file with them |
+| GenBank `join(82300..82376,1..200)`; GFF3 `82300` to `82576` | the gene runs across position 1 of a circular contig, here one of 82,376 bp. GenBank joins the two stretches. The GFF3 format asks for positions that count on past the contig's end, and some programs refuse such a gene or cut it off: use the GenBank file with them |
 | `INCOMPLETE` at the top of the GenBank and GFF3 files | a tool failed, so something is missing. The summary says what ([Messages](#annotation-messages)) |
 
 On a linear contig, a protein gene counts as cut where the contig ends close by and the reference
@@ -1548,10 +1552,10 @@ files. The files were not opened in Artemis, SnapGene, Geneious or IGV.
 
 `{sample}_mito_map.svg` shows the whole genome in one picture. Rule `draw_mitochondrion_map` makes
 it from the GenBank file with gbdraw 0.14.5, a program that draws annotated genomes to scale. This
-is the map of the B05.10 `hybrid` run described [below](#annotation-test-runs). Select it to open it
-larger:
+is the map of the B05.10 `hybrid` run whose summary is shown [above](#annotation-files). Select it
+to open it larger:
 
-![Circular map of the mitochondrial genome of Botrytis cinerea B05.10, 82,375 bp, with all genes outside the circle, on the + strand. cox1, in ten exons with eight ORFs beside it, starts at the top. Clockwise follow nad4, cob in five exons, atp9, nad1, atp8, atp6, five tRNA genes, nad2, nad3, cox2, nad4L, nad5, the rRNA gene rns, nad6, cox3 in four exons, a cluster of nine tRNA genes, the rRNA gene rnl with rps3 in its intron, and eleven more tRNA genes. A grey ring inside shows the GC content, and a legend explains the colours.](../assets/mito_map_b0510.svg)
+![Circular map of the mitochondrial genome of Botrytis cinerea B05.10, 82,376 bp, with all genes outside the circle, on the + strand. cox1, in ten exons with eight ORFs beside it, starts at the top. Clockwise follow nad4, cob in five exons, atp9, nad1, atp8, atp6, five tRNA genes, nad2, nad3, cox2, nad4L, nad5, the rRNA gene rns, nad6, cox3 in four exons, a cluster of nine tRNA genes, the rRNA gene rnl with rps3 in its intron, and eleven more tRNA genes. A grey ring inside shows the GC content, and a legend explains the colours.](../assets/mito_map_b0510.svg)
 
 | What you see | Meaning |
 |---|---|
@@ -1888,10 +1892,6 @@ the published mitochondrial genome of the same strain:
 | Introns of the protein genes | 22: 17 of MFannot's 18 placed exactly; MFannot's last `cox1` intron read as two, around an exon of 19 bp; and 3 that MFannot's annotation lacks, in `nad2`, `nad4L` and `atp9` | none; the record has one, in `rps3` |
 | tRNA genes | 30 of the GenBank record's 31 | the record's 25, each within 2 bp |
 | Time of the annotation | 5.5 minutes | 1.5 minutes |
-
-In these two runs the genetic code came from the species name (`source: species` in the summary
-[above](#annotation-files)). Your run normally takes it from the best BLAST hit, which gives the
-same code 4 here ([On the public test data](#genetic-code-test-data)).
 
 For B05.10, the introns were compared with an annotation of the same sequence by
 [MFannot](https://doi.org/10.3389/fpls.2023.1222186), a program made for the genomes of organelles,
