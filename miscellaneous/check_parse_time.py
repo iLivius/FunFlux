@@ -19,7 +19,9 @@ What this is for
         the AMR screen) must add or remove the expected rules in the planned jobs, and the
         number of jobs must be the expected one; the contig adapter screen, which runs in
         every mode, must download UniVec from its default address and refuse a
-        univec_sha256 that is not a checksum;
+        univec_sha256 that is not a checksum; BUSCO must get the address of its datasets, the
+        default or the one in the configuration, and a folder without BUSCO's list of
+        datasets must be refused;
       * in the three read-based modes (illumina, longread, hybrid), the example blocks
         and a few variants of them (the AMR screen on among them) must plan the expected
         number of jobs, the three Medaka rules must be planned only for the ONT samples that
@@ -1040,7 +1042,8 @@ def main():
     # sample's own busco_tmp folder, so there is no busco_data job. With SignalP 6 off,
     # funannotate annotate gets no --signalp option: --cpus follows --eggnog directly.
     check("annotation only: no screen, SignalP, GeneMark or local-database rules (31 jobs)", contigs_plain, True,
-          [f"--download_path {out_contigs}/02.assembly/SAM1/eval/busco/busco_tmp --auto-lineage-euk",
+          ["--download_base_url https://busco-data.s3.amazonaws.com/ "
+           f"--download_path {out_contigs}/02.assembly/SAM1/eval/busco/busco_tmp --auto-lineage-euk",
            '--eggnog "$eggnog_annotations" --cpus',
            "filter_contigs", "its_windows", "its_classification", "funannotate_prediction", "multiqc",
            "rule unite_db:", "rule unite_identified:", "rule antismash_db:", "rule telomere_db:",
@@ -1168,10 +1171,38 @@ def main():
     check("a named BUSCO lineage is downloaded once and read offline (32 jobs)", variant("mode = contigs",
           [("parameters.busco.lineage", "hypocreales_odb12")]), True,
           ["rule busco_data:",
-           f"busco --download hypocreales_odb12 --download_path {out_contigs}/00.resources/busco",
+           "busco --download hypocreales_odb12 --download_base_url https://busco-data.s3.amazonaws.com/ "
+           f"--download_path {out_contigs}/00.resources/busco",
            f"--offline --download_path {out_contigs}/00.resources/busco -l hypocreales_odb12", done],
           ["busco_tmp --", "--auto-lineage-euk"],
           expect_jobs={"total": 32, "busco_data": 1, "completeness": 1})
+    # The address of BUSCO's datasets (links.busco_data_link). The example blocks do not have
+    # the key, so the two checks above show the default. Here: another web address reaches
+    # the BUSCO command; a folder on this computer is accepted only when it holds BUSCO's list
+    # of datasets, file_versions.tsv; a path without file:// is refused, because BUSCO would
+    # quietly use its own server instead; and so is a space written %20, on which BUSCO 6.0.0
+    # crashes. Both folders hold the list, so only the way the address is written differs.
+    busco_copy = base + "/ref/busco_copy"
+    busco_copy_with_space = base + "/ref/busco copy"
+    for folder in (busco_copy, busco_copy_with_space):
+        os.makedirs(folder)
+        open(folder + "/file_versions.tsv", "w").close()
+    check("BUSCO datasets from another web address", variant("mode = contigs",
+          [("links.busco_data_link", "https://busco-data.ezlab.org/v5/data/")]), True,
+          ["--download_base_url https://busco-data.ezlab.org/v5/data/ --download_path", done],
+          ["busco-data.s3.amazonaws.com"])
+    check("BUSCO datasets from a folder on this computer", variant("mode = contigs",
+          [("links.busco_data_link", f"file://{busco_copy}/")]), True,
+          [f"--download_base_url file://{busco_copy}/ --download_path", done])
+    check("a BUSCO folder with a space written %20 is refused", variant("mode = contigs",
+          [("links.busco_data_link", f"file://{base}/ref/busco%20copy/")]), False,
+          ["links.busco_data_link: must be a web address (https://...) or a folder on this computer"])
+    check("a BUSCO folder without the list of datasets is refused", variant("mode = contigs",
+          [("links.busco_data_link", f"file://{base}/ref/unite_db/")]), False,
+          [f"links.busco_data_link: the folder {base}/ref/unite_db/ does not exist or does not hold file_versions.tsv"])
+    check("a BUSCO folder written without file:// is refused", variant("mode = contigs",
+          [("links.busco_data_link", busco_copy)]), False,
+          ["links.busco_data_link: must be a web address (https://...) or a folder on this computer"])
     # The contig adapter screen runs in contigs mode too. The example block has no
     # links.univec_link, so UniVec build 10.1 in NCBI's archive is downloaded and checked
     # against the default checksum; the contig summary gets the screen's loci.
@@ -1723,7 +1754,8 @@ def main():
     # and there is no BUSCO note.
     check("download_all with a named BUSCO lineage adds busco_data (9 jobs)", variant("mode = contigs",
           [("parameters.busco.lineage", "hypocreales_odb12")]), True,
-          [f"busco --download hypocreales_odb12 --download_path {out_contigs}/00.resources/busco",
+          ["busco --download hypocreales_odb12 --download_base_url https://busco-data.s3.amazonaws.com/ "
+           f"--download_path {out_contigs}/00.resources/busco",
            "rule download_all:", done],
           ["rule completeness:", busco_auto_note],
           expect_jobs=dict(download_everywhere, total=9, busco_data=1),

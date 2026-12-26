@@ -93,12 +93,13 @@ not at all.
 
 ```bash
 busco --mode genome -i contigs_final.fasta --out {sample} --out_path eval/busco \
-  --download_path eval/busco/busco_tmp --auto-lineage-euk --opt-out-run-stats --cpu <threads>
+  --download_base_url https://busco-data.s3.amazonaws.com/ --download_path eval/busco/busco_tmp \
+  --auto-lineage-euk --opt-out-run-stats --cpu <threads>
 ```
 
 Rule `completeness` uses `min(resources.threads, 24)` threads, as QUAST does. With a fixed
 lineage, `-l <lineage>` replaces `--auto-lineage-euk`, and `--offline --download_path 00.resources/busco`
-replaces the download folder of the sample. In a eukaryote genome, BUSCO 6.0.0 finds the genes
+replaces the address and the download folder of the sample. In a eukaryote genome, BUSCO 6.0.0 finds the genes
 with miniprot unless another predictor is requested. FunFlux requests none, and the summary says
 `BUSCO was run in mode: euk_genome_min`.
 
@@ -130,8 +131,8 @@ without the `_odb12` that the file names carry, as in
 `short_summary.specific.ascomycota_odb12.{sample}.txt`.
 
 A dataset name must match `[a-z0-9_]+_odb[0-9]+` after lower-casing, or the dry run stops.
-`busco --list-datasets` prints the available names, each with its version after a dot, as in
-`hypocreales_odb12.2`. Leave out the dot and the number after it.
+BUSCO's list of datasets ([how to print it](../getting-started/databases.md#busco)) gives each name
+with its version after a dot, as in `hypocreales_odb12.2`. Leave out the dot and the number after it.
 
 ### Reading the summary
 
@@ -163,9 +164,11 @@ downloaded once per output folder, so every later run into that folder uses the 
 
 ### Downloads, disk and network
 
-The lineage setting also decides where the datasets come from, and when BUSCO needs the network:
+The datasets come from the address in `links.busco_data_link`, by default the BUSCO team's public store
+at Amazon ([BUSCO lineage datasets](../getting-started/databases.md#busco)). The lineage setting decides
+when they are fetched, and which computer needs the network:
 
-| Setting | Where the datasets come from | Network |
+| Setting | When and where the datasets are fetched | Network |
 |---|---|---|
 | `auto` | every BUSCO job downloads its datasets into `eval/busco/busco_tmp/`, which is deleted when the job ends. Each sample downloads its own copy, because two BUSCO jobs downloading into one folder can corrupt it. The job downloads eukaryota_odb12, the placement files and the chosen lineage | in every BUSCO job, on the computer that runs it |
 | a fixed lineage | rule `busco_data` downloads it once per output folder into `00.resources/busco/lineages/<lineage>/`, on the computer that runs Snakemake (`logs/busco_data.log`). Every BUSCO job reads it with `--offline` and writes nothing there, so the samples share one copy | once; the BUSCO jobs need none |
@@ -174,7 +177,8 @@ The lineage setting also decides where the datasets come from, and when BUSCO ne
 
     A fixed lineage needs internet once, on the computer that runs Snakemake, and the BUSCO jobs
     need none. This is how BUSCO runs on cluster nodes without internet
-    ([Network access](../getting-started/installation.md#network)).
+    ([Network access](../getting-started/installation.md#network)). `auto` can run there too, when
+    the datasets are in [a folder of your own](../getting-started/databases.md#busco-copy).
 
 With a fixed lineage, the JSON summary records `offline: True` and the path of the shared lineage
 folder, `00.resources/busco/lineages/<lineage>/`. The `.txt` summary and `full_table.tsv` are the
@@ -282,6 +286,7 @@ again, so files you add to these folders are lost. These changes re-run the foll
 | `contigs_final.fasta`, for example after a new decontamination policy or mitochondrion threshold | QUAST and BUSCO |
 | the BAM, that is, a new draft or new reads | Qualimap |
 | `busco.lineage` | BUSCO, the contig summary and MultiQC only, after `busco_data` has downloaded a newly named lineage |
+| `links.busco_data_link` | the same steps; with a fixed lineage, `busco_data` downloads it again first |
 
 A new BUSCO lineage therefore re-runs only BUSCO and the two steps that read it, not the assembly
 or the annotation.

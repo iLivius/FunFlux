@@ -416,6 +416,7 @@ settings FunFlux passes to rules, and the first rule each one re-runs:
 | `parameters.mitochondria.genetic_code` (or its old name, `parameters.amr.mito_genetic_code`) | `mitochondrial_genetic_code`, then `open_mitochondrion_at_cox1`, `annotate_mitochondrion` and `draw_mitochondrion_map` (all with the screen), and `amr_chroquetas` (AMR screen on) and `multiqc` |
 | `links.mitos2_refdata_link`, `parameters.mitochondria.reference_data_sha256` | `mitochondrion_reference_data`, then `open_mitochondrion_at_cox1`, `annotate_mitochondrion` and `draw_mitochondrion_map` of every sample, and `amr_chroquetas` (AMR screen on) and `multiqc` |
 | `parameters.busco.lineage` | `busco_data` when a named lineage is not in `00.resources/busco/` yet, then `completeness` |
+| `links.busco_data_link` | with `lineage: auto`, `completeness`; with a named lineage, `busco_data`, then `completeness` |
 | `parameters.contig_summary.telomere_motif`, `telomere_window`, `min_telomere_copies` | `telomere_units`, then `contig_summary` and `multiqc`; nothing else |
 | `parameters.contig_summary.min_rdna_units` | `contig_summary`, then `multiqc`; nothing else |
 | `links.telomere_db_link`, `parameters.contig_summary.telomere_db_sha256` | `telomere_db`, then `telomere_units` of every sample, `contig_summary` and `multiqc` |
@@ -541,8 +542,9 @@ the login node or a data-transfer node.
 1. Copy the template and fill it in. Put every path on [shared storage](#cluster-storage), and
    set `resources.threads`, `ram_gb` and `runtime_hours` from the limits of the cluster
    ([table below](#cluster-resources)). When the compute nodes have no internet, also name a
-   [BUSCO lineage](#cluster-busco). The command that lists the lineage names runs in the busco
-   environment, which step 2 builds, so you can name the lineage after step 2.
+   [BUSCO lineage, or a folder with BUSCO's datasets](#cluster-busco). The command that lists the
+   lineage names runs in the busco environment, which step 2 builds, so you can name the lineage
+   after step 2.
 
     ```bash
     conda activate snakemake
@@ -590,8 +592,9 @@ Four points about these commands, each with its reason:
 | Run steps 2 to 4 again after any change to the configuration or to the input folders. | A new sample, another Medaka model, the AMR screen switched on or a lineage named each add a download. |
 | If step 3 stops at `normalize_funannotate_db`, add the BUSCO set it names, on the same computer. | FunFlux checks `parameters.prediction.busco_db` against the funannotate database as soon as the database is on disk: right after step 3 has downloaded it, and before any job of every later command. A set the database lacks stops the command with a message that gives the command adding the set, and that command needs internet too ([Troubleshooting](../troubleshooting.md#funannotate-database)). |
 
-`download_all` covers every download of the run except BUSCO with `lineage: auto`, and with that
-setting it prints a note that every BUSCO job will need internet. What it fetches depends on the
+`download_all` covers every download of the run except BUSCO with `lineage: auto`. With that setting
+it prints a note that every BUSCO job will need internet, unless `links.busco_data_link` names
+[a folder of your own](../getting-started/databases.md#busco-copy). What it fetches depends on the
 configuration:
 
 | Download | Rule | When | Where it lands |
@@ -749,7 +752,7 @@ Both runs need shared storage, which on most clusters means project space plus t
 | the conda installation, with the launcher environment (Snakemake's conda environment) in it | in A, each job starts Snakemake again with the same Python, and Snakemake switches to each step's environment with that installation's `activate` script; in B, the batch script activates it |
 | the `--conda-prefix` folder | every step runs in its environment from there |
 | the output folder | every step reads and writes it |
-| every path in the configuration: the input folders, the annotation table and its protein files, the BLAST, eggNOG, funannotate, antiSMASH and UNITE folders, the InterProScan installation, the GeneMark-ES folder, the SignalP 6 archive | the steps read them |
+| every path in the configuration: the input folders, the annotation table and its protein files, the BLAST, eggNOG, funannotate, antiSMASH and UNITE folders, a BUSCO folder named in `links.busco_data_link`, the InterProScan installation, the GeneMark-ES folder, the SignalP 6 archive | the steps read them |
 | your home folder: `~/.gm_key` with GeneMark-ES on, and `~/.medaka/data` when Medaka could not write into its environment | GeneMark-ES and Medaka look there, in the home folder of the account the job runs under |
 
 - Put the environments on project space with one `--conda-prefix`, not on a home folder with a
@@ -768,23 +771,26 @@ from depends on `parameters.busco.lineage`:
 | `parameters.busco.lineage` | Where the lineage data come from | Needs internet |
 |---|---|---|
 | `auto`, the default | downloaded inside every BUSCO job, on the compute node, because BUSCO picks the lineage only after it has looked at the genome | on the compute nodes |
+| `auto`, with [a folder of your own](../getting-started/databases.md#busco-copy) in `links.busco_data_link` | read from that folder by every BUSCO job, on the compute node; the folder must be on [shared storage](#cluster-storage) | nowhere |
 | a lineage, for example `hypocreales_odb12` | downloaded once per output folder by `busco_data` into `00.resources/busco/`, where Snakemake runs; every BUSCO job reads it with `--offline` | only where Snakemake runs |
 
 !!! warning "Name a BUSCO lineage when the compute nodes have no internet"
 
     Choose one that holds every sample of the batch. The report then shows one BUSCO row per
     sample, without the generic eukaryota row (see
-    [Assembly QC](../analysis/assembly-qc.md#busco)).
+    [Assembly QC](../analysis/assembly-qc.md#busco)). To keep `auto`, give BUSCO the folder in the
+    second row of the table.
 
-`busco --list-datasets` lists the names. Run it on the login node, in FunFlux's `busco`
-environment, after step 2 of the [preparation](#cluster-preparation):
+BUSCO itself lists the names. Run this on the login node, in FunFlux's `busco` environment, after
+step 2 of the [preparation](#cluster-preparation):
 
 ```bash
 # Print the folder of each environment; the busco one is on the line workflow/envs/busco.yaml.
 snakemake --sdm conda --conda-prefix /path/to/project_space/funflux_envs --list-conda-envs \
     --configfile config/config_custom.yaml
 conda activate /path/to/project_space/funflux_envs/<the folder on that line>
-busco --list-datasets     # needs internet; leaves a small busco_downloads/ folder here
+# Needs internet; leaves a small busco_downloads/ folder here. The address has to come first.
+busco --download_base_url https://busco-data.s3.amazonaws.com/ --list-datasets
 rm -r busco_downloads
 conda activate snakemake
 ```

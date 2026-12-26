@@ -219,11 +219,12 @@ links:
   telomere_db_link: https://raw.githubusercontent.com/tolkit/a-telomeric-repeat-database/73c635c7b80e5ab369b4c7ec67d23db32dcaa1b8/data/telo_database_v2.tsv
   univec_link: https://ftp.ncbi.nlm.nih.gov/pub/UniVec/archive/10.1/UniVec
   mitos2_refdata_link: https://zenodo.org/records/4284483/files/refseq89f.tar.bz2?download=1
+  busco_data_link: https://busco-data.s3.amazonaws.com/
   chroquetas_link: https://raw.githubusercontent.com/nmquijada/ChroQueTas/1aad051d6ad48f5e403636699d19095e655764f7
 ```
 
-The run stops when a link that the mode needs is missing. `univec_link` and `mitos2_refdata_link`
-are the two exceptions: left out, each takes the address shown above.
+The run stops when a link that the mode needs is missing. `univec_link`, `mitos2_refdata_link` and
+`busco_data_link` are the three exceptions: left out, each takes the address shown above.
 
 | Key | Default | Allowed values | Modes | What it does |
 |---|---|---|---|---|
@@ -234,6 +235,7 @@ are the two exceptions: left out, each takes the address shown above.
 | `telomere_db_link` | template URL | the URL of the tab-separated database file | all, and required | The telomere repeat database of tidk, `telo_database_v2.tsv` (0.6 MB), with the known telomere repeat units that the contig summary checks its candidates against. It is downloaded once per output folder into `00.resources/telomeres/` and checked against [`parameters.contig_summary.telomere_db_sha256`](#contig_summary), and a mismatch stops the run. The template address names one commit of the repository `tolkit/a-telomeric-repeat-database`, so the file behind it does not change ([Reference databases](../getting-started/databases.md#telomere-db)). |
 | `univec_link` | the address above | a URL of a UniVec FASTA file | all | NCBI's UniVec, build 10.1 in NCBI's archive (1.7 MB). Rule `univec_illumina` downloads it once per output folder into `00.resources/adapters/`, checks it against [`parameters.contig_summary.univec_sha256`](#contig_summary) and keeps the 151 Illumina adapter and primer records for the contig adapter screen; a mismatch stops the run ([Adapter trimming and the adapter screen](../methods/adapter-trimming.md#the-contig-adapter-screen)). |
 | `mitos2_refdata_link` | the address above | a URL of MITOS2's archive `refseq89f.tar.bz2`, such as another copy of it; a copy on this computer is written `file:///full/path/refseq89f.tar.bz2`, with any space in the path written `%20`, and is only read | every mode, where the screen runs | MITOS2's reference data for fungal mitochondrial genomes, set refseq89f (Zenodo record 4284483, about 2 MB, licence CC BY 4.0), with which the mitochondrial genome is annotated. Rule `mitochondrion_reference_data` downloads it once per output folder, checks it against [`parameters.mitochondria.reference_data_sha256`](#mitochondria), takes the proteins of the 15 protein genes and the two rRNA models out of it into `00.resources/mitochondrion/`, and deletes it. A mismatch stops the run ([The reference data](../analysis/mitochondria.md#annotation-reference-data)). FunFlux reads no other MITOS2 set. |
+| `busco_data_link` | the address above | a web address, or [a folder on this computer](../getting-started/databases.md#busco-copy), written `file:///full/path/`, without a space in the path; both must be laid out like the default address | all | The address from which BUSCO downloads its lineage datasets. The default is the BUSCO team's public store at Amazon ([BUSCO lineage datasets](../getting-started/databases.md#busco)). |
 | `chroquetas_link` | template URL | the raw-file address of one commit of the ChroQueTas repository on GitHub, without a file name | all, required when [`parameters.amr.chroquetas`](#amr) is `on` and not read when it is `off` | ChroQueTas 1.0.1 and its FungAMR database. Rule `chroquetas_db` downloads `bin/ChroQueTas.sh`, `FungAMR_db/db-v20250811.tgz` and `LICENSE` from this address once per output folder into `00.resources/chroquetas/`. It checks the script and the archive against `parameters.amr.chroquetas_script_sha256` and `chroquetas_db_sha256`, and a mismatch stops the run before anything runs or is unpacked ([Reference databases](../getting-started/databases.md#chroquetas)). |
 
 ## `resources`
@@ -466,17 +468,19 @@ The `busco` block chooses the lineage dataset of the BUSCO completeness check.
 |---|---|---|---|---|
 | `lineage` | `auto` | `auto`, or a BUSCO dataset name ending in `_odb` and a number, such as `hypocreales_odb12` (case is ignored) | all | `auto` runs `busco --auto-lineage-euk`. BUSCO then reports a generic (eukaryota) and a specific lineage, and MultiQC shows two BUSCO rows per sample. A name runs `busco -l <name>`, which gives one row and the same dataset for every sample. |
 
-Where the lineage data come from depends on the setting:
+BUSCO fetches the lineage data from [`links.busco_data_link`](#links). When it does so, and where it
+puts them, depends on the setting:
 
-| Setting | Where the lineage data come from | Internet needed |
+| Setting | How the lineage data are fetched | Internet needed |
 |---|---|---|
 | `auto` | downloaded again for every sample in every run, into a temporary folder of that sample | in every BUSCO job |
 | a name | downloaded once per output folder by rule `busco_data` into `00.resources/busco/`, and read by every BUSCO job with `--offline`. Later runs into the same folder reuse it | once, on the computer that runs Snakemake |
 
-!!! note "A named lineage is the one choice for compute nodes without internet"
+!!! note "For compute nodes without internet, name a lineage or use a folder"
 
-    A named lineage is downloaded once, on the computer that runs Snakemake, while `auto` needs
-    internet in every BUSCO job.
+    A named lineage is downloaded once, on the computer that runs Snakemake. `auto` needs internet
+    in every BUSCO job, unless `links.busco_data_link` names
+    [a folder of your own](../getting-started/databases.md#busco-copy).
 
 The dry run checks only the form of the name. A name BUSCO does not offer stops `busco_data` with a
 `[FunFlux] ERROR busco_data:` message. A dataset archive takes tens to hundreds of MB (274.6 MB for

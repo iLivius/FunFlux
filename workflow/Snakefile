@@ -220,7 +220,8 @@ rule all:
 #     data-transfer node).
 # In both cluster cases BUSCO is the exception: with parameters.busco.lineage: auto (the
 # default) every BUSCO job downloads its own data on the compute node (see "What it does
-# not fetch" below). Name a lineage when the compute nodes have no internet.
+# not fetch" below). When the compute nodes have no internet, name a lineage, or give BUSCO
+# a folder with its datasets (links.busco_data_link).
 #
 # The preparation, in this order, on the computer with internet:
 #   (1) snakemake --sdm conda --conda-create-envs-only \
@@ -289,21 +290,23 @@ rule all:
 #     databases, InterProScan, GeneMark-ES and the SignalP 6 archive;
 #   * BUSCO's data with parameters.busco.lineage: auto (the default). BUSCO picks the
 #     lineage only after it has looked at each genome, so every BUSCO job downloads its
-#     own data and needs internet. Name a lineage when the compute nodes have none;
+#     own data and needs internet. When the compute nodes have none, name a lineage, or
+#     give BUSCO a folder with its datasets (links.busco_data_link);
 #   * the conda environments: that is command (1).
 #
 # The note on BUSCO. auto is the default, and it is the one setting that still needs
 # internet on the compute nodes, so download_all says so on screen instead of leaving
 # it to the comments: _DOWNLOAD_ALL_MESSAGE becomes the rule's message:, the text
 # Snakemake prints for the job instead of its usual description, in a dry run and in a
-# real run (it is not printed when there is nothing to do). With a named lineage it is
-# None, and Snakemake prints the usual description.
-if BUSCO_LINEAGE == "auto":
+# real run (it is not printed when there is nothing to do). With a named lineage, or with a
+# folder on this computer as links.busco_data_link (its jobs need no internet), it is None,
+# and Snakemake prints the usual description.
+if BUSCO_LINEAGE == "auto" and not BUSCO_DATA_URL.startswith("file:///"):
     _DOWNLOAD_ALL_MESSAGE = (
         "[FunFlux] NOTE: parameters.busco.lineage is auto, so every BUSCO job downloads its "
         "own data and needs internet. If the compute nodes have none, set "
         "parameters.busco.lineage to a lineage (for example hypocreales_odb12; "
-        "busco --list-datasets lists them) and run download_all again."
+        f"busco --download_base_url {BUSCO_DATA_URL} --list-datasets lists them) and run download_all again."
     )
 else:
     _DOWNLOAD_ALL_MESSAGE = None

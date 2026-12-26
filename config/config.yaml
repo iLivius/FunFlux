@@ -229,6 +229,15 @@ links:
                                #   another address, change only this link; a copy on this computer is written
                                #   file:///full/path/refseq89f.tar.bz2 (three slashes, a space written
                                #   %20) and is only read, never changed. Left out, this address is used.
+  busco_data_link: https://busco-data.s3.amazonaws.com/
+                               # The address from which BUSCO downloads its datasets, the gene sets of the
+                               #   completeness check (see parameters.busco). This is the BUSCO team's own
+                               #   public store in Amazon's open-data programme; their usual address in
+                               #   Geneva, busco-data.ezlab.org, only forwards to it. A folder on this
+                               #   computer that is laid out like the store (file_versions.tsv, lineages/
+                               #   and, for auto, placement_files/) is written file:///full/path/ (three
+                               #   slashes, no space in the path) and is only read. Left out, this address
+                               #   is used.
   chroquetas_link: https://raw.githubusercontent.com/nmquijada/ChroQueTas/1aad051d6ad48f5e403636699d19095e655764f7
                                # REQUIRED when parameters.amr.chroquetas is on, not read when it is off.
                                #   ChroQueTas and its FungAMR database of resistance mutations, at one pinned
@@ -388,10 +397,12 @@ parameters:
   # Genome completeness [all modes].
   busco:
     lineage: auto              # auto = BUSCO picks the lineage (--auto-lineage-euk). Or name one,
-                               #   e.g. hypocreales_odb12 (busco --list-datasets lists them; leave out the
-                               #   version it prints after a dot, as in hypocreales_odb12.2). With auto,
-                               #   every BUSCO job downloads the lineage data for its sample, so the
-                               #   computer running it needs internet. A named lineage is downloaded once
+                               #   e.g. hypocreales_odb12. This command lists them, in this order of options:
+                               #   busco --download_base_url <links.busco_data_link> --list-datasets
+                               #   (leave out the version after the dot, as in hypocreales_odb12.2). With
+                               #   auto, every BUSCO job downloads the lineage data for its sample, so the
+                               #   computer running it needs internet, unless links.busco_data_link names a
+                               #   folder that this computer sees. A named lineage is downloaded once
                                #   per output folder, into 00.resources/busco/, by rule busco_data on the
                                #   computer that runs Snakemake, and BUSCO reads it offline: on a cluster
                                #   whose compute nodes have no internet, name a lineage. BUSCO runs with

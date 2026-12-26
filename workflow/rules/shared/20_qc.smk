@@ -51,7 +51,7 @@
 #
 # These names come from 00_common.smk, where each is defined once and never worked out
 # again: FINAL_CONTIGS, GUIDE_DECONTAM, DECONTAM_BAM, QUAST_DIR, BUSCO_DIR, QUALIMAP_DIR,
-# QC_LABELS, BUSCO_LINEAGE, BUSCO_LINEAGE_ARGS, BUSCO_DATA_DIR, BUSCO_DATA_READY,
+# QC_LABELS, BUSCO_LINEAGE, BUSCO_LINEAGE_ARGS, BUSCO_DATA_URL, BUSCO_DATA_DIR, BUSCO_DATA_READY,
 # BUSCO_DATA_INPUT, BUSCO_DOWNLOAD_ARGS, IS_HYBRID, HAS_READS, RAM, HEAVY_MEM_MB,
 # LONG_RUNTIME_MINUTES, LOGS and BENCHMARKS. So is the function capped_cpus().
 #
@@ -166,12 +166,16 @@ rule genome_assembly_evaluation:
 # BUSCO has placed the genome.
 #
 # Takes in:    nothing from other rules; the lineage name (BUSCO_LINEAGE, for example
-#              hypocreales_odb12).
-# Does:        busco --download <lineage> --download_path BUSCO_DATA_DIR: BUSCO fetches the
-#              newest release of that lineage from its server (busco-data.ezlab.org), checks
-#              it against the checksum the server lists, and unpacks it into
-#              BUSCO_DATA_DIR/lineages/<lineage>/. BUSCO writes its own messages to the log.
-#              A name the server does not know makes BUSCO print an error but end without
+#              hypocreales_odb12) and the address of the datasets (BUSCO_DATA_URL, from
+#              links.busco_data_link; by default the BUSCO team's public store at Amazon).
+# Does:        busco --download <lineage> with that address (--download_base_url) and
+#              --download_path BUSCO_DATA_DIR: BUSCO fetches the newest release of that
+#              lineage, checks it against the checksum in the list of datasets at the same
+#              address, and unpacks it into BUSCO_DATA_DIR/lineages/<lineage>/. BUSCO writes
+#              its own messages to the log. When the address does not answer, BUSCO tries its
+#              server in Geneva, but only for the list of datasets, so this step then stops.
+#              Another address goes into links.busco_data_link.
+#              A name that is not in the list makes BUSCO print an error but end without
 #              one, so the shell then checks that the lineage folder's description file,
 #              dataset.cfg, is there, and otherwise stops with a [FunFlux] message.
 # Produces:    BUSCO_DATA_READY (00.resources/busco/lineages/<lineage>/dataset.cfg), the
@@ -195,6 +199,7 @@ if BUSCO_LINEAGE != "auto":
             ready = BUSCO_DATA_READY,
         params:
             lineage = BUSCO_LINEAGE,
+            url = BUSCO_DATA_URL,
             data_dir = BUSCO_DATA_DIR,
         conda:
             "../../envs/busco.yaml"
@@ -202,10 +207,10 @@ if BUSCO_LINEAGE != "auto":
             LOGS + "/busco_data.log"
         shell:
             """
-            busco --download {params.lineage} --download_path {params.data_dir} > {log} 2>&1
+            busco --download {params.lineage} --download_base_url {params.url} --download_path {params.data_dir} > {log} 2>&1
 
             if [ ! -s {output.ready} ]; then
-                echo "[FunFlux] ERROR busco_data: BUSCO did not download the lineage {params.lineage} (details in {log}). Check parameters.busco.lineage against the list that busco --list-datasets prints, or set it to auto." | tee -a {log} >&2
+                echo "[FunFlux] ERROR busco_data: BUSCO did not download the lineage {params.lineage} (details in {log}). Check parameters.busco.lineage against the names in {params.data_dir}/file_versions.tsv, the list of datasets that BUSCO has just downloaded, or set it to auto." | tee -a {log} >&2
                 exit 1
             fi
             """
@@ -228,7 +233,8 @@ if BUSCO_LINEAGE != "auto":
 #                                    "specific" summary.
 #              Where the lineage data (the gene sets) come from (BUSCO_DOWNLOAD_ARGS,
 #              00_common.smk, section 9c):
-#                auto                the job downloads them, for EVERY SAMPLE, into the
+#                auto                the job downloads them, for EVERY SAMPLE, from
+#                                    links.busco_data_link (--download_base_url) into the
 #                                    sample's own folder busco_tmp inside BUSCO_DIR, which
 #                                    the shell deletes when BUSCO is done. That is a few
 #                                    hundred MB of archives: the specific lineage, the broad
@@ -242,7 +248,8 @@ if BUSCO_LINEAGE != "auto":
 #                                    silently updates a shared one, so two samples that
 #                                    downloaded into one shared folder at the same time could
 #                                    corrupt it. Never share that folder. The computer that
-#                                    runs the job needs internet.
+#                                    runs the job needs internet, or, when the address is a
+#                                    folder (file:///...), must see that folder.
 #                a lineage name      rule busco_data (below) has downloaded the lineage once,
 #                                    into 00.resources/busco/, and BUSCO reads it with
 #                                    --offline: it downloads nothing and writes nothing

@@ -24,7 +24,7 @@ provides the data, its version and its size.
 | [UniVec, for the adapter screen](#univec) | `links.univec_link`, `parameters.contig_summary.univec_sha256` | no (the template address is used when the key is missing) | the workflow, once per output folder | NCBI UniVec build 10.1; the 151 Illumina records are kept | 1.7 MB download, about 31 kB kept |
 | [MITOS2 reference data, for the mitochondrion annotation](#mitos2-refdata) | `links.mitos2_refdata_link`, `parameters.mitochondria.reference_data_sha256` | no (the template address and checksum are used when the keys are missing); read only where the screen runs | the workflow, once per output folder | MITOS2's set refseq89f for fungi (Zenodo record 4284483, version 0.3) | 2.0 MB download; 5.2 MB kept, with 15 Pfam families from the funannotate database |
 | [ChroQueTas and the FungAMR database](#chroquetas) | `links.chroquetas_link`, `parameters.amr.chroquetas_script_sha256`, `parameters.amr.chroquetas_db_sha256` | only with `parameters.amr.chroquetas: on` (off by default) | the workflow, once per output folder | ChroQueTas 1.0.1 and its database `db-v20250811` (57 species) | 29 kB script, 137 kB archive; 2.5 MB unpacked |
-| [BUSCO lineage datasets](#busco) | `parameters.busco.lineage` | no (default `auto`) | BUSCO, in every BUSCO job with `auto`; the workflow, once per output folder, for a named lineage | odb12 | per archive, e.g. eukaryota_odb12 29 MB, hypocreales_odb12 275 MB |
+| [BUSCO lineage datasets](#busco) | `parameters.busco.lineage`, `links.busco_data_link` | no (default `auto`; the template address is used when the link is missing) | BUSCO, in every BUSCO job with `auto`; the workflow, once per output folder, for a named lineage | odb12 | per archive, e.g. eukaryota_odb12 29 MB, hypocreales_odb12 275 MB |
 | [PhiX genome](#phix) | `links.phix_link` | in `illumina` and `hybrid` | the workflow, once per output folder (`download_phix`) | GCF_000819615.1 | 2 kB |
 | [Medaka model](#medaka) | `parameters.longread.medaka_model`, `parameters.hybrid.medaka_model` | no (default `auto`) | Medaka, during the model check, the first time a model is used | named, or worked out from the reads | not measured |
 
@@ -408,28 +408,100 @@ Otherwise FunFlux prints
 
 ## BUSCO lineage datasets { #busco }
 
-There is nothing to download beforehand. Where BUSCO 6.0.0 gets its lineage data from
-`busco-data.ezlab.org` depends on the setting:
+There is nothing to download beforehand. BUSCO 6.0.0 fetches its lineage data from the address in
+`links.busco_data_link`. By default this is the BUSCO team's
+[public store at Amazon](https://registry.opendata.aws/busco-data/); their usual address in Geneva,
+`busco-data.ezlab.org`, only forwards to it. When BUSCO downloads, and where to, depends on the
+lineage setting:
 
 | `parameters.busco.lineage` | BUSCO option | Downloaded | Where and when |
 |---|---|---|---|
-| `auto` (default) | `--auto-lineage-euk` | eukaryota_odb12 (29 MB), the eukaryote placement files (8 MB) and the lineage BUSCO places the genome in | by every BUSCO job, into `02.assembly/{sample}/eval/busco/busco_tmp`, which Snakemake deletes when the job ends. Samples never share a download, because BUSCO 6.0.0 has no lock on its download folder and silently updates a shared one |
+| `auto` (default) | `--auto-lineage-euk` | eukaryota_odb12 (29 MB), the eukaryote placement files (8 MB) and the lineage BUSCO places the genome in | by every BUSCO job, into `02.assembly/{sample}/eval/busco/busco_tmp`, which the job deletes once BUSCO has finished. Samples never share a download, because BUSCO 6.0.0 has no lock on its download folder and silently updates a shared one |
 | a lineage name, e.g. `hypocreales_odb12` | `-l hypocreales_odb12 --offline` | that dataset | once per output folder, by rule `busco_data`, into `00.resources/busco/`, on the computer that runs Snakemake; every BUSCO job reads it there |
 
 !!! note "With `auto`, every BUSCO job needs network access"
 
-    A named lineage needs network access once, and the downloaded dataset stays at the version in
-    `00.resources/busco/` for later runs into the same output folder. BUSCO fetches the newest
-    version of a dataset, so with `auto` completeness can also shift when a new version is
-    published.
+    Only [a folder of your own](#busco-copy) avoids that. A named lineage needs network access once,
+    and the downloaded dataset stays at the version in `00.resources/busco/` for later runs into the
+    same output folder. BUSCO fetches the newest version of a dataset, so with `auto` completeness
+    can also shift when a new version is published.
 
-`busco --list-datasets` in a BUSCO 6.0.0 environment lists the names, each with its version after
-a dot, such as `hypocreales_odb12.2`. Write the name without the dot and the number after it:
-`hypocreales_odb12`.
+BUSCO has a list of its datasets. To print it, run this command in FunFlux's `busco` environment
+([how to open it](../reference/running.md#cluster-busco)). The address has to come first, and the
+command leaves a small `busco_downloads/` folder where you run it:
+
+```bash
+busco --download_base_url https://busco-data.s3.amazonaws.com/ --list-datasets
+```
+
+The heading of the list names BUSCO 6.1.0 and later, and each name has a version after a dot, such as
+`hypocreales_odb12.2`. FunFlux runs BUSCO 6.0.0, which reads the datasets without that version. Write
+the name without the dot and the number after it: `hypocreales_odb12`.
 
 The BUSCO set that funannotate trains its gene finders on (`parameters.prediction.busco_db`,
 `dikarya_odb9`) is a different dataset. It is part of the funannotate database, as described
 under [Other BUSCO sets for gene prediction](#busco-sets).
+
+### BUSCO datasets from a folder of your own { #busco-copy }
+
+BUSCO can also read its datasets from a folder on your computer, for example where the jobs have no
+internet, or to keep one version of the datasets for a whole project. The folder is laid out like
+the public store, with the packed files as they are there:
+
+```text
+busco_copy/
+├── file_versions.tsv      the list of datasets, with their dates and checksums
+├── lineages/              one packed file per dataset, <dataset>.<date>.tar.gz
+└── placement_files/       only for auto: the six files named *.eukaryota_odb12.2025-01-15.*
+```
+
+With a named lineage, `lineages/` needs that one dataset. With `auto`, it needs `eukaryota_odb12` and
+every dataset on the way down to your species in BUSCO's list, which is indented like a tree, because
+BUSCO can stop at any of them. For a *Fusarium* these are `fungi_odb12`, `ascomycota_odb12`,
+`sordariomycetes_odb12`, `hypocreales_odb12` and `nectriaceae_odb12`. All 44 fungal datasets and
+`eukaryota_odb12` together take 11.2 GB.
+
+These commands make the folder, on a computer with internet:
+
+```bash
+mkdir -p /data/busco_copy/lineages /data/busco_copy/placement_files && cd /data/busco_copy
+address=https://busco-data.s3.amazonaws.com
+curl -L --fail -O $address/file_versions.tsv
+
+# The datasets. The date in a file's name is the second column of the list.
+for name in eukaryota_odb12 fungi_odb12 ascomycota_odb12 sordariomycetes_odb12 \
+            hypocreales_odb12 nectriaceae_odb12; do
+    date=$(awk -v name=$name '$1 == name {print $2}' file_versions.tsv)
+    curl -L --fail -o lineages/$name.$date.tar.gz $address/lineages/$name.$date.tar.gz
+done
+
+# Only for auto: the six files with which BUSCO places a genome among the eukaryotes.
+for file in list_of_reference_markers.eukaryota_odb12.2025-01-15.txt \
+            mapping_taxid-lineage.eukaryota_odb12.2025-01-15.txt \
+            mapping_taxids-busco_dataset_name.eukaryota_odb12.2025-01-15.txt \
+            supermatrix.aln.eukaryota_odb12.2025-01-15.faa \
+            tree.eukaryota_odb12.2025-01-15.nwk \
+            tree_metadata.eukaryota_odb12.2025-01-15.txt; do
+    curl -L --fail -o placement_files/$file.tar.gz $address/placement_files/$file.tar.gz
+done
+```
+
+The public store also holds files with `_odb12.2` in their names. They are for BUSCO 6.1.0 and later;
+FunFlux runs BUSCO 6.0.0 and does not use them.
+
+Write the folder with three slashes. Its path must not contain a space, because BUSCO 6.0.0 cannot
+read one, not even written `%20`:
+
+```yaml
+links:
+  busco_data_link: file:///data/busco_copy/
+```
+
+BUSCO only reads the folder, so all samples and runs can share it. On a cluster with `auto`, it must
+be on [shared storage](../reference/running.md#cluster-storage), because every BUSCO job reads it;
+with a named lineage, only the computer that runs Snakemake does. The run stops before any job
+starts when `file_versions.tsv` is not in the folder. A dataset that the folder lacks is not fetched
+from the internet: BUSCO looks for it three times, for two minutes, and then the job fails.
 
 ## Tiberius model { #tiberius-model }
 

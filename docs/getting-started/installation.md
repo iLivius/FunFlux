@@ -188,9 +188,14 @@ automatic lineage, and a version check that the results do not need.
 | `ftp.ncbi.nlm.nih.gov` | PhiX genome | first run in an output folder, `illumina` and `hybrid` (`download_phix`) | the computer that runs Snakemake |
 | `ftp.ncbi.nlm.nih.gov` | UniVec, for the Illumina adapter records of the contig adapter screen | first run in an output folder, every mode (`univec_illumina`) | the computer that runs Snakemake |
 | chosen by Medaka (GitHub) | model weights | the model check of an ONT sample with Medaka, the first time a model is used (`check_medaka_model`), before the assembly | the computer that runs Snakemake |
-| `busco-data.ezlab.org` | BUSCO lineage datasets | with a named lineage, once per output folder (`busco_data`) | the computer that runs Snakemake |
-| `busco-data.ezlab.org` | BUSCO lineage datasets | with `parameters.busco.lineage: auto`, the default: every BUSCO job (`completeness`) | the job |
+| `busco-data.s3.amazonaws.com` | BUSCO lineage datasets | with a named lineage, once per output folder (`busco_data`) | the computer that runs Snakemake |
+| `busco-data.s3.amazonaws.com` | BUSCO lineage datasets | with `parameters.busco.lineage: auto`, the default: every BUSCO job (`completeness`) | the job |
 | `api.multiqc.info` | MultiQC's check for a newer version | the report (`multiqc`) | the job |
+
+`busco-data.s3.amazonaws.com` is the BUSCO team's own public store of its datasets. When it does not
+answer, BUSCO also tries the team's address in Geneva (`busco-data2.ezlab.org`, which leads to
+`busco-data.ezlab.org`). Another address goes into
+[`links.busco_data_link`](../reference/configuration.md#links).
 
 FunFlux runs BUSCO 6.0.0 with `--opt-out-run-stats`. Without it, BUSCO ends each job by looking up
 the country of the machine's IP address online and sending usage statistics. See
@@ -199,17 +204,18 @@ the country of the machine's IP address online and sending usage statistics. See
 When the jobs have no internet, BUSCO, InterProScan and MultiQC behave as follows.
 
 - **BUSCO**, with `lineage: auto`, cannot download its lineage data, and the BUSCO job fails. Name
-  a lineage instead, as described under
+  a lineage instead, or give BUSCO a folder with the datasets, as described under
   [BUSCO on compute nodes without internet](../reference/running.md#cluster-busco).
 - **InterProScan** runs as it does with internet: FunFlux runs it with `-dp`, so it computes every
   match itself and never asks EBI's lookup service
   ([Functional annotation](../analysis/functional-annotation.md#interproscan)).
 - **MultiQC** gives up its version check after about 2 seconds, and the report is the same.
 
-!!! warning "Compute nodes without internet need a named BUSCO lineage"
+!!! warning "Compute nodes without internet need a named BUSCO lineage, or a folder with the datasets"
 
     On a single computer with internet, nothing needs preparing. On a cluster whose compute nodes
-    have no internet, name a BUSCO lineage. The rest is fetched on the login node.
+    have no internet, name a BUSCO lineage, or keep `auto` and give BUSCO
+    [a folder with the datasets](databases.md#busco-copy). The rest is fetched on the login node.
 
 Snakemake itself may have to run on a computer without internet, for example when the whole run
 goes inside one batch job on a compute node. In that case, fetch everything first on a computer

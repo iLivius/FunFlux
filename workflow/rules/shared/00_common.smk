@@ -2270,41 +2270,77 @@ ITS_MAX_PART_LENGTH = 600
 #                 specific lineage is known only once BUSCO has placed the genome, and
 #                 BUSCO has no download lock, so two samples fetching into one shared
 #                 folder at the same time could corrupt it. The computer that runs the
-#                 job needs internet.
+#                 job needs internet, or, when the address is a folder, must see it.
 #   a lineage   : downloaded ONCE per output folder, by rule busco_data (20_qc.smk),
 #                 into BUSCO_DATA_DIR (00.resources/busco/), on the computer that runs
 #                 Snakemake itself (a local rule). Every BUSCO job then reads it with
 #                 --offline: it never downloads and never writes there, so samples can
 #                 share it. A cluster whose compute nodes have no internet can run
 #                 BUSCO this way.
-# Three names carry that difference to the rules in 20_qc.smk:
+# Both download from the same address, BUSCO_DATA_URL (links.busco_data_link, handed to
+# BUSCO with --download_base_url). The default is the BUSCO team's own public store in
+# Amazon's open-data programme; their usual address in Geneva only forwards to it. A folder
+# on this computer that is laid out like the store (file_versions.tsv, lineages/,
+# placement_files/) works too, written file:///full/path/.
+# Four names carry all this to the rules in 20_qc.smk:
+#   BUSCO_DATA_URL      the address, for rule busco_data.
 #   BUSCO_DATA_READY    the file rule busco_data makes: dataset.cfg, the description file
 #                       every BUSCO lineage folder holds.
 #   BUSCO_DATA_INPUT    what rule completeness waits for: nothing in auto mode, that file
 #                       when a lineage is named.
 #   BUSCO_DOWNLOAD_ARGS the BUSCO options that say where the data are: in auto mode
-#                       --download_path <the sample's busco_tmp folder> ({sample} in the
-#                       path is filled in by Snakemake for each job); with a named lineage
+#                       --download_base_url <BUSCO_DATA_URL> --download_path <the sample's
+#                       busco_tmp folder> ({sample} in the path is filled in by Snakemake
+#                       for each job); with a named lineage
 #                       --offline --download_path <BUSCO_DATA_DIR>.
 _busco = _parameter_block("busco", {"lineage"})
 BUSCO_LINEAGE = str(_busco.get("lineage") or "auto").strip().lower()
-# The message also explains the most likely mistake: `busco --list-datasets` prints each
+# The message also explains the most likely mistake: BUSCO's list of datasets gives each
 # name with its dataset version after a dot (hypocreales_odb12.2), and a name copied from
 # that list keeps the dot. BUSCO's -l option takes the name without it and fetches the
 # newest version itself.
 if BUSCO_LINEAGE != "auto" and not re.fullmatch(r"[a-z0-9_]+_odb[0-9]+", BUSCO_LINEAGE):
     sys.exit(
         "[FunFlux] ERROR parameters.busco.lineage: must be 'auto' or a BUSCO lineage name such as "
-        f"hypocreales_odb12 (got: {_busco.get('lineage')!r}). busco --list-datasets prints "
-        "each name with its version after a dot, as in hypocreales_odb12.2: leave out the "
+        f"hypocreales_odb12 (got: {_busco.get('lineage')!r}). BUSCO's list of datasets "
+        "gives each name with its version after a dot, as in hypocreales_odb12.2: leave out the "
         "dot and the number after it."
     )
 BUSCO_LINEAGE_ARGS = "--auto-lineage-euk" if BUSCO_LINEAGE == "auto" else f"-l {BUSCO_LINEAGE}"
+
+# The form of the address is checked here, because BUSCO does not always stop at a mistyped
+# one: with lineage auto it quietly uses the BUSCO team's server instead. The address goes
+# into a shell command without quotes, so only characters that need none are accepted. The
+# percent sign is refused as well, because BUSCO 6.0.0 crashes on it. So a path with a space
+# cannot be given, not even with %20; a link to the folder without a space (ln -s) solves it.
+#
+# A folder on this computer must hold the list of datasets. This is looked at only by the
+# Snakemake process you start (workflow.is_main_process, as for TMPDIR in section 3b): on a
+# cluster every job reads the workflow again on its compute node, and with a named lineage only
+# the computer that runs Snakemake has to see the folder.
+BUSCO_DATA_DEFAULT_URL = "https://busco-data.s3.amazonaws.com/"
+BUSCO_DATA_URL = _optional_text("links", "busco_data_link") or BUSCO_DATA_DEFAULT_URL
+if not re.fullmatch(r"(https?://|file:///)[A-Za-z0-9._~/:@+-]+", BUSCO_DATA_URL):
+    sys.exit(
+        "[FunFlux] ERROR links.busco_data_link: must be a web address (https://...) or a folder on this "
+        "computer, written file:///full/path/, made only of unaccented letters, digits and . _ ~ / : @ + - "
+        f"(got: {BUSCO_DATA_URL!r}). BUSCO cannot read a path with a space or a %20 in it: give it a "
+        "link to the folder instead (ln -s)."
+    )
+if BUSCO_DATA_URL.startswith("file:///") and workflow.is_main_process:
+    _busco_copy = BUSCO_DATA_URL[len("file://"):]
+    if not os.path.isfile(os.path.join(_busco_copy, "file_versions.tsv")):
+        sys.exit(
+            f"[FunFlux] ERROR links.busco_data_link: the folder {_busco_copy} does not exist or does not hold "
+            "file_versions.tsv, BUSCO's list of datasets. It must be laid out like BUSCO's public store: "
+            "file_versions.tsv, lineages/ and placement_files/."
+        )
+
 BUSCO_DATA_DIR = DIR_RESOURCES + "/busco"
 BUSCO_DATA_READY = BUSCO_DATA_DIR + "/lineages/" + BUSCO_LINEAGE + "/dataset.cfg"
 if BUSCO_LINEAGE == "auto":
     BUSCO_DATA_INPUT = []
-    BUSCO_DOWNLOAD_ARGS = "--download_path " + BUSCO_DIR + "/busco_tmp"
+    BUSCO_DOWNLOAD_ARGS = "--download_base_url " + BUSCO_DATA_URL + " --download_path " + BUSCO_DIR + "/busco_tmp"
 else:
     BUSCO_DATA_INPUT = [BUSCO_DATA_READY]
     BUSCO_DOWNLOAD_ARGS = "--offline --download_path " + BUSCO_DATA_DIR
@@ -2938,6 +2974,11 @@ if AMR_MITO_CODE_TABLE:
 #                       Optional: a configuration without the key gets the record's
 #                       address, so a FunFlux 2.1.0 configuration still runs. Read only in a
 #                       run with the screen, the only runs with the annotation.
+#   busco_data_link   : the address from which BUSCO downloads its datasets (the gene sets it
+#                       looks for), each checked by BUSCO against the checksum in its list
+#                       of datasets. Optional: a configuration without the key gets the
+#                       BUSCO team's public store. Read in section 9c, because BUSCO's
+#                       options, made there, need it.
 #   chroquetas_link   : the address of one pinned commit of the ChroQueTas repository on
 #                       GitHub (raw files), from which rule chroquetas_db downloads three
 #                       files: bin/ChroQueTas.sh, FungAMR_db/db-v20250811.tgz and LICENSE.
