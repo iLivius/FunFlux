@@ -1,4 +1,4 @@
-# FunFlux v2.1.0 — ONT adapter trimming (rules/shared/05_ont_adapters.smk): remove the Oxford
+# FunFlux v2.2.0 — ONT adapter trimming (rules/shared/05_ont_adapters.smk): remove the Oxford
 # Nanopore sequencing adapter, and the barcode that follows it, from the ends of ONT reads before
 # Filtlong and the assembler see them.
 #
