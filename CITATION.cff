@@ -26,10 +26,12 @@ abstract: >-
   paired-end reads, Oxford Nanopore or PacBio HiFi long reads, a hybrid of
   Illumina and long reads, and genomes already assembled. Version 2.1.0 trims
   Oxford Nanopore adapters and barcodes from the reads before assembly and
-  screens every assembly for leftover adapter sequence.
+  screens every assembly for leftover adapter sequence. Version 2.2.0 cuts the
+  mitochondrial genome to one copy, assembles it again from its own reads in the
+  long-read and hybrid modes, annotates it and draws its map.
 type: software
-version: 2.1.0
-date-released: 2026-11-12
+version: 2.2.0
+date-released: 2026-12-26
 license: MIT
 repository-code: "https://github.com/iLivius/FunFlux"
 url: "https://iLivius.github.io/FunFlux/"
