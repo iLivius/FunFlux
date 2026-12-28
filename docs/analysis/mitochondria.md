@@ -1050,6 +1050,11 @@ No base is added, removed or changed: it is the same circle, written from anothe
 Contig names and FASTA headers stay as they were. There is no setting for this step, and it takes a
 few seconds per sample.
 
+This starting point is FunFlux's own choice, not a convention: published mitochondrial genomes of
+fungi begin at different genes. In about a quarter of the circular ones in RefSeq (December 2026),
+the first gene is that of the large rRNA, `rnl`, and in about as many it is `cox1`, so bring your
+genome and a published one to the same start and strand before you compare positions.
+
 The 50 bases leave room for an error: the gene is found by comparison with other fungi, so its first
 base is not always found exactly. In the tests [below](#opening-test-data) it lay more than 10
 codons from that of the published record in 16 % of the genomes, mostly too early, which cuts
