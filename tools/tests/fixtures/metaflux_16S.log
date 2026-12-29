@@ -1,0 +1,102 @@
+Config file config/config.yaml is extended by additional config specified via the command line.
+[MetaFlux] organelle filter: on — ASVs that Metaxa2 calls mitochondria or chloroplast are removed
+[MetaFlux] 16S reference: SILVA 144 (silva_other: verbatim; trainset silva_nr99_v144_toGenus_7rank_other-verbatim_trainset.fa.gz)
+[MetaFlux v2.6.1] mode=amplicon, input=local, 6 sample(s) in /scrubbed/project/MetaFlux_run/16S_input
+Assuming unrestricted shared filesystem usage.
+Falling back to greedy scheduler because no ILP solver is found (you have to install pulp and either coincbc or glpk).
+
+SNAKEMAKE
+=========
+  Date: 2026-11-14 22:57:57
+  Workflow ID: cec7e192-60e9-40f9-8de8-45927947ff17
+  Platform: Linux-scrubbed-x86_64
+  Host: scrubbed
+  User: scrubbed
+  Snakemake version: 9.23.1
+  Python version: 3.13.13 | packaged by conda-forge | (main, Apr  8 2026, 02:00:33) [GCC 14.3.0]
+  Command: /scrubbed/snakemake/bin/snakemake --use-conda --conda-prefix /scrubbed/MetaFlux_1.0.0/.snakemake/conda --cores 6 --configfile /scrubbed/harness/configs/16S__release__default.yaml
+  Snakefile: /scrubbed/MetaFlux/workflow/Snakefile
+  Base directory: /scrubbed/code/MetaFlux/workflow
+  Run directory: /scrubbed/16S__release__default/code/MetaFlux
+  Working directory: /scrubbed/16S__release__default/code/MetaFlux
+  Config file(s): [PosixPath('/scrubbed/harness/configs/16S__release__default.yaml'), 'config/config.yaml']
+  Config MD5: ade4b327a748495a9bcf58ebf06e8e8e
+
+Building DAG of jobs...
+Using shell: /usr/bin/bash
+Provided cores: 6
+Rules claiming more threads will be scaled down.
+Job stats:
+job                         count
+------------------------  -------
+amplicon_probe                  1
+check_taxonomy_reference        1
+count_reads_raw                 1
+falco                          48
+link_reads                     12
+revcomp_primers                 1
+rm_phix                         6
+count_reads_nophix              1
+trim_primers                    6
+count_reads_stripped            1
+dada_quality_plots              1
+pick_trunclen                   1
+dada_filter                     6
+choose_error_model              1
+learn_errors                    1
+error_model_report              1
+check_error_model               1
+multiqc                         1
+dada_seqtab                     1
+target_extract                  1
+dada_length_filter              1
+assign_taxonomy                 1
+aggregate_read_counts           1
+phylo_input                     1
+phylo_qc                        1
+all                             1
+total                          99
+
+Select jobs to execute...
+[Sat Nov 14 23:02:28 2026]
+Finished jobid: 100 (Rule: aggregate_read_counts)
+96 of 99 steps (97%) done
+[Sat Nov 14 23:02:28 2026]
+Finished jobid: 103 (Rule: phylo_input)
+97 of 99 steps (98%) done
+Updating checkpoint dependencies.
+Select jobs to execute...
+Execute 1 jobs...
+
+[Sat Nov 14 23:02:28 2026]
+[phylo_align] --------------------
+[phylo_align] Alignment: 199 sequences x 401 columns
+[phylo_align] DONE. asv_16s.aln.fasta written, all 199 ASV names preserved.
+[Sat Nov 14 23:02:38 2026]
+Finished jobid: 106 (Rule: phylo_align)
+98 of 102 steps (96%) done
+Select jobs to execute...
+Execute 1 jobs...
+
+[Sat Nov 14 23:02:38 2026]
+localrule phylo_tree:
+    input: /scrubbed/output/01.reads/S1_R1.fastq.gz, /scrubbed/output/01.reads/S1_R2.fastq.gz, /scrubbed/output/01.reads/S2_R1.fastq.gz, /scrubbed/output/01.reads/S2_R2.fastq.gz, /scrubbed/output/01.reads/S3_R1.fastq.gz, /scrubbed/output/01.reads/S3_R2.fastq.gz, /scrubbed/output/01.reads/S4_R1.fastq.gz, /scrubbed/output/01.reads/S4_R2.fastq.gz, /scrubbed/output/01.reads/S5_R1.fastq.gz, /scrubbed/output/01.reads/S5_R2.fastq.gz, /scrubbed/output/01.reads/S6_R1.fastq.gz, /scrubbed/output/01.reads/S6_R2.fastq.gz, /scrubbed/output/02.no_phix/S1_R1.fastq.gz, /scrubbed/output/02.no_phix/S1_R2.fastq.gz, /scrubbed/output/02.no_phix/S2_R1.fastq.gz, /scrubbed/output/02.no_phix/S2_R2.fastq.gz, /scrubbed/output/02.no_phix/S3_R1.fastq.gz, /scrubbed/output/02.no_phix/S3_R2.fastq.gz, /scrubbed/output/02.no_phix/S4_R1.fastq.gz, /scrubbed/output/02.no_phix/S4_R2.fastq.gz, /scrubbed/output/02.no_phix/S5_R1.fastq.gz, /scrubbed/output/02.no_phix/S5_R2.fastq.gz, /scrubbed/output/02.no_phix/S6_R1.fastq.gz, /scrubbed/output/02.no_phix/S6_R2.fastq.gz, /scrubbed/output/stats/02.nophix_reads.counts, /scrubbed/output/03.stripped/S1_R1.fastq.gz, /scrubbed/output/03.stripped/S1_R2.fastq.gz, /scrubbed/output/03.stripped/S2_R1.fastq.gz, /scrubbed/output/03.stripped/S2_R2.fastq.gz, /scrubbed/output/03.stripped/S3_R1.fastq.gz, /scrubbed/output/03.stripped/S3_R2.fastq.gz, /scrubbed/output/03.stripped/S4_R1.fastq.gz, /scrubbed/output/03.stripped/S4_R2.fastq.gz, /scrubbed/output/03.stripped/S5_R1.fastq.gz, /scrubbed/output/03.stripped/S5_R2.fastq.gz, /scrubbed/output/03.stripped/S6_R1.fastq.gz, /scrubbed/output/03.stripped/S6_R2.fastq.gz, /scrubbed/output/stats/01.raw_reads.counts, /scrubbed/output/stats/03.stripped_reads.counts, /scrubbed/stats/falco/S1_R1_raw, /scrubbed/stats/falco/S1_R2_raw, /scrubbed/stats/falco/S2_R1_raw, /scrubbed/stats/falco/S2_R2_raw, /scrubbed/stats/falco/S3_R1_raw, /scrubbed/stats/falco/S3_R2_raw, /scrubbed/stats/falco/S4_R1_raw, /scrubbed/stats/falco/S4_R2_raw, /scrubbed/stats/falco/S5_R1_raw, /scrubbed/stats/falco/S5_R2_raw, /scrubbed/stats/falco/S6_R1_raw, /scrubbed/stats/falco/S6_R2_raw, /scrubbed/stats/falco/S1_R1_nophix, /scrubbed/stats/falco/S1_R2_nophix, /scrubbed/stats/falco/S2_R1_nophix, /scrubbed/stats/falco/S2_R2_nophix, /scrubbed/stats/falco/S3_R1_nophix, /scrubbed/stats/falco/S3_R2_nophix, /scrubbed/stats/falco/S4_R1_nophix, /scrubbed/stats/falco/S4_R2_nophix, /scrubbed/stats/falco/S5_R1_nophix, /scrubbed/stats/falco/S5_R2_nophix, /scrubbed/stats/falco/S6_R1_nophix, /scrubbed/stats/falco/S6_R2_nophix, /scrubbed/stats/falco/S1_R1_stripped, /scrubbed/stats/falco/S1_R2_stripped, /scrubbed/stats/falco/S2_R1_stripped, /scrubbed/stats/falco/S2_R2_stripped, /scrubbed/stats/falco/S3_R1_stripped, /scrubbed/stats/falco/S3_R2_stripped, /scrubbed/stats/falco/S4_R1_stripped, /scrubbed/stats/falco/S4_R2_stripped, /scrubbed/stats/falco/S5_R1_stripped, /scrubbed/stats/falco/S5_R2_stripped, /scrubbed/stats/falco/S6_R1_stripped, /scrubbed/stats/falco/S6_R2_stripped, /scrubbed/stats/falco/S1_R1_filtered, /scrubbed/stats/falco/S1_R2_filtered, /scrubbed/stats/falco/S2_R1_filtered, /scrubbed/stats/falco/S2_R2_filtered, /scrubbed/stats/falco/S3_R1_filtered, /scrubbed/stats/falco/S3_R2_filtered, /scrubbed/stats/falco/S4_R1_filtered, /scrubbed/stats/falco/S4_R2_filtered, /scrubbed/stats/falco/S5_R1_filtered, /scrubbed/stats/falco/S5_R2_filtered, /scrubbed/stats/falco/S6_R1_filtered, /scrubbed/stats/falco/S6_R2_filtered, /scrubbed/output/stats/trunclen.json, /scrubbed/stats/dada2/stripped_read_R1_qual_plot.png, /scrubbed/stats/dada2/stripped_read_R2_qual_plot.png, /scrubbed/stats/dada2/stripped_read_R1_qual_plot.pdf, /scrubbed/stats/dada2/stripped_read_R2_qual_plot.pdf, /scrubbed/output/04.filtered/S1_R1_filt.fastq.gz, /scrubbed/output/04.filtered/S2_R1_filt.fastq.gz, /scrubbed/output/04.filtered/S3_R1_filt.fastq.gz, /scrubbed/output/04.filtered/S4_R1_filt.fastq.gz, /scrubbed/output/04.filtered/S5_R1_filt.fastq.gz, /scrubbed/output/04.filtered/S6_R1_filt.fastq.gz, /scrubbed/output/04.filtered/S1_R2_filt.fastq.gz, /scrubbed/output/04.filtered/S2_R2_filt.fastq.gz, /scrubbed/output/04.filtered/S3_R2_filt.fastq.gz, /scrubbed/output/04.filtered/S4_R2_filt.fastq.gz, /scrubbed/output/04.filtered/S5_R2_filt.fastq.gz, /scrubbed/output/04.filtered/S6_R2_filt.fastq.gz, /scrubbed/stats/dada2/error_model_choice.json, /scrubbed/output/05.dada2/error_model_R1.rds, /scrubbed/output/05.dada2/error_model_R2.rds, /scrubbed/stats/dada2/error_model.json, /scrubbed/stats/dada2/error_model_fit.tsv, /scrubbed/stats/dada2/error_model_rates.tsv, /scrubbed/stats/dada2/error_model_rounds.tsv, /scrubbed/stats/dada2/error_model_report.json, /scrubbed/stats/dada2/error_model_fit_R1.png, /scrubbed/stats/dada2/error_model_fit_R1.pdf, /scrubbed/stats/dada2/error_model_fit_R2.png, /scrubbed/stats/dada2/error_model_fit_R2.pdf, /scrubbed/stats/dada2/error_model_convergence.png, /scrubbed/stats/dada2/error_model_convergence.pdf, /scrubbed/stats/dada2/error_model_quality_values.png, /scrubbed/stats/dada2/error_model_quality_values.pdf, /scrubbed/stats/dada2/filtered_read_R1_error_plot.png, /scrubbed/stats/dada2/filtered_read_R1_error_plot.pdf, /scrubbed/stats/dada2/filtered_read_R2_error_plot.png, /scrubbed/stats/dada2/filtered_read_R2_error_plot.pdf, /scrubbed/dada2/multiqc/error_model_summary_mqc.tsv, /scrubbed/dada2/multiqc/error_model_goodness_of_fit_mqc.tsv, /scrubbed/dada2/multiqc/error_model_fit_R1_mqc.png, /scrubbed/dada2/multiqc/error_model_fit_R2_mqc.png, /scrubbed/dada2/multiqc/error_model_convergence_mqc.png, /scrubbed/dada2/multiqc/error_model_quality_values_mqc.png, /scrubbed/stats/dada2/error_model_check.txt, /scrubbed/output/05.dada2/seqs.fasta, /scrubbed/output/05.dada2/seqtab_head_seqs.txt, /scrubbed/output/05.dada2/seqtab_head_names.txt, /scrubbed/output/05.dada2/read.counts, /scrubbed/stats/dada2/asv_length_stats.json, /scrubbed/stats/dada2/asv_length_hist.png, /scrubbed/output/stats/taxonomy_reference_check.json, /scrubbed/output/06.taxonomy/asv_table.txt, /scrubbed/output/06.taxonomy/asv_table_seqs.txt, /scrubbed/output/06.taxonomy/taxon_seq_table.txt, /scrubbed/output/06.taxonomy/asv_table_unfiltered.txt, /scrubbed/output/stats/read_tracking.txt, /scrubbed/output/multiqc/multiqc_report.html, /scrubbed/stats/phylogeny/phylogeny_qc.json
+    jobid: 0
+    reason: Input files updated by another job: /scrubbed/output/01.reads/S6_R2.fastq.gz, /scrubbed/output/02.no_phix/S2_R2.fastq.gz, /scrubbed/output/02.no_phix/S4_R2.fastq.gz, /scrubbed/stats/falco/S2_R1_stripped, /scrubbed/stats/dada2/stripped_read_R2_qual_plot.png, /scrubbed/stats/dada2/error_model_quality_values.pdf, /scrubbed/stats/dada2/error_model_choice.json, /scrubbed/dada2/multiqc/error_model_fit_R1_mqc.png, /scrubbed/stats/falco/S3_R1_raw, /scrubbed/output/03.stripped/S1_R1.fastq.gz, /scrubbed/stats/falco/S6_R1_stripped, /scrubbed/output/02.no_phix/S6_R2.fastq.gz, /scrubbed/output/04.filtered/S2_R2_filt.fastq.gz, /scrubbed/output/06.taxonomy/taxon_seq_table.txt, /scrubbed/stats/falco/S4_R2_raw, /scrubbed/output/02.no_phix/S3_R2.fastq.gz, /scrubbed/output/stats/03.stripped_reads.counts, /scrubbed/output/03.stripped/S2_R1.fastq.gz, /scrubbed/stats/falco/S6_R1_filtered, /scrubbed/stats/falco/S6_R1_nophix, /scrubbed/stats/falco/S2_R2_raw, /scrubbed/stats/dada2/error_model_rounds.tsv, /scrubbed/output/05.dada2/seqtab_head_seqs.txt, /scrubbed/output/04.filtered/S5_R1_filt.fastq.gz, /scrubbed/output/04.filtered/S3_R1_filt.fastq.gz, /scrubbed/output/03.stripped/S5_R2.fastq.gz, /scrubbed/output/02.no_phix/S2_R1.fastq.gz, /scrubbed/stats/falco/S5_R1_raw, /scrubbed/output/02.no_phix/S5_R2.fastq.gz, /scrubbed/output/03.stripped/S5_R1.fastq.gz, /scrubbed/stats/falco/S3_R1_filtered, /scrubbed/output/stats/02.nophix_reads.counts, /scrubbed/output/04.filtered/S2_R1_filt.fastq.gz, /scrubbed/stats/falco/S2_R1_raw, /scrubbed/stats/falco/S3_R2_nophix, /scrubbed/output/04.filtered/S5_R2_filt.fastq.gz, /scrubbed/output/stats/01.raw_reads.counts, /scrubbed/output/01.reads/S2_R1.fastq.gz, /scrubbed/stats/falco/S1_R2_filtered, /scrubbed/output/03.stripped/S6_R2.fastq.gz, /scrubbed/stats/falco/S4_R2_filtered, /scrubbed/output/02.no_phix/S3_R1.fastq.gz, /scrubbed/output/04.filtered/S6_R1_filt.fastq.gz, /scrubbed/stats/falco/S6_R2_nophix, /scrubbed/stats/dada2/error_model_check.txt, /scrubbed/output/05.dada2/seqs.fasta, /scrubbed/output/01.reads/S3_R2.fastq.gz, /scrubbed/output/03.stripped/S4_R2.fastq.gz, /scrubbed/stats/falco/S1_R1_raw, /scrubbed/stats/dada2/stripped_read_R1_qual_plot.png, /scrubbed/output/01.reads/S4_R2.fastq.gz, /scrubbed/stats/dada2/asv_length_stats.json, /scrubbed/stats/falco/S4_R1_nophix, /scrubbed/stats/dada2/error_model_fit_R2.pdf, /scrubbed/output/01.reads/S6_R1.fastq.gz, /scrubbed/stats/falco/S1_R2_nophix, /scrubbed/stats/falco/S3_R2_stripped, /scrubbed/stats/falco/S5_R2_nophix, /scrubbed/stats/dada2/error_model_report.json, /scrubbed/output/05.dada2/error_model_R2.rds, /scrubbed/output/03.stripped/S3_R2.fastq.gz, /scrubbed/stats/falco/S1_R2_stripped, /scrubbed/output/04.filtered/S3_R2_filt.fastq.gz, /scrubbed/output/04.filtered/S1_R1_filt.fastq.gz, /scrubbed/stats/falco/S3_R1_stripped, /scrubbed/dada2/multiqc/error_model_convergence_mqc.png, /scrubbed/stats/falco/S2_R1_filtered, /scrubbed/output/01.reads/S5_R1.fastq.gz, /scrubbed/stats/falco/S4_R2_nophix, /scrubbed/stats/falco/S4_R1_raw, /scrubbed/stats/dada2/error_model.json, /scrubbed/output/03.stripped/S4_R1.fastq.gz, /scrubbed/stats/falco/S6_R2_filtered, /scrubbed/stats/falco/S2_R2_nophix, /scrubbed/dada2/multiqc/error_model_summary_mqc.tsv, /scrubbed/output/05.dada2/error_model_R1.rds, /scrubbed/stats/falco/S2_R2_stripped, /scrubbed/output/06.taxonomy/asv_table.txt, /scrubbed/stats/dada2/filtered_read_R1_error_plot.pdf, /scrubbed/output/04.filtered/S1_R2_filt.fastq.gz, /scrubbed/stats/falco/S2_R1_nophix, /scrubbed/stats/falco/S3_R1_nophix, /scrubbed/stats/dada2/error_model_fit_R1.pdf, /scrubbed/stats/falco/S6_R2_stripped, /scrubbed/stats/dada2/asv_length_hist.png, /scrubbed/stats/dada2/error_model_fit_R1.png, /scrubbed/stats/falco/S5_R2_filtered, /scrubbed/stats/falco/S5_R1_stripped, /scrubbed/output/01.reads/S3_R1.fastq.gz, /scrubbed/output/04.filtered/S4_R1_filt.fastq.gz, /scrubbed/output/03.stripped/S3_R1.fastq.gz, /scrubbed/dada2/multiqc/error_model_quality_values_mqc.png, /scrubbed/output/02.no_phix/S4_R1.fastq.gz, /scrubbed/stats/dada2/error_model_fit.tsv, /scrubbed/output/02.no_phix/S5_R1.fastq.gz, /scrubbed/stats/falco/S1_R1_nophix, /scrubbed/output/06.taxonomy/asv_table_unfiltered.txt, /scrubbed/stats/dada2/error_model_convergence.pdf, /scrubbed/stats/dada2/filtered_read_R1_error_plot.png, /scrubbed/output/01.reads/S2_R2.fastq.gz, /scrubbed/stats/falco/S1_R1_stripped, /scrubbed/output/03.stripped/S1_R2.fastq.gz, /scrubbed/output/05.dada2/read.counts, /scrubbed/output/04.filtered/S6_R2_filt.fastq.gz, /scrubbed/stats/falco/S4_R2_stripped, /scrubbed/output/stats/taxonomy_reference_check.json, /scrubbed/stats/falco/S5_R1_filtered, /scrubbed/output/02.no_phix/S1_R2.fastq.gz, /scrubbed/output/02.no_phix/S6_R1.fastq.gz, /scrubbed/stats/falco/S5_R2_stripped, /scrubbed/stats/dada2/error_model_rates.tsv, /scrubbed/output/05.dada2/seqtab_head_names.txt, /scrubbed/stats/falco/S5_R1_nophix, /scrubbed/output/03.stripped/S2_R2.fastq.gz, /scrubbed/stats/falco/S4_R1_stripped, /scrubbed/output/stats/read_tracking.txt, /scrubbed/stats/dada2/error_model_quality_values.png, /scrubbed/dada2/multiqc/error_model_fit_R2_mqc.png, /scrubbed/stats/falco/S3_R2_raw, /scrubbed/stats/falco/S6_R2_raw, /scrubbed/output/multiqc/multiqc_report.html, /scrubbed/stats/falco/S1_R1_filtered, /scrubbed/stats/dada2/filtered_read_R2_error_plot.png, /scrubbed/stats/falco/S6_R1_raw, /scrubbed/stats/falco/S5_R2_raw, /scrubbed/output/01.reads/S1_R2.fastq.gz, /scrubbed/stats/dada2/error_model_convergence.png, /scrubbed/output/01.reads/S4_R1.fastq.gz, /scrubbed/output/04.filtered/S4_R2_filt.fastq.gz, /scrubbed/output/stats/trunclen.json, /scrubbed/output/06.taxonomy/asv_table_seqs.txt, /scrubbed/stats/falco/S1_R2_raw, /scrubbed/output/03.stripped/S6_R1.fastq.gz, /scrubbed/output/01.reads/S1_R1.fastq.gz, /scrubbed/stats/falco/S3_R2_filtered, /scrubbed/output/02.no_phix/S1_R1.fastq.gz, /scrubbed/stats/falco/S2_R2_filtered, /scrubbed/stats/phylogeny/phylogeny_qc.json, /scrubbed/stats/falco/S4_R1_filtered, /scrubbed/stats/dada2/error_model_fit_R2.png, /scrubbed/dada2/multiqc/error_model_goodness_of_fit_mqc.tsv, /scrubbed/stats/dada2/stripped_read_R2_qual_plot.pdf, /scrubbed/stats/dada2/stripped_read_R1_qual_plot.pdf, /scrubbed/output/01.reads/S5_R2.fastq.gz, /scrubbed/stats/dada2/filtered_read_R2_error_plot.pdf
+    resources: tmpdir=/tmp
+[Sat Nov 14 23:05:36 2026]
+Finished jobid: 0 (Rule: all)
+102 of 102 steps (100%) done
+Complete log(s): /scrubbed/.snakemake/log/2026-11-14T225757.535912.snakemake.log
+
+______  ___    _____       _______________
+___   |/  /______  /______ ___  ____/__  /___  _____  __
+__  /|_/ /_  _ \  __/  __ `/_  /_   __  /_  / / /_  |/_/
+_  /  / / /  __/ /_ / /_/ /_  __/   _  / / /_/ /__>  <
+/_/  /_/  \___/\__/ \__,_/ /_/      /_/  \__,_/ /_/|_|
+
+MetaFlux v2.6.1
+Unified short-read multi-marker amplicon and shotgun taxonomic profiling workflow
+
+scrubbed scrubbed, May 2026
+

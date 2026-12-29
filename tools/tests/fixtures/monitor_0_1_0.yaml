@@ -1,0 +1,29 @@
+# bioflux-agent-template 0.1.0: copied from the BioFlux repository (templates/workflow-agent); change it there, not here.
+# Copy to tools/monitor.yaml and describe this workflow there; status.py and launch.py read it.
+template_version: "0.1.0"
+workflow: example                    # lower-case workflow name
+outcome_file: logs/run_outcome.json  # the run outcome file, relative to the output folder
+launch:
+  output_dir_key: directories.output_dir   # dotted key in the run config (required)
+  snakefile: workflow/Snakefile             # relative to the repository (required)
+  cores_key: resources.threads              # null: launch.py needs --cores
+  sdm: conda                                # null: no --sdm
+  tmpdir_max_length: null                   # FunFlux: 75
+  exclusive_until_rule: null                # FunFlux: install_signalp6
+  cleaned_marker: null                      # a file whose presence means the output folder was cleaned
+  # input_dir_keys: [reads.dir]  # dotted keys of input folders in the run config
+stages:                                     # in workflow order (required, at least one)
+  - name: reference check                   # required
+    done_when: stats/taxonomy_reference_check.json   # glob under the output folder; {sample} matches one path component (required)
+    finished_rule: check_taxonomy_reference          # or null
+    extract:                                          # optional; each regex has one capture group
+      - {label: records, file: logs/refdb/check_taxonomy_reference.log, regex: "OK: ([0-9,]+) records"}
+stops:                                      # deliberate exits: rule, match, where (console | rule_log), reason, way_on
+  - {rule: check_error_model, match: "\\[check_error_model\\] STOP:", where: console,
+     reason: "DADA2's error model did not converge",
+     way_on: "Add the code from the stop text to amplicon.dada2.learn_errors.accept_unconverged, then run again"}
+failures:                                   # known failure signatures: match, where, cause, fix
+  - {match: "AF_UNIX path too long", where: rule_log, cause: "TMPDIR is too long for a Unix socket",
+     fix: "Set TMPDIR to at most 75 characters, then resume"}
+benign:                                     # console lines that look like problems but are not (regexes)
+  - "^\\[FunFlux\\] telomere_units "

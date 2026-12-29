@@ -1,0 +1,246 @@
+Assuming unrestricted shared filesystem usage.
+
+SNAKEMAKE
+=========
+  Date: 2026-11-14 22:47:53
+  Workflow ID: f5e44646-6b6b-4cac-ae90-ab36e04c887d
+  Platform: Linux-scrubbed-x86_64
+  Host: scrubbed
+  User: scrubbed
+  Snakemake version: 9.27.1
+  Python version: 3.12.4 | packaged by conda-forge | (main, Jun 17 2024, 10:23:07) [GCC 12.3.0]
+  Command: /scrubbed/snakemake_env/bin/snakemake -s /scrubbed/code/workflow/Snakefile --configfile /scrubbed/release_check/configs/FunFlux_v2.1.0_F01_hybrid.yaml --sdm conda --conda-prefix /scrubbed/scrubbed_dir/test_setup/v2_conda --cores 22 --keep-going --rerun-incomplete
+  Snakefile: /scrubbed/code/workflow/Snakefile
+  Base directory: /scrubbed/release_check/code/workflow
+  Run directory: /scrubbed/release_check/runs/FunFlux_v2.1.0_F01_hybrid
+  Working directory: /scrubbed/release_check/runs/FunFlux_v2.1.0_F01_hybrid
+  Config file(s): [PosixPath('/scrubbed/release_check/configs/FunFlux_v2.1.0_F01_hybrid.yaml')]
+  Config MD5: 796aec43402b67ee23790ce772764953
+
+Building DAG of jobs...
+Using shell: /usr/bin/bash
+Provided cores: 22
+Rules claiming more threads will be scaled down.
+Job stats:
+job                           count
+--------------------------  -------
+antismash_db_local                1
+chroquetas_db                     1
+download_phix                     1
+find_ont_adapter                  1
+install_signalp6                  1
+normalize_funannotate_db          1
+raw_long_read_qc                  1
+telomere_db                       1
+tiberius_model                    1
+unite_db                          1
+univec_illumina                   1
+augustus_model_check              1
+build_phix                        1
+trim_ont_adapters                 1
+unite_identified                  1
+map_phix                          1
+trim_adapters                     1
+illumina_assembly                 1
+filter_contigs                    1
+blast_guide_contigs               1
+index_guide_contigs               1
+map_guide_contigs                 1
+screen_guide_mitochondria         1
+blob_guide_json                   1
+map_guide_evaluation              1
+blob_guide_table                  1
+select_guide_contigs              1
+index_selected_contigs            1
+map_sel_contigs                   1
+filter_long_reads                 1
+check_ont_trimming                1
+filtered_long_read_qc             1
+long_read_assembly                1
+assembly_evidence                 1
+blast_adapters                    1
+blast_contigs                     1
+map_contigs                       1
+telomere_units                    1
+blob_json                         1
+contig_depth                      1
+map_evaluation                    1
+screen_adapters                   1
+screen_mitochondria               1
+blob_table                        1
+select_contigs                    1
+short_read_correction             1
+finalize_assembly                 1
+separate_mitochondria             1
+amr_chroquetas                    1
+completeness                      1
+funannotate_preprocess            1
+genome_assembly_evaluation        1
+its_windows                       1
+its_extraction                    1
+repeat_masking                    1
+genemark_check                    1
+its_classification                1
+tiberius_prediction               1
+tiberius_gff3                     1
+funannotate_prediction            1
+antismash_annotation              1
+eggnog_annotation                 1
+iprscan_annotation                1
+signalp6_annotation               1
+funannotate_annotation            1
+cleanup                           1
+contig_summary                    1
+multiqc                           1
+all                               1
+total                            69
+
+Select jobs to execute...
+Execute 11 jobs...
+
+        # (tiberius_arguments); the second file after --protein_evidence is UniProt/SwissProt
+        # from the funannotate database.
+        funannotate predict             -i /scrubbed/04.annotation/F01/contigs_mask.fasta             -o /scrubbed/04.annotation/F01/funannotate             -s 'Botrytis cinerea'             --name F01             --strain F01                          --other_gff /scrubbed/F01/tiberius/tiberius.evm.gff3:1             --busco_db dikarya             --protein_evidence /scrubbed/data/GCF_000143535.2/protein.faa /scrubbed/test_setup/funannotate_db_1.8.17_2026-10-08/uniprot_sprot.fasta             --cpus 22 >> /scrubbed/FunFlux_v2.1.0_F01_hybrid/logs/funannotate_prediction_F01.log 2>&1' returned non-zero exit status 1.
+[Sun Nov 15 04:08:10 2026]
+Error in rule funannotate_prediction:
+    message: None
+    jobid: 44
+    input: /scrubbed/04.annotation/F01/contigs_mask.fasta, /scrubbed/FunFlux_v2.1.0_F01_hybrid/00.resources/funannotate_db_paths.normalized.json, /scrubbed/04.annotation/F01/augustus_model.txt, /scrubbed/04.annotation/F01/genemark_check.txt, /scrubbed/F01/tiberius/tiberius.evm.gff3
+    output: /scrubbed/04.annotation/F01/funannotate
+    log: /scrubbed/FunFlux_v2.1.0_F01_hybrid/logs/funannotate_prediction_F01.log (check log file(s) for error details)
+    conda-env: /scrubbed/test_setup/v2_conda/db47257253be1963831282c764cdbd79_
+    shell:
+        
+        export FUNANNOTATE_DB="/scrubbed/scrubbed_dir/test_setup/funannotate_db_1.8.17_2026-10-08"
+        # Keep only the conda environment and the system folders on PATH, and forget any
+        # GENEMARK_PATH set outside, so that funannotate cannot pick up a licensed GeneMark
+        # installation the config did not name. GeneMark is handed over only when it is on.
+        export PATH="$CONDA_PREFIX/bin:/usr/bin:/bin"
+        unset GENEMARK_PATH
+        if [ "true" = "true" ]; then
+            export GENEMARK_PATH="/scrubbed/scrubbed/bin/gmes_linux_64_4"
+        fi
+
+        # What AUGUSTUS does for this sample (stored model or training), first in the log.
+        cat /scrubbed/04.annotation/F01/augustus_model.txt >> /scrubbed/FunFlux_v2.1.0_F01_hybrid/logs/funannotate_prediction_F01.log
+
+        # Gene prediction. The sample name is the locus-tag prefix (--name) and the strain; the
+        # AUGUSTUS options are --augustus_species <model>, nothing, or --optimize_augustus
+        # (augustus_arguments); the Tiberius option is --other_gff <file>:1 or nothing
+        # (tiberius_arguments); the second file after --protein_evidence is UniProt/SwissProt
+        # from the funannotate database.
+        funannotate predict             -i /scrubbed/04.annotation/F01/contigs_mask.fasta             -o /scrubbed/04.annotation/F01/funannotate             -s 'Botrytis cinerea'             --name F01             --strain F01                          --other_gff /scrubbed/F01/tiberius/tiberius.evm.gff3:1             --busco_db dikarya             --protein_evidence /scrubbed/data/GCF_000143535.2/protein.faa /scrubbed/test_setup/funannotate_db_1.8.17_2026-10-08/uniprot_sprot.fasta             --cpus 22 >> /scrubbed/FunFlux_v2.1.0_F01_hybrid/logs/funannotate_prediction_F01.log 2>&1
+        
+        (command exited with non-zero exit code)
+Removing output files of failed job funannotate_prediction since they might be corrupted:
+/scrubbed/04.annotation/F01/funannotate
+Exiting because a job execution failed. Look above for error messages
+Complete log(s): /scrubbed/.snakemake/log/2026-11-14T224753.306457.snakemake.log
+Elapsed time: 5:20:16.955334
+WorkflowError:
+At least one job did not complete successfully.
+
+__________             _______________
+___  ____/___  ___________  ____/__  /___  _____  __
+__  /_   _  / / /_  __ \_  /_   __  /_  / / /_  |/_/
+_  __/   / /_/ /_  / / /  __/   _  / / /_/ /__>  <
+/_/      \__,_/ /_/ /_//_/      /_/  \__,_/ /_/|_|
+
+FunFlux v2.1.0
+Unified genomic analysis of fungal genomes
+Illumina · Long reads (ONT, PacBio HiFi) · Hybrid · Pre-assembled contigs
+
+scrubbed scrubbed and scrubbed scrubbed, 2026
+
+Mode: hybrid — Genome assembly and annotation from long reads and Illumina paired-end reads together.
+Using the local antiSMASH database at '/scrubbed/scrubbed/big_db/antismash_8.0.4'. Nothing will be downloaded.
+Decontamination mode: off (discard_no_hit=false).
+Mitochondrion screen: separate_confirmed (direct BLAST coverage >= 35%, assembler coverage ratio >= 3, near-complete hit >= 70%).
+[FunFlux] NOTE: GeneMark-ES is enabled and needs a valid, unexpired licence key at /scrubbed/scrubbed/.gm_key. An expired key stops funannotate predict late in the run; renew it before a long run.
+Tiberius: on (its gene models join the others in EVidenceModeler, weight 1).
+SignalP 6: fast.
+Contig summary: telomere motif auto (the repeat unit is chosen from the data), a telomere from 5 tandem copies within 25000 bp of a contig end, an rDNA array from 3 rDNA unit(s).
+AMR screen: ChroQueTas on (licence CC BY-NC-ND 4.0: non-commercial use).
+Long-read assembler: hifiasm.
+Sample F01 will be processed.
+AUGUSTUS: F01 is trained on its BUSCO genes.
+[FunFlux] F01: ont reads -> adapter check + fastplong, Filtlong guided by the Illumina reads, hifiasm --ont, minimap2 map-ont, no Medaka.
+Medaka disabled in the config. Skipping consensus polishing.
+[run_one.sh] snakemake --unlock before this attempt
+Unlocked working directory.
+
+__________             _______________
+___  ____/___  ___________  ____/__  /___  _____  __
+__  /_   _  / / /_  __ \_  /_   __  /_  / / /_  |/_/
+_  __/   / /_/ /_  / / /  __/   _  / / /_/ /__>  <
+/_/      \__,_/ /_/ /_//_/      /_/  \__,_/ /_/|_|
+  Working directory: /scrubbed/release_check/runs/FunFlux_v2.1.0_F01_hybrid
+  Config file(s): [PosixPath('/scrubbed/release_check/configs/FunFlux_v2.1.0_F01_hybrid.yaml')]
+  Config MD5: 796aec43402b67ee23790ce772764953
+
+Building DAG of jobs...
+Using shell: /usr/bin/bash
+Provided cores: 22
+Rules claiming more threads will be scaled down.
+Job stats:
+job                       count
+----------------------  -------
+funannotate_prediction        1
+antismash_annotation          1
+eggnog_annotation             1
+iprscan_annotation            1
+signalp6_annotation           1
+funannotate_annotation        1
+cleanup                       1
+contig_summary                1
+multiqc                       1
+all                           1
+total                        10
+
+Select jobs to execute...
+Execute 1 jobs...
+
+[Sun Nov 15 10:40:04 2026]
+localrule funannotate_prediction:
+    input: /scrubbed/04.annotation/F01/contigs_mask.fasta, /scrubbed/FunFlux_v2.1.0_F01_hybrid/00.resources/funannotate_db_paths.normalized.json, /scrubbed/04.annotation/F01/augustus_model.txt, /scrubbed/04.annotation/F01/genemark_check.txt, /scrubbed/F01/tiberius/tiberius.evm.gff3
+    output: /scrubbed/04.annotation/F01/funannotate
+    log: /scrubbed/FunFlux_v2.1.0_F01_hybrid/logs/funannotate_prediction_F01.log
+
+[Sun Nov 15 17:00:42 2026]
+localrule all:
+    input: /scrubbed/02.assembly/F01/contigs_final.fasta, /scrubbed/02.assembly/F01/contigs_mitochondrial.fasta, /scrubbed/F01/mitochondria/mitochondrial_screen.tsv, /scrubbed/F01/long/F01_filtered.fastq, /scrubbed/F01/long/raw_qc, /scrubbed/F01/long/filtered_qc, /scrubbed/02.assembly/F01/assembly_provenance.tsv, /scrubbed/F01/eval/qualimap, /scrubbed/F01/illumina/F01_fastp.json, /scrubbed/F01/selected/F01_selected_R1.fastq, /scrubbed/F01/selected/F01_selected_R2.fastq, /scrubbed/F01/polypolish/polished.fasta, /scrubbed/guide/eval/qualimap, /scrubbed/F01/eval/quast, /scrubbed/F01/eval/busco, /scrubbed/F01/eval/contig_summary.tsv, /scrubbed/F01/eval/adapter_screen.tsv, /scrubbed/long/adapters/F01_adapter_check.tsv, /scrubbed/03.taxonomy/F01/F01.full.fasta, /scrubbed/03.taxonomy/F01/F01.ITS1.fasta, /scrubbed/03.taxonomy/F01/F01.ITS2.fasta, /scrubbed/03.taxonomy/F01/F01.summary.txt, /scrubbed/03.taxonomy/F01/F01_ITS_copies.txt, /scrubbed/03.taxonomy/F01/F01_ITS1_taxonomy.txt, /scrubbed/03.taxonomy/F01/F01_ITS2_taxonomy.txt, /scrubbed/FunFlux_v2.1.0_F01_hybrid/00.resources/funannotate_db_paths.normalized.json, /scrubbed/04.annotation/F01/contigs_clean.fasta, /scrubbed/04.annotation/F01/contigs_sort.fasta, /scrubbed/04.annotation/F01/contigs_mask.fasta, /scrubbed/04.annotation/F01/funannotate, /scrubbed/F01/iprscan/interproscan_out.xml, /scrubbed/04.annotation/F01/eggnog, /scrubbed/04.annotation/F01/antismash, /scrubbed/F01/signalp6/prediction_results.txt, /scrubbed/04.annotation/F01/.cleanup_complete.txt, /scrubbed/05.amr/F01/amr_summary.tsv, /scrubbed/FunFlux_v2.1.0_F01_hybrid/06.report/multiqc_report.html
+    jobid: 0
+    reason: Input files updated by another job: /scrubbed/F01/eval/contig_summary.tsv, /scrubbed/04.annotation/F01/.cleanup_complete.txt, /scrubbed/F01/iprscan/interproscan_out.xml, /scrubbed/04.annotation/F01/eggnog, /scrubbed/04.annotation/F01/funannotate, /scrubbed/F01/signalp6/prediction_results.txt, /scrubbed/FunFlux_v2.1.0_F01_hybrid/06.report/multiqc_report.html, /scrubbed/04.annotation/F01/antismash
+    resources: tmpdir=/scrubbed/scrubbed_dir/fftmp/hybrid
+[Sun Nov 15 17:00:42 2026]
+Finished jobid: 0 (Rule: all)
+10 of 10 steps (100%) done
+Complete log(s): /scrubbed/.snakemake/log/2026-11-15T104002.412555.snakemake.log
+Elapsed time: 6:20:39.923221
+
+__________             _______________
+___  ____/___  ___________  ____/__  /___  _____  __
+__  /_   _  / / /_  __ \_  /_   __  /_  / / /_  |/_/
+_  __/   / /_/ /_  / / /  __/   _  / / /_/ /__>  <
+/_/      \__,_/ /_/ /_//_/      /_/  \__,_/ /_/|_|
+
+FunFlux v2.1.0
+Unified genomic analysis of fungal genomes
+Illumina · Long reads (ONT, PacBio HiFi) · Hybrid · Pre-assembled contigs
+
+scrubbed scrubbed and scrubbed scrubbed, 2026
+
+Mode: hybrid — Genome assembly and annotation from long reads and Illumina paired-end reads together.
+Using the local antiSMASH database at '/scrubbed/scrubbed/big_db/antismash_8.0.4'. Nothing will be downloaded.
+Decontamination mode: off (discard_no_hit=false).
+Mitochondrion screen: separate_confirmed (direct BLAST coverage >= 35%, assembler coverage ratio >= 3, near-complete hit >= 70%).
+[FunFlux] NOTE: GeneMark-ES is enabled and needs a valid, unexpired licence key at /scrubbed/scrubbed/.gm_key. An expired key stops funannotate predict late in the run; renew it before a long run.
+Tiberius: on (its gene models join the others in EVidenceModeler, weight 1).
+SignalP 6: fast.
+Contig summary: telomere motif auto (the repeat unit is chosen from the data), a telomere from 5 tandem copies within 25000 bp of a contig end, an rDNA array from 3 rDNA unit(s).
+AMR screen: ChroQueTas on (licence CC BY-NC-ND 4.0: non-commercial use).
+Long-read assembler: hifiasm.
+Sample F01 will be processed.
+AUGUSTUS: F01 is trained on its BUSCO genes.
+[FunFlux] F01: ont reads -> adapter check + fastplong, Filtlong guided by the Illumina reads, hifiasm --ont, minimap2 map-ont, no Medaka.
+Medaka disabled in the config. Skipping consensus polishing.

@@ -1,0 +1,156 @@
+
+__________             _______________
+___  ____/___  ___________  ____/__  /___  _____  __
+__  /_   _  / / /_  __ \_  /_   __  /_  / / /_  |/_/
+_  __/   / /_/ /_  / / /  __/   _  / / /_/ /__>  <
+/_/      \__,_/ /_/ /_//_/      /_/  \__,_/ /_/|_|
+
+FunFlux v2.1.0
+Unified genomic analysis of fungal genomes
+Illumina · Long reads (ONT, PacBio HiFi) · Hybrid · Pre-assembled contigs
+
+scrubbed scrubbed and scrubbed scrubbed, 2026
+
+Mode: contigs — Annotation of fungal genome assemblies you already have.
+Using the local antiSMASH database at '/scrubbed/scrubbed/big_db/antismash_8.0.4'. Nothing will be downloaded.
+Decontamination mode: off (discard_no_hit=false).
+Mitochondrion screen: separate_confirmed (direct BLAST coverage >= 35%, assembler coverage ratio >= 3, near-complete hit >= 70%).
+[FunFlux] NOTE: GeneMark-ES is enabled and needs a valid, unexpired licence key at /scrubbed/scrubbed/.gm_key (a key is valid for one year from its download). Rule genemark_check tests the key of every sample before gene prediction starts, and an expired key stops the run there.
+Tiberius: on (its gene models join the others in EVidenceModeler, weight 1).
+SignalP 6: fast.
+Contig summary: telomere motif auto (the repeat unit is chosen from the data), a telomere from 5 tandem copies within 25000 bp of a contig end, an rDNA array from 3 rDNA unit(s).
+AMR screen: ChroQueTas on (licence CC BY-NC-ND 4.0: non-commercial use).
+Sample B0510 will be processed.
+AUGUSTUS: B0510 is trained on its BUSCO genes.
+Assuming unrestricted shared filesystem usage.
+
+SNAKEMAKE
+=========
+  Date: 2026-12-24 16:00:53
+  Workflow ID: 918cb44d-993b-4425-b924-ec4f33cd4459
+  Platform: Linux-scrubbed-x86_64-with-glibc2.35
+  Host: scrubbed
+  User: scrubbed
+  Snakemake version: 9.27.1
+  Python version: 3.12.4 | packaged by conda-forge | (main, Jun 17 2024, 10:23:07) [GCC 12.3.0]
+  Command: /scrubbed/snakemake_env/bin/snakemake -s /scrubbed/code_release/workflow/Snakefile --configfile /scrubbed/release_v220_20261223/configs/FunFlux_v2.2.0_B0510_contigs.yaml --sdm conda --conda-prefix /scrubbed/scrubbed_dir/FunFlux_test/v2_conda --cores 22 --keep-going --rerun-incomplete
+  Snakefile: /scrubbed/code_release/workflow/Snakefile
+  Base directory: /scrubbed/release_v220_20261223/code_release/workflow
+  Run directory: /scrubbed/release_v220_20261223/runs/FunFlux_v2.2.0_B0510_contigs
+  Working directory: /scrubbed/release_v220_20261223/runs/FunFlux_v2.2.0_B0510_contigs
+  Config file(s): [PosixPath('/scrubbed/release_v220_20261223/configs/FunFlux_v2.2.0_B0510_contigs.yaml')]
+  Config MD5: 9975b6975ab4e2563d5ee61213b9fa71
+
+Building DAG of jobs...
+Using shell: /usr/bin/bash
+Provided cores: 22
+Rules claiming more threads will be scaled down.
+Job stats:
+job                             count
+----------------------------  -------
+antismash_db_local                  1
+chroquetas_db                       1
+filter_contigs                      1
+install_signalp6                    1
+normalize_funannotate_db            1
+telomere_db                         1
+tiberius_model                      1
+unite_db                            1
+univec_illumina                     1
+augustus_model_check                1
+blast_adapters                      1
+blast_contigs                       1
+map_contigs                         1
+mitochondrion_reference_data        1
+telomere_units                      1
+unite_identified                    1
+blob_json                           1
+screen_adapters                     1
+screen_mitochondria                 1
+blob_table                          1
+mitochondrial_genetic_code          1
+select_contigs                      1
+finalize_assembly                   1
+separate_mitochondria               1
+completeness                        1
+cut_mitochondria_to_one_copy        1
+funannotate_preprocess              1
+genome_assembly_evaluation          1
+its_windows                         1
+its_extraction                      1
+open_mitochondrion_at_cox1          1
+repeat_masking                      1
+amr_chroquetas                      1
+annotate_mitochondrion              1
+genemark_check                      1
+its_classification                  1
+tiberius_prediction                 1
+draw_mitochondrion_map              1
+tiberius_gff3                       1
+funannotate_prediction              1
+antismash_annotation                1
+eggnog_annotation                   1
+iprscan_annotation                  1
+signalp6_annotation                 1
+funannotate_annotation              1
+cleanup                             1
+contig_summary                      1
+multiqc                             1
+all                                 1
+total                              49
+
+Select jobs to execute...
+Execute 9 jobs...
+
+[Thu Dec 24 16:00:54 2026]
+localrule filter_contigs:
+    input: /scrubbed/release_v210_20261114/input_contigs/B0510.fna
+    output: /scrubbed/02.assembly/B0510/contigs_filt.fasta
+    log: /scrubbed/FunFlux_v2.2.0_B0510_contigs/logs/filter_contigs_B0510.log
+    jobid: 6
+    reason: Missing output files: /scrubbed/02.assembly/B0510/contigs_filt.fasta
+    wildcards: sample=B0510
+    resources: tmpdir=/scrubbed/scrubbed_dir/fftmp/v220_contigs
+[Thu Dec 24 16:00:55 2026]
+Finished jobid: 14 (Rule: normalize_funannotate_db)
+2 of 49 steps (4%) done
+[Thu Dec 24 17:03:23 2026]
+Error in rule completeness:
+    message: None
+    jobid: 19
+    input: /scrubbed/02.assembly/B0510/contigs_final.fasta
+    output: /scrubbed/B0510/eval/busco
+    log: /scrubbed/FunFlux_v2.2.0_B0510_contigs/logs/completeness_B0510.log (check log file(s) for error details)
+    conda-env: /scrubbed/FunFlux_test/v2_conda/0dfb8719116d9d3465bfdedc2cf62740_
+    shell:
+        
+        # BUSCO writes its results into a folder named after the sample, inside BUSCO_DIR.
+        # The download options (params.download_args) say where the lineage data are (see the
+        # comment above).
+        busco             --mode genome             -i /scrubbed/02.assembly/B0510/contigs_final.fasta             --out B0510             --out_path /scrubbed/B0510/eval/busco             --download_path /scrubbed/eval/busco/busco_tmp             --auto-lineage-euk             --opt-out-run-stats             --cpu 22 > /scrubbed/FunFlux_v2.2.0_B0510_contigs/logs/completeness_B0510.log 2>&1
+
+        # Remove the download folder of auto mode (with a named lineage there is none).
+        rm -rf /scrubbed/eval/busco/busco_tmp
+
+        # Tidy step 1: remove the two bulky sub-folders, wherever they sit in the result tree.
+        find /scrubbed/eval/busco/B0510 -type d -name hmmer_output -prune -exec rm -rf {} + >> /scrubbed/FunFlux_v2.2.0_B0510_contigs/logs/completeness_B0510.log 2>&1
+        find /scrubbed/eval/busco/B0510 -type d -name busco_sequences -prune -exec rm -rf {} + >> /scrubbed/FunFlux_v2.2.0_B0510_contigs/logs/completeness_B0510.log 2>&1
+
+        # Tidy step 2: move the results up into BUSCO_DIR and remove the sample folder.
+        mv /scrubbed/busco/B0510/* /scrubbed/B0510/eval/busco >> /scrubbed/FunFlux_v2.2.0_B0510_contigs/logs/completeness_B0510.log 2>&1
+        rm -rf /scrubbed/eval/busco/B0510
+        
+        (command exited with non-zero exit code)
+Removing output files of failed job completeness since they might be corrupted:
+    wildcards: sample=B0510
+    resources: tmpdir=/scrubbed/scrubbed_dir/fftmp/v220_contigs
+[Thu Dec 24 22:57:15 2026]
+Finished jobid: 46 (Rule: cleanup)
+45 of 49 steps (92%) done
+Exiting because a job execution failed. Look above for error messages
+[FunFlux] ERROR run: 1 job(s) failed, so the run is incomplete: completeness (sample=B0510). Their logs: /scrubbed/FunFlux_v2.2.0_B0510_contigs/logs/completeness_B0510.log. Fix the cause and start the same command again; the jobs that finished are not repeated (outcome written to /scrubbed/FunFlux_v2.2.0_B0510_contigs/logs/run_outcome.tsv).
+Complete log(s): /scrubbed/.snakemake/log/2026-12-24T160053.157539.snakemake.log
+Elapsed time: 6:56:22.444364
+WorkflowError:
+At least one job did not complete successfully.
+

@@ -1,0 +1,8 @@
+started 2026-11-14 22:47:52 with 22 threads
+exit 1 2026-11-15 04:08:11
+started 2026-11-15 04:18:12 with 22 threads
+exit 1 2026-11-15 04:18:27
+started 2026-11-15 09:52:29 with 22 threads
+exit 1 2026-11-15 10:27:02
+started 2026-11-15 10:40:01 with 22 threads
+exit 0 2026-11-15 17:00:43

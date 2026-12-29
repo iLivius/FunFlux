@@ -34,8 +34,12 @@ Run the whole suite from the repository root. pytest is not part of Snakemake:
 install it into the Snakemake environment first (`docs/requirements.txt` says how).
 
 ```bash
-pytest workflow/scripts miscellaneous -q
+pytest workflow/scripts miscellaneous tools/tests -q
 ```
+
+`tools/tests/` holds the tests of the files for Claude Code (`AGENTS.md`, `.claude/` and `tools/`), which
+no rule uses. `test_funflux_monitor.py` there fails when a stop message, a rule name or a config key of
+the workflow changes and `tools/monitor.yaml` still has the old one.
 
 Most tests of `50_amr/test_chroquetas_amr.py` run the script with a stand-in for
 ChroQueTas that hands out copies of real ChroQueTas output, so they need nothing

@@ -3,12 +3,17 @@
 .snakemake/
 *_output/
 *.log
+# The short log excerpts the tests of tools/ read are part of the repository.
+!tools/tests/fixtures/*.log
 __pycache__/
 
 # Local run-specific configs and scratch examples
 config/config_custom.yaml
 config/config_funflux.yaml
 configs/
+
+# Personal notes for Claude Code (the shared instructions are AGENTS.md and CLAUDE.md)
+CLAUDE.local.md
 
 # Test and documentation build output
 .pytest_cache/

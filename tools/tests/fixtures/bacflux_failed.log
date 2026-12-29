@@ -1,0 +1,22 @@
+[Mon Nov  9 15:51:34 2026]
+Error in rule conjscan_models:
+    message: None
+    jobid: 61
+    output: /scrubbed/output_hybrid/08.mobilome/conjscan_models
+    log: /scrubbed/output_hybrid/logs/mobilome_conjscan_models.log (check log file(s) for error details)
+    conda-env: /scrubbed/.snakemake/conda/a25cbf5853a32ebcd974710ccc104db4_
+78 of 87 steps (90%) done
+Removing temporary output /scrubbed/S01/contaminants/S01_final_keep.list.
+Removing temporary output /scrubbed/S01/contaminants/S01_final_screened.fasta.
+[Mon Nov  9 21:37:31 2026]
+Finished jobid: 46 (Rule: multiqc)
+79 of 87 steps (91%) done
+Removing temporary output /scrubbed/output_hybrid/09.report/multiqc_inputs.
+[Mon Nov  9 21:39:08 2026]
+Finished jobid: 70 (Rule: amrfinderplus)
+80 of 87 steps (92%) done
+Exiting because a job execution failed. Look above for error messages
+Complete log(s): /scrubbed/.snakemake/log/2026-11-09T153549.708700.snakemake.log
+Elapsed time: 6:03:18.891089
+WorkflowError:
+At least one job did not complete successfully.

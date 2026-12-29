@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.py\" --cleanup-script clean_funflux_output.sh", "timeout": 60}]},
+      {"matcher": "Edit|Write", "hooks": [{"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.py\"", "timeout": 60}]}
+    ],
+    "PostToolUse": [
+      {"matcher": "Edit|Write", "hooks": [{"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.py\" --config-reminder", "timeout": 60}]}
+    ]
+  },
+  "permissions": {
+    "deny": ["Bash(clean_funflux_output.sh --run *)", "Bash(./clean_funflux_output.sh --run *)"]
+  }
+}

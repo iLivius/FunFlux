@@ -123,6 +123,11 @@ yourself ([Licensed and external tools](https://iLivius.github.io/FunFlux/gettin
 `--sdm conda` builds each rule's own conda environment on first use, so every other analysis tool
 is provisioned for you. The databases are listed below.
 
+With [Claude Code](https://code.claude.com/docs/en/overview), an assistant can check your setup, write
+the configuration, start the run and explain the results: activate the `snakemake` environment and
+start `claude` inside this repository, where it finds its instructions (`AGENTS.md`). It asks before
+it downloads, starts or changes anything.
+
 For a local run, `--cores N` sets the CPU budget and should take the value of
 `resources.threads`. Do not add `--jobs`/`-j`: for a local run it is another name for `--cores`, and giving both can let
 the jobs use more CPUs than the machine has. See

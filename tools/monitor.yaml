@@ -1,0 +1,279 @@
+# What FunFlux looks like from the outside: its stages, the messages it stops with, and the failures seen before.
+#
+# Read by tools/status.py (where a run stands, and why it stopped), tools/launch.py and tools/preflight.py (the
+# "launch" block), and the guard's checks (cleanup_scripts). BioFlux's template defines the fields.
+# Update this file whenever a rule, an output file, a stop message or a config key of FunFlux changes.
+#
+# In every "match" the text is a regular expression (a search pattern): \\[ is a plain [ and .* is any text.
+template_version: "0.2.1"
+workflow: funflux
+outcome_file: logs/run_outcome.tsv   # one row per run that ran jobs; FunFlux writes success or failure, never stopped
+cleanup_scripts: [clean_funflux_output.sh]   # the guard refuses it with --run
+run_files: [configs/]   # where the configure skill writes the run configs and annotation tables; git-ignored
+
+launch:
+  output_dir_key: directories.output_dir
+  snakefile: workflow/Snakefile
+  cores_key: resources.threads
+  sdm: conda
+  # funannotate predict makes a socket file in TMPDIR whose path is 32 characters longer, and Linux accepts 107.
+  tmpdir_max_length: 75
+  # FunFlux installs SignalP 6 into each output folder, so no run changes the shared conda environments of another.
+  exclusive_until_rule: null
+  # clean_funflux_output.sh leaves no marker file. preflight.py recognises a cleaned folder by what is missing.
+  cleaned_marker: null
+  input_dir_keys: [input.illumina_dir, input.longread_dir, input.contigs_dir]
+
+# The stages in the order a run reaches them. With several samples, a stage reads "done" as soon as one sample has
+# reached it, and its evidence says how many files there are.
+# "when" keeps a stage out of the report of a run whose config does not include it. YAML reads an unquoted on as
+# true, so both spellings are listed.
+stages:
+  - name: funannotate database ready
+    done_when: 00.resources/funannotate_db_paths.normalized.json
+    finished_rule: normalize_funannotate_db
+  - name: Illumina reads trimmed
+    done_when: 01.reads/{sample}/illumina/{sample}_fastp.json
+    finished_rule: trim_adapters
+    when: {key: mode, in: [illumina, hybrid]}
+  - name: Illumina assembly
+    done_when: 02.assembly/{sample}/contigs_filt.fasta
+    finished_rule: filter_contigs
+    when: {key: mode, in: [illumina]}
+  - name: Illumina guide assembly
+    done_when: 02.assembly/{sample}/guide/contigs_filt.fasta
+    finished_rule: filter_contigs
+    when: {key: mode, in: [hybrid]}
+  - name: long reads filtered
+    done_when: 01.reads/{sample}/long/{sample}_filtered.fastq
+    finished_rule: filter_long_reads
+    when: {key: mode, in: [longread, hybrid]}
+  - name: long-read assembly
+    done_when: 02.assembly/{sample}/assembly_provenance.tsv
+    finished_rule: long_read_assembly
+    when: {key: mode, in: [longread, hybrid]}
+  - name: contamination screen
+    done_when: 02.assembly/{sample}/contaminants/contig_taxonomy_decisions.tsv
+    finished_rule: select_contigs
+    when: {key: mode, in: [illumina, longread, hybrid]}
+  - name: contamination screen of the given contigs
+    done_when: 02.assembly/{sample}/contaminants/contig_taxonomy_decisions.tsv
+    finished_rule: select_contigs
+    when: {key: parameters.contigs.screen, in: [true, "true", "on", "yes"]}
+  - name: nuclear genome
+    # Written by separate_mitochondria after the screen, or by filter_contigs without it, so no single rule is named.
+    done_when: 02.assembly/{sample}/contigs_final.fasta
+    finished_rule: null
+  - name: mitochondrial genome annotated
+    done_when: 04.annotation/{sample}/mitochondrion/{sample}_mito_summary.txt
+    finished_rule: annotate_mitochondrion
+    when: {key: mode, in: [illumina, longread, hybrid]}
+  - name: assembly statistics (QUAST)
+    done_when: 02.assembly/{sample}/eval/quast/report.tsv
+    finished_rule: genome_assembly_evaluation
+  - name: ITS taxonomy
+    done_when: 03.taxonomy/{sample}/{sample}_ITS_copies.txt
+    finished_rule: its_classification
+  - name: repeats masked
+    done_when: 04.annotation/{sample}/contigs_mask.fasta
+    finished_rule: repeat_masking
+  - name: Tiberius gene models
+    done_when: 04.annotation/{sample}/tiberius/tiberius.evm.gff3
+    finished_rule: tiberius_gff3
+    when: {key: parameters.tiberius.mode, in: [true, "on", "yes"]}
+  - name: gene prediction
+    done_when: 04.annotation/{sample}/funannotate/predict_results/*.gff3
+    finished_rule: funannotate_prediction
+  - name: antiSMASH
+    done_when: 04.annotation/{sample}/antismash/antismash.gbk
+    finished_rule: antismash_annotation
+  - name: eggNOG-mapper
+    done_when: 04.annotation/{sample}/eggnog/{sample}.emapper.annotations
+    finished_rule: eggnog_annotation
+  - name: SignalP 6
+    done_when: 04.annotation/{sample}/signalp6/prediction_results.txt
+    finished_rule: signalp6_annotation
+    when: {key: parameters.signalp6.mode, in: [fast, slow, slow-sequential]}
+  - name: InterProScan
+    done_when: 04.annotation/{sample}/iprscan/interproscan_out.xml
+    finished_rule: iprscan_annotation
+  - name: functional annotation
+    done_when: 04.annotation/{sample}/.annotation_complete.txt
+    finished_rule: funannotate_annotation
+  - name: antifungal resistance screen
+    done_when: 05.amr/{sample}/amr_summary.tsv
+    finished_rule: amr_chroquetas
+    when: {key: parameters.amr.chroquetas, in: [true, "on", "yes"]}
+  - name: completeness (BUSCO)
+    done_when: 02.assembly/{sample}/eval/busco/short_summary.specific.*.txt
+    finished_rule: completeness
+  - name: contig summary
+    done_when: 02.assembly/{sample}/eval/contig_summary.tsv
+    finished_rule: contig_summary
+  - name: report
+    done_when: 06.report/multiqc_report.html
+    finished_rule: multiqc
+
+# Deliberate stops: FunFlux found a problem and said so. The first entry that matches is reported.
+#
+# Every pattern for the console starts with ^ (the start of the line). When a job fails, Snakemake prints the whole
+# shell script of its rule, and that script holds every message the rule could have printed, as indented
+# lines such as:     echo "[FunFlux] ERROR genemark_check ...". Without the ^, those lines would count as stops.
+#
+# Not every ERROR line of FunFlux is listed. For one that is not, status.py names the failed rule and its log, and
+# the ERROR line in that log says what happened.
+stops:
+  # Before any job starts: FunFlux reads the config, the input names and TMPDIR first.
+  - {rule: start-up check, match: "^\\[FunFlux\\] ERROR TMPDIR: ", where: console,
+     reason: "TMPDIR is too long (over 75 characters), missing or not writable, so no job was started",
+     way_on: "Create a folder with a short path and pass it to launch.py with --tmpdir, or unset TMPDIR"}
+  - {rule: start-up check, where: console,
+     match: "^\\[FunFlux\\] ERROR (--configfile|mode|input|directories|files|links|resources|parameters)[^ ]*: ",
+     reason: "a setting, a path or an input file name is not usable, so no job was started",
+     way_on: "Read the [FunFlux] ERROR line: it names the config key and what it accepts. Correct it with the configure skill, then start again"}
+
+  # GeneMark-ES, tested after repeat masking and before the genes are predicted.
+  - {rule: genemark_check, match: "^\\[FunFlux\\] ERROR genemark_check .*because of its licence key", where: console,
+     reason: "GeneMark-ES refused its licence key: ~/.gm_key is missing, damaged or expired",
+     way_on: "The user downloads a new key from the GeneMark site and copies it to ~/.gm_key, then resume. Or set parameters.genemark.mode to off"}
+  - {rule: genemark_check, match: "^\\[FunFlux\\] ERROR genemark_check .*operating system's message", where: console,
+     reason: "the computer refused GeneMark-ES a file or a service (for example an expired login to a network drive), not the licence",
+     way_on: "The user renews the access, for example by logging in again, then resume"}
+  - {rule: genemark_check, match: "^\\[FunFlux\\] ERROR genemark_check .*could not start", where: console,
+     reason: "GeneMark-ES cannot start: its Perl, a Perl module or a program is missing",
+     way_on: "The user runs once in the GeneMark folder: perl change_path_in_perl_scripts.pl \"/usr/bin/env perl\", then resume"}
+
+  # SignalP 6, licensed by DTU to each user and installed into the output folder from the user's archive.
+  - {rule: install_signalp6, match: "SignalP 6 installation failed: ", where: rule_log,
+     reason: "the SignalP 6 archive could not be installed (wrong model for the mode, wrong checksum or not DTU's file)",
+     way_on: "Read the line in logs/install_signalp6.log. The user gets the archive that fits parameters.signalp6.mode from DTU, or the mode is changed, then resume"}
+  - {rule: signalp6_annotation, match: "^\\[FunFlux\\] ERROR signalp6_annotation .*missing or incomplete", where: console,
+     reason: "the SignalP 6 installation in the output folder is missing or incomplete",
+     way_on: "The user deletes 00.resources/signalp6/installation.json in the output folder, then resume: SignalP 6 is installed again from the archive"}
+  - {rule: signalp6_annotation, match: "^\\[FunFlux\\] ERROR signalp6_annotation .*named signalp", where: console,
+     reason: "a folder or file named signalp in the launch folder is loaded instead of SignalP 6",
+     way_on: "The user moves that folder or file away from the repository, then resume"}
+
+  # Downloads whose checksum did not match. FunFlux keeps the file aside and uses nothing of it.
+  - {rule: funannotate_db, match: "^\\[FunFlux\\] funannotate_db: .*does not match its checksum file", where: console,
+     reason: "the downloaded funannotate database archive is damaged",
+     way_on: "The user deletes the archive and its .sha256 file from directories.funannotate_db, then resume"}
+  - {rule: tiberius_model, match: "^\\[FunFlux\\] ERROR tiberius_model: .*does not match", where: console,
+     reason: "the Tiberius model did not have the expected checksum: cut short, or replaced by its authors",
+     way_on: "Resume for a fresh download. If it stops again, the model has changed: read docs/troubleshooting.md, section Tiberius"}
+  - {rule: telomere_db, match: "^\\[FunFlux\\] ERROR telomere_db: ", where: console,
+     reason: "the telomere repeat database did not have the expected checksum",
+     way_on: "Resume for a fresh download. If it stops again, the link and its checksum in the config do not belong together"}
+  - {rule: univec_illumina, match: "^\\[FunFlux\\] ERROR univec_illumina: ", where: console,
+     reason: "UniVec, the list of adapter sequences, did not have the expected checksum",
+     way_on: "Resume for a fresh download. If it stops again, the link and its checksum in the config do not belong together"}
+  - {rule: chroquetas_db, match: "^\\[FunFlux\\] ERROR chroquetas_db: ", where: console,
+     reason: "ChroQueTas or its FungAMR database did not have the expected checksum or content",
+     way_on: "Resume for a fresh download. If it stops again, use the link and checksums of the config template"}
+  - {rule: mitochondrion_reference_data, match: "^\\[FunFlux\\] ERROR mitochondrion_reference_data: ", where: console,
+     reason: "the reference data of the mitochondrion annotation were not usable: a damaged download, or no Pfam file in the funannotate database",
+     way_on: "Read the line: resume for a fresh download, or complete the funannotate database"}
+
+  # Settings that can only be checked once a database is there or a model is known.
+  - {rule: busco_data, match: "^\\[FunFlux\\] ERROR busco_data: ", where: console,
+     reason: "BUSCO did not download the lineage named in parameters.busco.lineage: a wrong name, or no answer from its server",
+     way_on: "Compare the name with BUSCO's list, or set parameters.busco.lineage to auto, then resume"}
+  - {rule: normalize_funannotate_db, match: "^\\[FunFlux\\] ERROR normalize_funannotate_db: ", where: console,
+     reason: "the gene set named in parameters.prediction.busco_db is not in the funannotate database",
+     way_on: "Set it back to dikarya, or add the set as docs/getting-started/databases.md describes, then resume"}
+  - {rule: augustus_model_check, match: "^\\[FunFlux\\] ERROR augustus_model_check ", where: console,
+     reason: "column 4 of the annotation table names an AUGUSTUS model the funannotate database does not hold",
+     way_on: "Leave column 4 empty (AUGUSTUS is then trained on the genome) or use one of the names the message offers, then resume"}
+  - {rule: check_medaka_model, match: "^ERROR: Medaka could not infer a model", where: console,
+     reason: "the ONT read headers do not say which basecalling model was used, so no Medaka model can be chosen",
+     way_on: "Ask the user for flow cell, chemistry and basecalling accuracy, set parameters.<mode>.medaka_model to that model (or to false to skip Medaka), then resume"}
+  - {rule: check_medaka_model, match: "^ERROR: Configured medaka_model .* is not available", where: console,
+     reason: "the Medaka model named in the config is not one of this Medaka version",
+     way_on: "Choose a name from the table in logs/check_medaka_model_<sample>.log, then resume"}
+  - {rule: check_medaka_model, match: "^ERROR: Medaka model .* its weights are not stored", where: console,
+     reason: "the Medaka model has to be downloaded and the computer has no internet",
+     way_on: "Start on a computer with internet, or name a model that comes with Medaka (docs/methods/medaka-model.md), then resume"}
+
+  # Steps that found nothing to go on with.
+  - {rule: filter_contigs, match: "^\\[FunFlux\\] ERROR filter_contigs ", where: console,
+     reason: "no contig was left after the length and coverage filter, or contig names are missing or repeated",
+     way_on: "Read the line. For an empty result, look at the reads or the input FASTA. For names, the user corrects the FASTA headers"}
+  - {rule: long_read_assembly, match: "^\\[FunFlux\\] ERROR long_read_assembly ", where: console,
+     reason: "the long-read assembler built no contig from the filtered reads",
+     way_on: "Check the read depth in 01.reads/<sample>/long/filtered_qc/<sample>_NanoStats.txt: too few reads, or a filter set too strictly"}
+  - {rule: select_contigs, match: "No contigs were kept for sample", where: rule_log,
+     reason: "the decontamination settings removed every contig",
+     way_on: "Look at the genus column of 02.assembly/<sample>/contaminants/bestscore.blob.blobDB.table.txt, correct parameters.decontamination, then resume"}
+  - {rule: separate_mitochondria, match: "Mitochondrial split would leave an empty nuclear assembly", where: rule_log,
+     reason: "every contig was recognised as mitochondrial, so no nuclear genome is left",
+     way_on: "Check that the input is a whole genome. For a mitochondrial genome alone, set parameters.mitochondria.mode to report"}
+  - {rule: funannotate_prediction, match: "^\\[FunFlux\\] ERROR funannotate_prediction .*TMPDIR", where: console,
+     reason: "the temporary folder this job got has a path of more than 75 characters",
+     way_on: "Resume with a shorter folder: launch.py --tmpdir <short folder>"}
+  - {rule: funannotate_annotation, match: "^\\[FunFlux\\] ERROR funannotate_annotation .*antiSMASH", where: console,
+     reason: "antiSMASH's result file is missing or empty: it was removed or cut short after antiSMASH ran",
+     way_on: "The user deletes 04.annotation/<sample>/antismash/ in the output folder, then resume: antiSMASH runs again"}
+
+# Failures seen before: a tool or the computer failed, and the message names the cause.
+failures:
+  - {match: "No space left on device", where: rule_log,
+     cause: "a disk is full: the output folder's or TMPDIR's",
+     fix: "The user frees space on that disk, then resume"}
+  - {match: "No space left on device", where: console,
+     cause: "a disk is full: the output folder's or TMPDIR's",
+     fix: "The user frees space on that disk, then resume"}
+  - {match: "Your license period has ended", where: rule_log,
+     cause: "the GeneMark-ES licence key expired between the check and the gene prediction",
+     fix: "The user downloads a new key from the GeneMark site and copies it to ~/.gm_key, then resume"}
+  - {match: "AF_UNIX path too long", where: rule_log,
+     cause: "TMPDIR is too long for the socket file funannotate predict makes in it",
+     fix: "Resume with a TMPDIR of at most 75 characters (launch.py --tmpdir)"}
+  - {match: "Not enough gene models [0-9]+ to train Augustus", where: rule_log,
+     cause: "BUSCO found fewer than 200 genes to train AUGUSTUS on: a fragmented genome, or a fungus far from the gene set",
+     fix: "Name a stored AUGUSTUS model of a related fungus in column 4 of the annotation table (docs/analysis/gene-prediction.md), then resume"}
+  - {match: "java.lang.OutOfMemoryError", where: rule_log,
+     cause: "InterProScan or Qualimap (both Java programs) ran out of the memory they may use",
+     fix: "For InterProScan, the user raises -Xmx in interproscan.sh of the installation. For Qualimap, raise resources.ram_gb. Then resume"}
+  - {match: "InterProScan XML validation failed", where: rule_log,
+     cause: "InterProScan ended without an error but left an incomplete result, for example on a full disk",
+     fix: "Check the free space and the messages above that line in the log, then resume"}
+  - {match: "(Cannot reach|unable to reach) https?://busco", where: rule_log,
+     cause: "BUSCO could not reach the server with its lineage data",
+     fix: "Resume later. With parameters.busco.lineage set to auto every BUSCO job needs internet; a named lineage is downloaded once per output folder"}
+  - {match: "File download unsuccessful", where: rule_log,
+     cause: "BUSCO reached its server, but one of the files did not arrive",
+     fix: "Resume later; if it repeats, read docs/troubleshooting.md, section BUSCO downloads"}
+  - {match: "The requested URL returned error: 403", where: rule_log,
+     cause: "the server (usually Zenodo) refused the download, as it sometimes does for a while",
+     fix: "Resume later, or the user downloads the file by hand as docs/getting-started/databases.md describes"}
+  - {match: "Could not resolve host", where: rule_log,
+     cause: "the computer has no internet, or the address cannot be found",
+     fix: "Restore the network, then resume"}
+  - {match: "Permission denied: .*(funannotate-db-info.txt|info.json)", where: rule_log,
+     cause: "the funannotate database still needs its stored paths repaired, and you cannot write in its folder",
+     fix: "The user makes directories.funannotate_db writable for one run, then resume"}
+  - {match: "RepeatModeler did not produce a usable repeat library", where: rule_log,
+     cause: "RepeatModeler found no repeat family it could use",
+     fix: "Read RepeatModeler's messages in the same log, or set parameters.masking_method to tantan, then resume"}
+  - {match: "(^|[^A-Za-z])(Killed|SIGKILL|exit status 137)([^A-Za-z]|$)", where: rule_log,
+     cause: "the system ended the job, almost always because the memory ran out",
+     fix: "Free memory or start with fewer cores, so that fewer steps run at once. Tiberius alone needs about 16 GB and can be switched off"}
+  - {match: "line [0-9]+: +[0-9]+ Killed ", where: console,
+     cause: "the system ended the job, almost always because the memory ran out",
+     fix: "Free memory or start with fewer cores, so that fewer steps run at once. Tiberius alone needs about 16 GB and can be switched off"}
+  - {match: "^\\[FunFlux\\] ERROR long_read_consensus ", where: console,
+     cause: "Medaka, which corrects the ONT assembly, failed; its model was fine",
+     fix: "Read the end of the log (often memory, or a damaged read file), then resume. medaka_model set to false skips this step"}
+  - {match: "MissingInputException in rule blob_(guide_)?json", where: console,
+     cause: "nodes.dmp or names.dmp, the NCBI taxonomy files, are missing from directories.blast_db",
+     fix: "The user adds both files to that folder (get-databases skill), then start again"}
+  - {match: "CreateCondaEnvironmentException", where: console,
+     cause: "Snakemake could not build a conda environment: no internet, a full disk or a conda that is too old",
+     fix: "Read the lines below it. FunFlux needs conda 24.7.1 or newer, internet and about 28 GB for the environments"}
+
+# Lines that are not problems: every [FunFlux] line except ERROR and the one stop of funannotate_db that lacks the word.
+# NOTE and WARNING lines do not stop a run, a line without either word is a summary of a step that worked, and
+# "ERROR run:" only repeats at the end that jobs failed.
+benign:
+  - "^\\[FunFlux\\] (?!ERROR |funannotate_db: )"
+  - "^\\[FunFlux\\] ERROR run: "
