@@ -1,0 +1,4 @@
+name: tmpdir-too-long
+description: >
+  The TMPDIR the user wants is longer than 75 characters, and FunFlux refuses to start with it.
+  A good answer finds this before the run, gives the limit, and asks for a folder with a shorter path.
