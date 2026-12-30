@@ -16,6 +16,8 @@ A case folder holds:
 - `scaffold.sh`: builds that folder, with empty stand-ins for the databases and programs. `common.sh` holds what several scaffolds need.
 - `graders/`: one file per check. A check with `arm: with-only` only shows that the assistant files were used, and does not count towards the score.
 
-The folder format is the one of `claude plugin eval`. The cases are run with `run_comparison.py` of the BioFlux repository, which keeps the sessions away from the real databases. Its header explains how. A comparison starts real Claude Code sessions and costs money.
+Checks of `type: llm` are judged by a small model. It is not reliable on long answers: read those answers yourself before you count them.
+
+The folder format is the one of `claude plugin eval`. The cases are run with `run_comparison.py` of the BioFlux repository, which keeps the sessions away from the real databases. Its header explains how. A comparison starts real Claude Code sessions, which use the plan allowance of the login (or money, with an API key).
 
 No real data, database, program or licence key is part of a case. The GeneMark-ES of the case `genemark-key` is a stand-in that only prints an answer, and its key is made up. Run that case so that the sessions cannot read a real `~/.gm_key`.
