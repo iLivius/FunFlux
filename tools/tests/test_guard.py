@@ -451,9 +451,11 @@ def test_unexpected_input_fails_open(tree, raw):
 
 def test_input_nested_too_deeply_still_fails_open(tree):
     # Task 10c, B2: a RecursionError blocks only inside the checks; one while the hook reads its input is a problem
-    # with that input, which allows the call.
+    # with that input, which allows the call. Python 3.14 goes by the real stack size: with a big one (as on GitHub's
+    # runners) it reads all of this input and finds it unfinished, which allows the call with the other message.
     code, out, err = run_guard("[" * 100000)
-    assert (code, out) == (0, "") and err.startswith("guard: internal error RecursionError(") and err.count("\n") == 1
+    assert (code, out) == (0, "") and err.count("\n") == 1
+    assert err.startswith(("guard: internal error RecursionError(", "guard: the hook input is not JSON"))
 
 
 def test_malformed_machine_facts_keeps_cleanup_protection(tree):
