@@ -1,14 +1,17 @@
 # FunFlux v2.2.0 — ONT adapter trimming (rules/shared/05_ont_adapters.smk): remove the Oxford
-# Nanopore sequencing adapter, and the barcode that follows it, from the ends of ONT reads before
-# Filtlong and the assembler see them.
+# Nanopore sequencing adapter and the barcode block from the ends of ONT reads before Filtlong
+# and the assembler see them.
 #
 # Why. An ONT read starts with the adapter that brought the DNA molecule to the pore, and in a
 # barcoded library the barcode block follows it (native barcoding: AAGGTTAA, the 24 bp barcode,
-# CAGCACCT). Dorado removes both only when it is run by hand (`dorado basecaller`, kit14 kits);
-# reads basecalled live in MinKNOW, or with `dorado duplex`, usually keep them. The assemblers do
-# not remove them either: in the hifiasm assembly of the public Botrytis cinerea B05.10 ONT reads
-# (SRR40741277, about 70 % of them untrimmed), every contig end with a telomere carried about
-# 80 bp of adapter and barcode beyond it. docs/methods/adapter-trimming.md gives the evidence.
+# CAGCACCT). The reads of the rapid barcoding kits show only the first part of the adapter: they
+# start with some 20 to 35 bases read at low quality, and then the barcode block
+# (GCTTGGGTGTTTAACC, the 24 bp barcode, a 50 bp constant sequence). Dorado removes adapter
+# and barcode only when it is run by hand (`dorado basecaller`, kit14 kits); reads basecalled
+# live in MinKNOW, or with `dorado duplex`, usually keep them. The assemblers do not remove them
+# either: in the hifiasm assembly of the public Botrytis cinerea B05.10 ONT reads (SRR40741277,
+# about 70 % of them untrimmed), every contig end with a telomere carried about 80 bp of adapter
+# and barcode beyond it. docs/methods/adapter-trimming.md gives the evidence.
 #
 # Three rules, once per ONT sample. The chain:
 #
@@ -31,8 +34,11 @@
 # What decides the sequence (parameters.<mode>.ont_adapter, read as ONT_ADAPTER_SETTING):
 #   detect (the default) : find_ont_adapter.py works the sequence out from all the reads: the
 #                          adapter, followed by the block that follows it in most reads (a
-#                          barcode and its flanks), or nothing when the reads are already
-#                          trimmed. It compares the reads with the barcodes ONT publishes
+#                          barcode and its flanks); the barcode block alone, when the reads
+#                          show it with no adapter in front (rapid barcoding kits, or an
+#                          adapter removed earlier while the barcode stayed); or nothing, when
+#                          it finds neither.
+#                          It compares the reads with the barcodes ONT publishes
 #                          (ONT_BARCODE_LIST), names the barcode it finds, and in a file that
 #                          holds several barcodes trims each of them. The script's opening text
 #                          explains the method.
@@ -88,6 +94,7 @@ if HAS_LONG_READS and ONT_TRIM_SAMPLES:
     #              console: its summary line and its NOTE, if there is one, or its ERROR line
     #              when it stops (for example on a damaged read file).
     # Produces:    ONT_ADAPTER_SCAN       one row per 10,000 reads: how many start with the
+    #                                     adapter, and how many with a barcode block and no
     #                                     adapter (a batch of trimmed reads in an untrimmed file
     #                                     shows up here);
     #              ONT_ADAPTER_CHOICE     the decision and the numbers behind it;

@@ -104,8 +104,8 @@ flowchart TD
     MD --> OUT
 ```
 
-For ONT samples, fastplong first removes the adapter and the barcode that follows it from the
-read ends ([Adapter trimming](../methods/adapter-trimming.md)). Filtlong filters the reads,
+For ONT samples, fastplong first removes the adapter and the barcode from the read ends
+([Adapter trimming](../methods/adapter-trimming.md)). Filtlong filters the reads,
 hifiasm or Flye assembles them, and the screen examines
 `assembly.fasta` with BLAST, BlobTools and, for the mitochondrion, the assembler's evidence. For
 ONT samples, unless Medaka is off, `check_medaka_model` settles the model on the raw reads before
@@ -150,12 +150,14 @@ jobs, an ONT sample with Medaka 61, and the AMR screen adds 2
 ## Adapter trimming
 
 ONT reads that were not trimmed at basecalling start with the sequencing adapter and, in a barcoded
-library, the barcode. `find_ont_adapter` reads every read and works out the sequence to remove:
-the adapter, followed by the barcode block when most reads share one, or nothing when the reads
-are already trimmed. fastplong then removes exactly that sequence from both read ends, and
-`check_ont_trimming` counts what is left. fastplong never guesses the adapter itself: on fungal
-reads its guess can be the telomere repeat. `ont_adapter: off` switches the step off, and a
-sequence written there is trimmed as given. [Adapter trimming](../methods/adapter-trimming.md)
+library, the barcode; the reads of the rapid barcoding kits show the barcode and only the first
+part of the adapter. `find_ont_adapter` reads every read and works out the sequence to remove:
+the adapter, followed by the barcode block when most reads share one; the barcode block alone
+when it finds no adapter in front of it; or nothing when it finds neither. fastplong then removes
+exactly that sequence from both read ends, and `check_ont_trimming` counts what is left. fastplong
+never guesses the adapter itself: on fungal reads its guess can be the telomere repeat.
+`ont_adapter: off` switches the step off, and a sequence written there is trimmed as given.
+[Adapter trimming](../methods/adapter-trimming.md)
 explains the method, and [Validation on public genomes](../about/validation.md#adapter-trimming)
 shows what it changed in the *Botrytis cinerea* B05.10 runs.
 

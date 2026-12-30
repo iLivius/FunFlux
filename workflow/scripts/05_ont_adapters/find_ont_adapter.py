@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""Find the Oxford Nanopore adapter, and the barcode after it, at the start of ONT reads; check trimmed reads.
+r"""Find the Oxford Nanopore adapter and the barcode block at the start of ONT reads; check trimmed reads.
 
 Why this is needed
 ------------------
@@ -7,9 +7,12 @@ An ONT read starts with the sequencing adapter that brought the DNA molecule to 
 barcoded library the adapter is followed by the barcode and its two short flanking sequences.
 Dorado removes both when it is run by hand (`dorado basecaller`, kit14 kits), but reads basecalled
 live in MinKNOW, or with `dorado duplex`, usually keep them, and nothing in the FASTQ file says
-which. Left in the reads, they end up at the contig ends, just outside the telomere: in the
-hifiasm assembly of the public Botrytis cinerea B05.10 reads (SRR40741277), every contig end with a
-telomere carried about 80 bp of adapter and native barcode beyond it.
+which. The reads of the rapid barcoding kits are a case of their own: they show the barcode and
+its flanks, but only the first part of the adapter, read at low quality (see "A barcode block
+with no adapter in front" below). Left in the reads, these sequences can end up at the contig
+ends, just outside the telomere: in the hifiasm assembly of the public Botrytis cinerea B05.10
+reads (SRR40741277), every contig end with a telomere carried about 80 bp of adapter and native
+barcode beyond it.
 
 fastplong removes such a sequence well when it is told what the sequence is. Left to guess, it
 looks only at the first reads of the file and takes the most common sequence at the read ends,
@@ -19,10 +22,12 @@ script therefore works the sequence out itself, from all the reads, and gives fa
 How the sequence is found (subcommand scan)
 -------------------------------------------
 1. The anchor. The first 150 bp of every read are searched for the 20 bp core of the ONT adapter
-   top strand, TTCGTTCAGTTACGTATTGC. The whole adapter is CCTGTACTTCGTTCAGTTACGTATTGCT; the
-   ligation, native and rapid adapters share it (ONT Chemistry Technical Document, section 15). A
-   read holding the core exactly is "anchored". Reads whose adapter carries a basecalling error in
-   the core are missed, so the share of anchored reads is a lower bound.
+   top strand, TTCGTTCAGTTACGTATTGC. The whole adapter is CCTGTACTTCGTTCAGTTACGTATTGCT; ONT gives
+   it as the top strand of the ligation, native and rapid adapters alike (Chemistry Technical
+   Document, section 15). A read holding the core exactly is "anchored". Reads whose adapter
+   carries a basecalling error in the core are missed, so the share of anchored reads is a lower
+   bound. A read that is not anchored can still start with a barcode block: see "A barcode
+   block with no adapter in front" below.
 2. What follows the adapter. In a barcoded library every anchored read continues with a barcode
    block (native barcoding: AAGGTTAA, the 24 bp barcode, CAGCACCT: 40 bp). In a library without
    barcodes it continues straight into the genome, which differs from read to read. For block
@@ -35,16 +40,18 @@ How the sequence is found (subcommand scan)
    Document (section 14; the rule passes FunFlux's copy, workflow/data/adapters/ont_chtd.fasta).
    A read counts for a barcode when the 24 bases where the barcode belongs differ from it at 3
    positions or fewer. This names the barcode of the sample ("native barcode NB24" on B05.10) and
-   finds every barcode of a file that holds several. The list only sorts the reads by barcode:
-   the block trimmed for each barcode is again the one found in its own reads (step 2 on those
-   reads alone), and the published block is used only when its reads share none. ONT publishes
-   the rapid barcodes only in part, so the block in the reads is the safer source. A kit or
-   barcode that is not in the list is trimmed all the same, as found in the reads.
+   finds every barcode of a file that holds several. Among anchored reads the list only sorts
+   the reads by barcode: the block trimmed for each barcode is again the one found in its own
+   reads (step 2 on those reads alone), and the published block is used only when its reads
+   share none. ONT publishes the rapid barcodes only in part, so the block in the reads is the
+   safer source. A kit or barcode that is not in the list is trimmed all the same, as found in
+   the reads. Reads with no adapter in front are another matter (see "A barcode block with no
+   adapter in front" below).
 4. The decision. fastplong gets the most common sequence with -s, on one line of options, and
    every sequence to trim, in both orientations, in a FASTA file it reads with -a:
    * fewer than 1 % of reads anchored, and fewer than 1 % starting with a barcode block either:
-     the reads are already trimmed (or are not ONT reads). fastplong runs with -A, which copies
-     the reads unchanged.
+     nothing to trim was found. The reads are already trimmed, or are not ONT reads, or carry a
+     sequence this scan does not know. fastplong runs with -A, which copies the reads unchanged.
    * at least 1 % anchored, with published barcodes in the reads (each in at least 1 % of the
      anchored reads, and at least 10 reads): the adapter followed by each barcode's block. With
      two or more barcodes above 10 % a NOTE says so, because such a file may hold several
@@ -55,8 +62,9 @@ How the sequence is found (subcommand scan)
    * at least 1 % anchored, no published barcode: the adapter followed by the block of step 2,
      when there is one, or the adapter alone (a library without barcodes).
    * fewer than 1 % anchored, but at least 1 % of reads start with a native or rapid barcode
-     block with no adapter in front (the adapter was trimmed earlier, the barcode left): each such
-     block found in at least 1 % of the reads.
+     block with no adapter in front (rapid barcoding kits, or an adapter removed earlier while
+     the barcode stayed): each such block found in at least 1 % of the reads, and in at least
+     10. "A barcode block with no adapter in front", below, says how these blocks are found.
    * a sequence written in the configuration (parameters.<mode>.ont_adapter): that sequence.
    fastplong also splits a read where it finds a sequence in the middle (two molecules joined
    into one read). It allows the same share of mismatches there as at the ends, so a short
@@ -69,14 +77,64 @@ How the sequence is found (subcommand scan)
    sequences that are NOT published barcodes, only the part they share is trimmed, with a NOTE:
    those barcodes then stay in the reads, and the contig adapter screen reports them. A block
    with the flanks of a native or rapid barcode around a barcode that is not in the list is
-   trimmed as found, with a NOTE.
+   trimmed as found. When it follows the adapter, a NOTE says so; with no adapter in front, the
+   summary line names it "a barcode not in ONT's published list".
+
+A barcode block with no adapter in front
+----------------------------------------
+Three kinds of reads start with a barcode block and no adapter core:
+* the reads of the rapid barcoding kits. In the public runs looked at so far (kits SQK-RBK004
+  and SQK-RBK114), not one read holds the core, although ONT's document gives the rapid adapter
+  the same top strand. Where a native-barcoded read holds the whole adapter, these reads hold
+  some 20 to 35 bases read at low quality (mean base quality 5 to 10, against 23 to 28 in the
+  barcode). In 20 to 64 % of them, ten or more bases in a row of the adapter can be made out,
+  and these stretches end at about base 20 of its 28: its last 7 bases, and with them the end
+  of the core, do not show. The block follows;
+* reads whose adapter was removed at basecalling while the barcode stayed;
+* reads whose adapter is there but misread in its core (step 1). Where 1 % or more of the reads
+  are anchored, these only raise reads_with_barcode_block_only in the output files: the
+  decision is taken on the anchored reads.
+
+A read that is not anchored counts as starting with a block when one of ONT's published barcodes
+sits in its first 150 bp, with 3 differing bases or fewer (as in step 3), directly behind the
+flank of its kit: AAGGTTAA for a native barcode, GCTTGGGTGTTTAACC for a rapid one. In rapid-kit
+reads the low quality reaches into the flank: in most reads at least one of its first four
+bases differs from the published flank, the bases next to the barcode far less often. So up to a
+quarter of the flank bases may differ (2 of the 8 native, 4 of the 16 rapid). A read that
+begins inside the flank counts when it holds at least half of it; a quarter of the bases it
+holds, rounded down, may then differ. All 24 barcode bases must lie in the first 150 bp, and
+what follows the barcode is not compared. An N counts as a differing base. When two barcodes
+pass with the same number of differing bases, the one found first counts. The read is counted
+for the block as ONT publishes it (40 bp native, 90 bp rapid), and that is the sequence
+trimmed: the flank differs from read to read, so the reads give no single block.
+
+In FunFlux 2.1.0 and 2.2.0 both flanks had to match to the base, and one differing flank base
+hid the block: in the public Klebsiella pneumoniae reads SRR30870266 (kit SQK-RBK004) 7 of
+19,091 reads passed, and the reads were left untrimmed. With this rule 6,286 of them (32.9 %)
+start with a block, all but one with rapid barcode RB11. That is enough: the scan only has to
+name the block, and fastplong, which allows a quarter of the bases to differ, then removes it
+from 18,636 of the reads. Where few reads carry a block the 1 % of step 4 is passed narrowly:
+in the public yeast reads ERR17348184 (Diutina catenulata, kit SQK-RBK114.96) the count rises
+from 14 of 106,395 reads to 3,040, most with RB95 or RB96 (1.4 % and 1.2 % of the reads).
+
+The count is a lower bound, and it can be several times too low: in these two files and two
+more public rapid-kit runs it held 18 to 66 % of the reads with a published barcode in their
+first 150 bp. The others have a flank that differs in more than a quarter of its bases, or a
+missing or an extra base, which a comparison base by base does not follow.
+
+A barcode that ONT does not publish cannot be found this way. Its block still counts when both
+flanks match exactly around any 24 bases (for a rapid block, the flank in front and the first
+16 bp of the 50 bp sequence behind): with no known barcode, the flanks are all there is to go by.
 
 The check (subcommand check)
 ----------------------------
 The reads Filtlong kept from the trimmed reads, the reads the assembler gets, are searched again:
 for the adapter core in their first 150 bp and, when a block was trimmed, for the last 20 bp of
 the most common trimmed sequence. More than 1 % of reads still starting with the adapter prints a
-NOTE; it does not stop the run.
+NOTE; it does not stop the run. Reads in which no adapter was found before trimming (rapid
+barcoding kits) show none after it either, so the NOTE cannot come for them: the count
+reads_with_end_of_trimmed_sequence of the check file is the one that shows a barcode block left
+behind.
 
 Usage (rules find_ont_adapter and check_ont_trimming, workflow/rules/shared/05_ont_adapters.smk):
     python find_ont_adapter.py scan --reads FASTQ --setting detect|SEQUENCE --sample NAME \
@@ -88,7 +146,8 @@ Usage (rules find_ont_adapter and check_ont_trimming, workflow/rules/shared/05_o
                    (check); FASTQ, plain or gzip-compressed (.gz)
   --setting        detect, or the sequence written in parameters.<mode>.ont_adapter
   --barcode-list   ONT's published barcodes (workflow/data/adapters/ont_chtd.fasta); without it,
-                   no barcode is named and step 4 never trims several barcodes
+                   no barcode is named, step 4 never trims several barcodes after the adapter,
+                   and a block with no adapter in front is found between exact flanks only
   --out-scan       one row per 10,000 reads: how many start with the adapter, and how many with
                    a barcode block and no adapter; a batch of trimmed reads in an otherwise
                    untrimmed file shows up here
@@ -127,9 +186,11 @@ ADAPTER_TAIL_AFTER_CORE = len(ADAPTER) - (ADAPTER.index(ADAPTER_CORE) + len(ADAP
 
 # The flanks around the barcodes (ONT Chemistry Technical Document, section 14). Native:
 # AAGGTTAA, 24 bp barcode, CAGCACCT (40 bp). Rapid: GCTTGGGTGTTTAACC, 24 bp barcode, then a 50 bp
-# constant sequence (90 bp). The two patterns find a barcode block with no adapter in front; for
-# the rapid block only the first 16 bp of the 50 bp sequence are required, and the whole 50 bp
-# are added to the sequence to trim.
+# constant sequence (90 bp). The two patterns find a barcode block with no adapter in front
+# whatever its 24 bases are, so also around a barcode ONT does not publish; for the rapid block
+# only the first 16 bp of the 50 bp sequence are required, and the whole 50 bp are added to the
+# sequence to trim. A published barcode is found by find_barcode_block(), which does not need
+# the flank to be exact.
 NATIVE_BLOCK = re.compile(r"AAGGTTAA[ACGT]{24}CAGCACCT")
 RAPID_TAIL = "GTTTTCGCATTTATCGTGAAACGCTTTCGCGTTTTTCGTGCGCCGCTTCA"
 RAPID_BLOCK = re.compile(r"GCTTGGGTGTTTAACC[ACGT]{24}" + RAPID_TAIL[:16])
@@ -137,6 +198,8 @@ RAPID_BLOCK = re.compile(r"GCTTGGGTGTTTAACC[ACGT]{24}" + RAPID_TAIL[:16])
 # the 16 bp rapid flank.
 BARCODE_LENGTH = 24
 BARCODE_START = {"native": 8, "rapid": 16}
+# The flank in front of the barcode in each kind of block, for find_barcode_block().
+BARCODE_FLANK = {"native": "AAGGTTAA", "rapid": "GCTTGGGTGTTTAACC"}
 
 START_WINDOW = 150            # bp at the read start searched for the adapter or a block
 BLOCK_LENGTHS = range(8, 121, 4)
@@ -146,6 +209,8 @@ SECOND_BLOCK_SHARE = 0.10     # a second block this common means several barcode
 MIN_BARCODE_SHARE = 0.01      # share of anchored reads a published barcode needs to be trimmed
 MIN_BARCODE_READS = 10        # ... and at least this many reads
 MAX_BARCODE_MISMATCHES = 3    # positions in which a read's barcode may differ from the published one
+MAX_FLANK_MISMATCH_SHARE = 0.25   # share of the flank bases in front of a barcode that may differ
+MIN_FLANK_SHARE = 0.5         # share of the flank that a read beginning inside it must still hold
 MIN_SPLIT_LENGTH = 50         # shorter sequences are trimmed at the ends only
 MAX_TANDEM_UNIT = 10          # a block repeating a unit this short or shorter is refused
 STORED_FOLLOWERS = 100_000    # how many "what follows the adapter" sequences are kept for steps 2-3
@@ -227,8 +292,8 @@ def read_barcode_list(path):
                ONT_rapid_barcode_RB01 ... RB96 (GCTTGGGTGTTTAACC, barcode, 50 bp sequence); the
                adapter records in the same file are skipped.
     Produces:  a list of dicts, one per barcode: name (NB24), kind (native or rapid), block (the
-               barcode with its flanks, the sequence that follows the adapter in a read) and
-               barcode (the 24 bp alone).
+               barcode with its flanks: what follows the adapter in a read, and what a read with
+               no adapter in front is counted for) and barcode (the 24 bp alone).
     Used by:   scan().
     """
     barcodes = []
@@ -315,8 +380,8 @@ def count_barcodes(followers, barcodes):
 def name_block(block, barcodes):
     """Name the published barcode a block holds, for example "native barcode NB24", or return "".
 
-    Takes in:  a barcode block as found in the reads (native: AAGGTTAA, barcode, CAGCACCT; rapid:
-               GCTTGGGTGTTTAACC, barcode, 50 bp sequence) and the list of read_barcode_list().
+    Takes in:  a barcode block as read_the_reads() counted it (native: AAGGTTAA, barcode, CAGCACCT;
+               rapid: GCTTGGGTGTTTAACC, barcode, 50 bp sequence) and the list of read_barcode_list().
     Does:      tells the kind of block from its flanks first, and then compares the 24 bases where
                the barcode of that kind sits with the barcodes of that kind only (up to
                MAX_BARCODE_MISMATCHES differences). The kind must come first: ONT uses the same 24 bp
@@ -341,6 +406,90 @@ def name_block(block, barcodes):
 def looks_like_barcode_block(block):
     """True if the block carries the flanks of a native or rapid barcode around 24 bases."""
     return bool(NATIVE_BLOCK.search(block) or RAPID_BLOCK.search(block))
+
+
+# ======================================================================
+# A PUBLISHED BARCODE WITH NO ADAPTER IN FRONT
+# ======================================================================
+
+def index_barcode_pieces(barcodes):
+    """Cut every published barcode into four pieces of 6 bp, for find_barcode_block().
+
+    Takes in:  barcodes, the list of read_barcode_list().
+    Does:      puts every piece into a table, under its own 6 bases. A barcode can sit anywhere
+               in the first START_WINDOW bp of a read, and comparing every position of every
+               read with all 192 barcodes would be far too slow; looking 6 bases up in the table
+               is quick (the whole search adds 14 seconds to the scan of the 315,000 B05.10
+               reads).
+    Produces:  a dict: 6 bp piece -> list of (where the piece starts in its barcode, the barcode).
+               Empty without a list.
+    Used by:   read_the_reads(), once per read file.
+    """
+    piece_length = BARCODE_LENGTH // 4
+    by_piece = collections.defaultdict(list)
+    for barcode in barcodes:
+        sequence = barcode["barcode"]
+        for offset in range(0, BARCODE_LENGTH, piece_length):
+            piece = sequence[offset:offset + piece_length]
+            by_piece[piece].append((offset, barcode))
+    return by_piece
+
+
+def find_barcode_block(read_start, by_piece):
+    """Find a published barcode behind its flank at the start of a read; a few bases may differ.
+
+    Takes in:  read_start, the first START_WINDOW bp of a read without the adapter core;
+               by_piece, the table of index_barcode_pieces().
+    Does:      takes the 6 bases that begin at each position of the read start, one position
+               after the other, and looks them up in the table. Where they are a piece of a
+               barcode, they say where the whole barcode would have to begin, and two tests
+               follow there:
+               * the barcode: the 24 bases may differ from it at MAX_BARCODE_MISMATCHES positions
+                 or fewer. A barcode within that limit keeps at least one of its four pieces
+                 unchanged, so the table misses none (as in count_barcodes());
+               * the flank of the barcode's kit, right in front of it: at most
+                 MAX_FLANK_MISMATCH_SHARE of its bases may differ. When the read begins inside
+                 the flank, only the flank bases that the read holds are compared, and they
+                 must be at least MIN_FLANK_SHARE of the flank.
+               What follows the barcode is not compared. The flank also tells the kit where ONT
+               uses one 24 bp sequence for a native and a rapid barcode (RB13-RB96 equal
+               NB13-NB96): the native flank and the last 8 bases of the rapid flank differ at
+               every position, so only one of the two can pass.
+    Produces:  the barcode (a dict of read_barcode_list()) that passes both tests with the
+               fewest differing barcode bases, or None. Of two that are read equally well, the
+               one found first.
+    Used by:   read_the_reads().
+    """
+    piece_length = BARCODE_LENGTH // 4
+    best = None
+    # Start one above the limit: the one test "fewer differences than the best so far" then also
+    # turns down a barcode with more than MAX_BARCODE_MISMATCHES differences.
+    best_mismatches = MAX_BARCODE_MISMATCHES + 1
+    for piece_start in range(len(read_start) - piece_length + 1):
+        piece = read_start[piece_start:piece_start + piece_length]
+        for offset, barcode in by_piece.get(piece, ()):
+            # Where the whole barcode would begin, and whether it fits into the read start.
+            barcode_start = piece_start - offset
+            if barcode_start < 0 or barcode_start + BARCODE_LENGTH > len(read_start):
+                continue
+            # Test 1, the barcode.
+            barcode_in_read = read_start[barcode_start:barcode_start + BARCODE_LENGTH]
+            barcode_mismatches = mismatches(barcode_in_read, barcode["barcode"])
+            if barcode_mismatches >= best_mismatches:
+                continue
+            # Test 2, the flank: as many of its last bases as fit between the read start and
+            # the barcode, compared with the bases the read holds there.
+            flank = BARCODE_FLANK[barcode["kind"]]
+            flank_bases = min(len(flank), barcode_start)
+            if flank_bases < MIN_FLANK_SHARE * len(flank):
+                continue
+            flank_in_read = read_start[barcode_start - flank_bases:barcode_start]
+            flank_expected = flank[len(flank) - flank_bases:]
+            if mismatches(flank_in_read, flank_expected) > MAX_FLANK_MISMATCH_SHARE * flank_bases:
+                continue
+            best = barcode
+            best_mismatches = barcode_mismatches
+    return best
 
 
 # ======================================================================
@@ -437,20 +586,24 @@ def write_sequences(path, sample, sequences):
 # THE TWO SUBCOMMANDS
 # ======================================================================
 
-def read_the_reads(path):
+def read_the_reads(path, barcodes):
     """Read every read once and collect what the decision needs (steps 1 and 2).
 
-    Takes in:  path, the raw ONT reads.
+    Takes in:  path, the raw ONT reads; barcodes, the list of read_barcode_list().
     Does:      for every read, looks for the adapter core in the first START_WINDOW bp (an
                anchored read) and, if it is not there, for a native or rapid barcode block. The
                sequence after the adapter of an anchored read goes into a sample of at most
                STORED_FOLLOWERS sequences drawn evenly from the whole file (reservoir sampling
                with a fixed seed, so that every run gives the same result); the barcode blocks
-               without adapter are counted.
+               without adapter are counted. A published barcode behind its flank
+               (find_barcode_block(), a few bases may differ) counts for the block as ONT
+               publishes it; any other block must match one of the two exact patterns and counts
+               as found.
     Produces:  a dict: reads, anchored, block_only (counts), followers (the sample), block_counts
                (Counter of barcode blocks without adapter) and rows (the --out-scan rows).
     Used by:   scan().
     """
+    by_piece = index_barcode_pieces(barcodes)
     sampler = random.Random(20261109)
     found = {"reads": 0, "anchored": 0, "block_only": 0, "followers": [],
              "block_counts": collections.Counter(), "rows": []}
@@ -475,16 +628,25 @@ def read_the_reads(path):
                 if slot < STORED_FOLLOWERS:
                     found["followers"][slot] = follower
         else:
+            # No adapter. A published barcode behind its flank counts for its published block;
+            # failing that, a block that matches one of the two exact patterns counts as found.
+            barcode = find_barcode_block(start, by_piece)
             native = NATIVE_BLOCK.search(start)
             rapid = RAPID_BLOCK.search(start)
-            if native:
-                found["block_only"] += 1
-                row_block_only += 1
-                found["block_counts"][native.group(0)] += 1
+            if barcode:
+                block = barcode["block"]
+            elif native:
+                block = native.group(0)
             elif rapid:
+                # The pattern holds only the first 16 bp of the 50 bp sequence after the
+                # barcode: the whole 50 bp take their place.
+                block = rapid.group(0)[:-16] + RAPID_TAIL
+            else:
+                block = ""
+            if block:
                 found["block_only"] += 1
                 row_block_only += 1
-                found["block_counts"][rapid.group(0)[:-16] + RAPID_TAIL] += 1
+                found["block_counts"][block] += 1
         if row_reads == READS_PER_ROW:
             found["rows"].append((found["reads"] - row_reads + 1, found["reads"], row_reads, row_anchored, row_block_only))
             row_reads = row_anchored = row_block_only = 0
@@ -511,7 +673,7 @@ def scan(args):
             sys.exit(f"[FunFlux] ERROR find_ont_adapter {args.sample}: the given sequence is not A, C, G, T only: {args.setting!r}")
 
     barcodes = read_barcode_list(args.barcode_list)
-    found = read_the_reads(args.reads)
+    found = read_the_reads(args.reads, barcodes)
     reads = found["reads"]
     followers = found["followers"]
     anchored_share = found["anchored"] / reads if reads else 0.0

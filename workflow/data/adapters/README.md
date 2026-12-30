@@ -13,3 +13,7 @@ trimmed, the sequence that was trimmed (rule find_ont_adapter).
 
 Every FASTA header names its source. The native barcodes were read from the document's table,
 and its forward and reverse columns were checked to be reverse complements of each other.
+
+Rule find_ont_adapter (`workflow/rules/shared/05_ont_adapters.smk`) reads `ont_chtd.fasta` too:
+it names the barcode of a sample from the native and rapid barcode records, and it uses them to
+recognise a barcode block that stands at the start of a read with no adapter in front.

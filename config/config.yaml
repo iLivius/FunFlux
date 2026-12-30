@@ -594,11 +594,13 @@ parameters:
                                #   false (also no, off, 0, none, or null in quotes) = skip Medaka; empty or
                                #   an unquoted null = auto. PacBio samples never use Medaka.
     medaka_model_fallback_auto: false   # true: if a NAMED model is not valid, work it out as auto does instead of stopping
-    ont_adapter: detect        # ONT samples only: remove the ONT sequencing adapter, and the barcode that follows
-                               #   it, from the read ends with fastplong before Filtlong (docs/methods/adapter-trimming.md).
-                               #   detect: FunFlux works the sequence out from the reads, or leaves reads that
-                               #   are already trimmed alone. off: no trimming (FunFlux v2.0.0). Or the sequence
-                               #   to trim, 20 to 200 bases of A, C, G, T. PacBio samples are never trimmed.
+    ont_adapter: detect        # ONT samples only: remove the ONT sequencing adapter and the barcode from the
+                               #   read ends with fastplong before Filtlong (docs/methods/adapter-trimming.md).
+                               #   detect: FunFlux works the sequence out from the reads (the adapter, with the
+                               #   barcode after it in a barcoded library, or the barcode alone as in reads of
+                               #   the rapid barcoding kits) and leaves the reads as they are when it finds
+                               #   neither. off: no trimming (FunFlux v2.0.0). Or the sequence to trim, 20 to
+                               #   200 bases of A, C, G, T. PacBio samples are never trimmed.
     filtlong:                  # which long reads are kept before assembly (sized for ONT; provisional for
                                #   HiFi, see docs/modes/longread.md)
       min_length: 1000         #   discard reads shorter than this (bp). Allowed: a whole number, 1 or more.

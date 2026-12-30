@@ -917,20 +917,20 @@ FILTERED_LONG         = READS_LONG_DIR + "/{sample}_filtered.fastq"   # Filtlong
 NANOPLOT_RAW_DIR      = READS_LONG_DIR + "/raw_qc"
 NANOPLOT_FILTERED_DIR = READS_LONG_DIR + "/filtered_qc"
 # ONT reads only, unless parameters.<mode>.ont_adapter is off (rules/shared/05_ont_adapters.smk).
-# Rule find_ont_adapter reads the raw reads and decides which sequence (the ONT adapter, with the
-# barcode block that follows it) fastplong removes; rule trim_ont_adapters writes the trimmed
+# Rule find_ont_adapter reads the raw reads and decides which sequence (the ONT adapter, the
+# barcode block, or both) fastplong removes; rule trim_ont_adapters writes the trimmed
 # reads, which Filtlong reads instead of the raw ones (filtlong_input, section 13); rule
 # check_ont_trimming counts the adapters left. The sequence file also goes to the contig adapter
 # screen (rule blast_adapters), the choice and check files to its report (rule screen_adapters).
 READS_ADAPTER_DIR     = READS_LONG_DIR + "/adapters"
-ONT_ADAPTER_SCAN      = READS_ADAPTER_DIR + "/{sample}_adapter_scan.tsv"       # reads with the adapter, per 10,000 reads
+ONT_ADAPTER_SCAN      = READS_ADAPTER_DIR + "/{sample}_adapter_scan.tsv"       # reads with the adapter, or with a barcode block alone, per 10,000 reads
 ONT_ADAPTER_CHOICE    = READS_ADAPTER_DIR + "/{sample}_adapter_choice.tsv"     # the decision and the numbers behind it
 ONT_FASTPLONG_OPTIONS = READS_ADAPTER_DIR + "/{sample}_fastplong_options.txt"  # one line: -s <sequence> ..., or -A
 ONT_ADAPTER_SEQUENCE  = READS_ADAPTER_DIR + "/{sample}_adapter_sequence.fasta" # the trimmed sequence, or an empty file
 TRIMMED_LONG          = READS_LONG_DIR + "/{sample}_trimmed.fastq.gz"         # fastplong output (temporary)
 FASTPLONG_JSON        = READS_ADAPTER_DIR + "/{sample}_fastplong.json"         # fastplong's numbers
 FASTPLONG_HTML        = READS_ADAPTER_DIR + "/{sample}_fastplong.html"         # the same as a page for people
-ONT_ADAPTER_CHECK     = READS_ADAPTER_DIR + "/{sample}_adapter_check.tsv"      # reads still carrying the adapter
+ONT_ADAPTER_CHECK     = READS_ADAPTER_DIR + "/{sample}_adapter_check.tsv"      # reads still carrying the adapter, or the end of the trimmed sequence
 # hybrid only: the Illumina read pairs that map to the clean Illumina guide
 # assembly (rule map_sel_contigs in rules/hybrid/25_guide.smk writes them). Filtlong
 # uses them to score the long reads, Polypolish uses them to correct the final
@@ -1421,8 +1421,8 @@ ADAPTER_SCREEN_SCRIPT   = os.path.join(SCRIPTS_DIR, "25_contig_summary", "adapte
 # workflow/data/adapters/README.md says where each comes from): ONT's adapters and barcodes from
 # its Chemistry Technical Document, and the PacBio and MGI adapters of NCBI UniVec.
 # ONT_BARCODE_LIST, the first of them, also goes to rule find_ont_adapter (05_ont_adapters.smk),
-# which names the barcodes it finds in the reads from it and trims every barcode of a file that
-# holds several.
+# which uses it to name the barcodes in the reads, to trim every barcode of a file that holds
+# several, and to find a barcode block with no adapter in front (rapid barcoding kits).
 ONT_BARCODE_LIST = os.path.join(WORKFLOW_DIR, "data", "adapters", "ont_chtd.fasta")
 ADAPTER_LIST_FILES = [
     ONT_BARCODE_LIST,
@@ -3148,8 +3148,8 @@ if HAS_LONG_READS:
         FILTLONG_TARGET_ARG = "--target_bases " + FILTLONG_TARGET_BASES
 
     # ── ONT adapter trimming (rules/shared/05_ont_adapters.smk; docs/methods/adapter-trimming.md) ──
-    # Before Filtlong, fastplong removes the ONT sequencing adapter, and the barcode block that
-    # follows it, from the ends of the ONT reads. PacBio HiFi reads are never trimmed.
+    # Before Filtlong, fastplong removes the ONT sequencing adapter and the barcode block from
+    # the ends of the ONT reads. PacBio HiFi reads are never trimmed.
     #   detect (default; also a missing or empty key, an unquoted null, or true) : rule
     #                 find_ont_adapter works the sequence out from the reads, or decides that
     #                 there is nothing to trim.
