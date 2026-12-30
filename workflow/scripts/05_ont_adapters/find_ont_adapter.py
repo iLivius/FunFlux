@@ -64,7 +64,11 @@ How the sequence is found (subcommand scan)
    * fewer than 1 % anchored, but at least 1 % of reads start with a native or rapid barcode
      block with no adapter in front (rapid barcoding kits, or an adapter removed earlier while
      the barcode stayed): each such block found in at least 1 % of the reads, and in at least
-     10. "A barcode block with no adapter in front", below, says how these blocks are found.
+     10. Two or more of them, each in at least 10 % of the reads that start with a block, get
+     the same NOTE as behind the adapter. When no single block is in enough reads, nothing is
+     trimmed (-A); a NOTE and the choice file then name the three most common published
+     barcodes, so that reads carrying barcodes are not reported as "none found". "A barcode
+     block with no adapter in front", below, says how these blocks are found.
    * a sequence written in the configuration (parameters.<mode>.ont_adapter): that sequence.
    fastplong also splits a read where it finds a sequence in the middle (two molecules joined
    into one read). It allows the same share of mismatches there as at the ends, so a short
@@ -130,11 +134,12 @@ The check (subcommand check)
 ----------------------------
 The reads Filtlong kept from the trimmed reads, the reads the assembler gets, are searched again:
 for the adapter core in their first 150 bp and, when a block was trimmed, for the last 20 bp of
-the most common trimmed sequence. More than 1 % of reads still starting with the adapter prints a
-NOTE; it does not stop the run. Reads in which no adapter was found before trimming (rapid
-barcoding kits) show none after it either, so the NOTE cannot come for them: the count
-reads_with_end_of_trimmed_sequence of the check file is the one that shows a barcode block left
-behind.
+the most common trimmed sequence. The console line gives both counts. More than 1 % of reads
+still starting with the adapter prints a NOTE; it does not stop the run. Reads in which no
+adapter was found before trimming (rapid barcoding kits) show none after it either, so for them
+the second count (reads_with_end_of_trimmed_sequence in the check file) is the one that shows a
+barcode block left behind. Above 1 % it prints a NOTE of its own, unless the NOTE on the adapter
+is printed already.
 
 Usage (rules find_ont_adapter and check_ont_trimming, workflow/rules/shared/05_ont_adapters.smk):
     python find_ont_adapter.py scan --reads FASTQ --setting detect|SEQUENCE --sample NAME \
@@ -387,7 +392,8 @@ def name_block(block, barcodes):
                MAX_BARCODE_MISMATCHES differences). The kind must come first: ONT uses the same 24 bp
                sequences for many native and rapid barcodes (RB13-RB96 equal NB13-NB96), and only
                the flanks tell them apart.
-    Used by:   scan(), for the barcode blocks found with no adapter in front.
+    Used by:   scan() and most_common_barcodes(), for the barcode blocks found with no adapter in
+               front.
     """
     if NATIVE_BLOCK.match(block):
         kind = "native"
@@ -401,6 +407,30 @@ def name_block(block, barcodes):
         if barcode["kind"] == kind and mismatches(piece, barcode["barcode"]) <= MAX_BARCODE_MISMATCHES:
             return f"{kind} barcode {barcode['name']}"
     return ""
+
+
+def most_common_barcodes(block_counts, barcodes, reads):
+    """Name the three most common published barcodes among the blocks with no adapter in front.
+
+    Takes in:  block_counts, the Counter of read_the_reads() (barcode block -> the reads that
+               start with it); barcodes, the list of read_barcode_list(); reads, the number of
+               reads in the file.
+    Does:      goes through the blocks, the most common first, and keeps the first three that
+               hold a published barcode (name_block()).
+    Produces:  a list of texts, each the name of a barcode and its share of all reads, for
+               example "RB10 0.62 %". Two decimals, because these barcodes are rare: with one,
+               many of them would read 0.0 %. Empty when no block holds a published barcode.
+    Used by:   scan(), when reads start with barcode blocks but no block is in enough reads to
+               be trimmed.
+    """
+    texts = []
+    for block, count in block_counts.most_common():
+        label = name_block(block, barcodes)
+        if label:
+            texts.append(f"{label.split()[-1]} {100 * count / reads:.2f} %")
+        if len(texts) == 3:
+            break
+    return texts
 
 
 def looks_like_barcode_block(block):
@@ -696,6 +726,9 @@ def scan(args):
     # NOTEs for the console.
     to_trim = []
     notes = []
+    # What the summary line says when nothing is trimmed. The branch for barcode blocks with no
+    # adapter, below, replaces it when blocks were seen but none of them is trimmed.
+    nothing_summary = "nothing (no adapter found in the reads)"
     if given:
         to_trim = [(given, "the sequence given in the configuration")]
     elif anchored_share >= MIN_READ_SHARE and present:
@@ -743,16 +776,50 @@ def scan(args):
         # Barcode blocks with no adapter in front: each block found in at least 1 % of the reads.
         # The barcodes reported are then these, counted over all reads (no read has the adapter).
         named = []
+        # The trimmed blocks that are also common among the reads that start with a block (at
+        # least SECOND_BLOCK_SHARE of them), for the NOTE on several barcodes in one file.
+        common = []
         for found_block, count in found["block_counts"].most_common():
             if count >= MIN_BARCODE_READS and count / reads >= MIN_READ_SHARE:
                 label = name_block(found_block, barcodes)
                 if label:
-                    named.append(f"{label.split()[-1]} {100 * count / reads:.1f} % of all reads, no adapter")
+                    short_name = label.split()[-1]
+                    named.append(f"{short_name} {100 * count / reads:.1f} % of all reads, no adapter")
                 else:
                     label = "a barcode not in ONT's published list"
+                    short_name = "an unnamed barcode"
                 to_trim.append((found_block, f"{label}, with no adapter in front"))
+                share_of_block_reads = count / found["block_only"]
+                if share_of_block_reads >= SECOND_BLOCK_SHARE:
+                    common.append(f"{short_name} {100 * share_of_block_reads:.1f} %")
         if named:
             barcodes_text = ", ".join(named)
+        if len(common) >= 2:
+            # As behind the adapter: two or more common barcodes may be two or more samples.
+            notes.append(
+                f"the reads carry {len(common)} barcodes with no adapter in front, each in at least "
+                f"{SECOND_BLOCK_SHARE:.0%} of the reads that start with a barcode block "
+                f"({', '.join(common)}); all of them are trimmed. If they are different samples, "
+                "demultiplex the reads and run each sample on its own."
+            )
+        if not to_trim:
+            # Reads start with barcode blocks, but no single block is in enough of them, so
+            # nothing is trimmed: the blocks are spread over several barcodes, as in reads that
+            # were trimmed before, or fewer than MIN_BARCODE_READS reads carry one. The choice
+            # file, the report and a NOTE then name the most common published barcodes, so that
+            # none of them says "none found" of reads that carry barcodes.
+            seen = most_common_barcodes(found["block_counts"], barcodes, reads)
+            seen_text = ""
+            if seen:
+                barcodes_text = ", ".join(seen) + " of all reads, no adapter, not trimmed"
+                seen_text = f" (the most common published barcodes: {', '.join(seen)} of all reads)"
+            nothing_summary = "nothing (no adapter found, and no barcode block in enough reads)"
+            notes.append(
+                f"{found['block_only']:,} reads ({100 * block_only_share:.2f} %) start with a barcode "
+                f"block and no adapter, but no single block is in at least {MIN_BARCODE_READS} reads and "
+                f"{MIN_READ_SHARE:.0%} of the reads, so none is trimmed{seen_text}. If the sample carries "
+                "one of these barcodes, write its block into parameters.<mode>.ont_adapter to trim it."
+            )
 
     # The fastplong options: -s with the most common sequence (fastplong searches the read end
     # for its reverse complement), and --disable_chimera_splitting when any sequence to trim is
@@ -774,7 +841,7 @@ def scan(args):
         main_sequence = ""
         options = "-A"
         splitting = "off"
-        summary = "nothing (no adapter found in the reads)"
+        summary = nothing_summary
 
     with open(args.out_scan, "w") as out:
         out.write("first_read\tlast_read\treads\treads_with_adapter\treads_with_barcode_block_only\n")
@@ -816,8 +883,9 @@ def check(args):
     Does:      counts the reads with the adapter core in their first START_WINDOW bp and, when
                the most common trimmed sequence was longer than the adapter, the reads with its
                last CHECK_TAIL_LENGTH bp there (barcode left behind).
-    Produces:  args.out, "name<TAB>value" lines; a [FunFlux] NOTE when more than MIN_READ_SHARE
-               of the reads still start with the adapter.
+    Produces:  args.out, "name<TAB>value" lines; one [FunFlux] line with the counts; a [FunFlux]
+               NOTE when more than MIN_READ_SHARE of the reads still start with the adapter or,
+               failing that, with the end of the trimmed sequence.
     Used by:   main().
     """
     choice = read_key_values(args.choice)
@@ -847,15 +915,32 @@ def check(args):
         ("reads_with_end_of_trimmed_sequence", with_tail if tail else "NA"),
         ("percent_with_end_of_trimmed_sequence", f"{100 * tail_share:.2f}" if tail else "NA"),
     ])
+    # The console line gives the second count too, when there is one. Reads that show no adapter
+    # before trimming (rapid barcoding kits) show none after it either, so for them the first
+    # count is 0 whatever fastplong did: only the second can tell that the block was left behind.
+    tail_text = ""
+    if tail:
+        tail_text = (
+            f", and {with_tail:,} ({100 * tail_share:.2f} %) with the last {CHECK_TAIL_LENGTH} bp of the "
+            "trimmed sequence"
+        )
     print(
         f"[FunFlux] check_ont_trimming {args.sample}: after fastplong and Filtlong, {with_adapter:,} of "
-        f"{reads:,} reads ({100 * adapter_share:.2f} %) still start with the ONT adapter."
+        f"{reads:,} reads ({100 * adapter_share:.2f} %) still start with the ONT adapter{tail_text}."
     )
+    # One NOTE at most: the one on the adapter already sends the reader to the adapter screen.
     if adapter_share > MIN_READ_SHARE:
         print(
             f"[FunFlux] NOTE check_ont_trimming {args.sample}: more than {MIN_READ_SHARE:.0%} of the reads "
             "kept after trimming still start with the ONT adapter. The adapter may differ from the one FunFlux searched "
             "for; the contig adapter screen shows whether it reached the assembly."
+        )
+    elif tail_share > MIN_READ_SHARE:
+        print(
+            f"[FunFlux] NOTE check_ont_trimming {args.sample}: more than {MIN_READ_SHARE:.0%} of the reads "
+            f"kept after trimming still start with the last {CHECK_TAIL_LENGTH} bp of the trimmed "
+            "sequence, so fastplong did not remove it from them; the contig adapter screen shows whether "
+            "it reached the assembly."
         )
 
 

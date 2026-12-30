@@ -25,8 +25,8 @@
 #
 #   {sample}_ont.fastq.gz
 #     --find_ont_adapter, --trim_ont_adapters--> {sample}_trimmed.fastq.gz (TRIMMED_LONG,
-#       temporary; rules/shared/05_ont_adapters.smk): the ONT adapter and the barcode after it
-#       removed from the read ends (unless parameters.hybrid.ont_adapter is off)
+#       temporary; rules/shared/05_ont_adapters.smk): the ONT adapter, the barcode block, or
+#       both removed from the read ends (unless parameters.hybrid.ont_adapter is off)
 #   {sample}_trimmed.fastq.gz  + {sample}_selected_R1.fastq, _R2  (SEL_R1/R2, rule map_sel_contigs
 #                                                                 in rules/hybrid/25_guide.smk)
 #     --filter_long_reads (Filtlong -1 -2 [--trim --split N] ...)--> {sample}_filtered.fastq  (FILTERED_LONG, kept)

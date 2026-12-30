@@ -240,8 +240,8 @@ if HAS_LONG_READS and ONT_TRIM_SAMPLES:
     #              These are also the reads the assembler gets.
     # Does:        python find_ont_adapter.py check: counts the reads that still start with the
     #              adapter and, when a barcode block was trimmed, with the end of the trimmed
-    #              sequence. More than 1 % of reads still starting with the adapter prints a NOTE
-    #              on the console; it does not stop the run. As in find_ont_adapter, the end of
+    #              sequence. Either count above 1 % of the reads prints a NOTE on the console
+    #              (one NOTE at most); it does not stop the run. As in find_ont_adapter, the end of
     #              the command copies the script's [FunFlux] lines to the console, the ERROR line
     #              of a failed check included.
     # Produces:    ONT_ADAPTER_CHECK, "name<TAB>value" lines, kept.

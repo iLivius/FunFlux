@@ -17,8 +17,8 @@
 #
 #   {sample}_ont.fastq.gz (or _pacbio; plain .fastq is accepted too)
 #     [ONT only: --find_ont_adapter, --trim_ont_adapters--> {sample}_trimmed.fastq.gz
-#      (TRIMMED_LONG, temporary; rules/shared/05_ont_adapters.smk): the ONT adapter and the
-#      barcode after it removed from the read ends]
+#      (TRIMMED_LONG, temporary; rules/shared/05_ont_adapters.smk): the ONT adapter, the
+#      barcode block, or both removed from the read ends]
 #     --filter_long_reads--> {sample}_filtered.fastq  (FILTERED_LONG, kept)
 #       --> rule long_read_assembly (20_assembly.smk): the reads the genome is built from
 #       --> rule map_contigs (shared/10_decontam.smk): the reads aligned back to the draft,

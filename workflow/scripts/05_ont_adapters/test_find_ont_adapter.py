@@ -33,6 +33,15 @@ The promises these tests pin down:
   * a block with no adapter in front is trimmed when it is found in at least 1 % of the reads
     and in at least 10 reads, each barcode on its own: two rapid barcodes above 1 % are both
     trimmed, the more common one first, and a rare one beside a common one is left;
+  * two or more trimmed barcodes with no adapter in front get the same NOTE as behind the
+    adapter when each holds at least 10 % of the reads that start with a block (the reads of
+    untrimmed blocks count in that total); a barcode that ONT does not publish counts too, as
+    "an unnamed barcode"; a rare second one is trimmed without a NOTE;
+  * when at least 1 % of the reads start with a barcode block but no block is in enough reads,
+    nothing is trimmed: the summary line says so, and the choice file and a NOTE name the three
+    most common published barcodes (blocks around a barcode that ONT does not publish are
+    passed over); with fewer than 1 % there is no NOTE, and every text is that of reads with
+    no block;
   * where the adapter decides, reads whose adapter is misread add to the count of blocks with no
     adapter in front and change nothing else;
   * a block around a barcode that ONT does not publish needs exact flanks, and is trimmed as
@@ -41,7 +50,9 @@ The promises these tests pin down:
   * the scan table counts the reads with the adapter, and those with a block and no adapter,
     row by row;
   * a sequence given in the configuration is used as it is;
-  * the check counts the reads that still start with the adapter, with a NOTE above 1 %.
+  * the check counts the reads that still start with the adapter and, when the trimmed sequence
+    is longer than the adapter, those that still hold its last 20 bp in their first 150 bp (a
+    count of 0 is printed too); either count above 1 % gives a NOTE, one NOTE at most.
 
 Every test writes made-up reads to pytest's temporary folder (tmp_path). The genome parts of
 the reads are random sequence from a seeded generator, so every run sees the same reads. The
@@ -358,10 +369,11 @@ def test_without_the_list_a_block_without_adapter_needs_exact_flanks(tmp_path):
     assert options == "-A"
 
 
-def test_two_rapid_barcodes_without_adapter_are_both_trimmed(tmp_path):
+def test_two_rapid_barcodes_without_adapter_are_both_trimmed(tmp_path, capsys):
     # As in the public yeast reads ERR17348184: two rapid barcodes in one file, each in more than
     # 1 % of the reads. Here the first four flank bases differ from the published flank in
-    # every read that carries one.
+    # every read that carries one. Both barcodes are common among the reads that start with a
+    # block (60 % and 40 %), so the file may hold two samples: a NOTE says so.
     generator = random.Random(25)
     barcodes = {b["name"]: b for b in foa.read_barcode_list(BARCODE_LIST)}
     rb95_block = barcodes["RB95"]["block"]
@@ -381,6 +393,26 @@ def test_two_rapid_barcodes_without_adapter_are_both_trimmed(tmp_path):
     for block in (rb95_block, rb96_block):
         assert block in construct_fasta
         assert foa.reverse_complement(block) in construct_fasta
+    printed = capsys.readouterr().out
+    assert (
+        "NOTE find_ont_adapter S1: the reads carry 2 barcodes with no adapter in front, each in at least 10% "
+        "of the reads that start with a barcode block (RB95 60.0 %, RB96 40.0 %); all of them are trimmed."
+    ) in printed
+    assert "demultiplex the reads" in printed
+    assert "demultiplex the reads" in choice["note"]
+
+
+def test_an_unpublished_barcode_counts_for_the_note_as_an_unnamed_barcode(tmp_path):
+    # A block around a barcode ONT does not publish (30 reads) beside RB05 (20 reads): both are
+    # trimmed and both are common, and the NOTE shows the first as "an unnamed barcode".
+    generator = random.Random(42)
+    reads = [genome(generator, 25) + UNKNOWN_RAPID_BLOCK + genome(generator, 300) for _ in range(30)]
+    reads += [genome(generator, 25) + RB05_BLOCK + genome(generator, 300) for _ in range(20)]
+    reads += [genome(generator, 300) for _ in range(950)]
+    choice, _, _ = run_scan(tmp_path, write_fastq(tmp_path / "reads.fastq", reads))
+    assert choice["trimmed_sequences"] == "2"
+    assert "the reads carry 2 barcodes with no adapter in front" in choice["note"]
+    assert "(an unnamed barcode 60.0 %, RB05 40.0 %)" in choice["note"]
 
 
 def test_blocks_behind_a_misread_adapter_change_the_count_and_not_the_decision(tmp_path):
@@ -483,10 +515,11 @@ def test_fewer_than_ten_reads_with_a_block_are_not_enough(tmp_path):
         assert options == expected
 
 
-def test_a_rare_barcode_without_adapter_is_left_beside_a_common_one(tmp_path):
+def test_a_rare_barcode_without_adapter_is_left_beside_a_common_one(tmp_path, capsys):
     # As in the public yeast reads ERR17348184, where a third barcode sits in 0.14 % of the reads:
     # every block needs 1 % of the reads on its own. RB95 in 30 of 2,000 reads (1.5 %) is trimmed,
-    # RB94 in 12 of 2,000 (0.6 %) is not, although more than 10 reads carry it.
+    # RB94 in 12 of 2,000 (0.6 %) is not, although more than 10 reads carry it. No NOTE on
+    # several barcodes either: it counts the trimmed barcodes only, and one was trimmed.
     generator = random.Random(35)
     barcodes = {b["name"]: b for b in foa.read_barcode_list(BARCODE_LIST)}
     rb95_block = barcodes["RB95"]["block"]
@@ -499,6 +532,183 @@ def test_a_rare_barcode_without_adapter_is_left_beside_a_common_one(tmp_path):
     assert options == "-s " + rb95_block
     assert choice["trimmed_sequences"] == "1"
     assert choice["published_barcodes"] == "RB95 1.5 % of all reads, no adapter"
+    assert "NOTE" not in capsys.readouterr().out
+
+
+def test_a_rare_second_barcode_without_adapter_is_trimmed_without_a_note(tmp_path, capsys):
+    # RB95 in 200 of 2,000 reads and RB96 in 20: 1 % of the reads, so RB96 is trimmed too. But it
+    # holds only 9 % of the 220 reads that start with a block, below the 10 % that make a
+    # barcode common: as behind the adapter, such a barcode is usually a few reads of a
+    # neighbouring sample, and no NOTE is printed.
+    generator = random.Random(36)
+    barcodes = {b["name"]: b for b in foa.read_barcode_list(BARCODE_LIST)}
+    rb95_block = barcodes["RB95"]["block"]
+    rb96_block = barcodes["RB96"]["block"]
+    reads = [genome(generator, 25) + rb95_block + genome(generator, 300) for _ in range(200)]
+    reads += [genome(generator, 25) + rb96_block + genome(generator, 300) for _ in range(20)]
+    reads += [genome(generator, 300) for _ in range(1780)]
+    choice, options, construct_fasta = run_scan(tmp_path, write_fastq(tmp_path / "reads.fastq", reads))
+    assert options == "-s " + rb95_block
+    assert choice["trimmed_sequences"] == "2"
+    assert rb96_block in construct_fasta
+    assert choice["note"] == "none"
+    assert "NOTE" not in capsys.readouterr().out
+
+
+def test_a_second_barcode_at_exactly_ten_percent_gets_the_note(tmp_path):
+    # RB95 in 90 of 1,000 reads and RB96 in 10. RB96 sits exactly on all three lines: 10 reads,
+    # 1 % of the reads (so it is trimmed) and 10 % of the 100 reads that start with a block
+    # (so it is common, "at least 10 %"): the NOTE is printed.
+    generator = random.Random(41)
+    barcodes = {b["name"]: b for b in foa.read_barcode_list(BARCODE_LIST)}
+    reads = [genome(generator, 25) + barcodes["RB95"]["block"] + genome(generator, 300) for _ in range(90)]
+    reads += [genome(generator, 25) + barcodes["RB96"]["block"] + genome(generator, 300) for _ in range(10)]
+    reads += [genome(generator, 300) for _ in range(900)]
+    choice, _, _ = run_scan(tmp_path, write_fastq(tmp_path / "reads.fastq", reads))
+    assert choice["trimmed_sequences"] == "2"
+    assert "(RB95 90.0 %, RB96 10.0 %); all of them are trimmed." in choice["note"]
+
+
+def test_three_trimmed_barcodes_of_which_two_are_common(tmp_path):
+    # RB01 in 100, RB02 in 80, RB03 in 20 and RB04 in 10 of 2,000 reads. The first three reach
+    # 1 % of the reads and are trimmed; RB04 (0.5 %) is not. The shares are taken over all 210
+    # reads that start with a block, the untrimmed RB04 included: RB03 holds 9.5 % of them and
+    # is not common, so the NOTE counts 2 barcodes although 3 are trimmed.
+    generator = random.Random(43)
+    barcodes = {b["name"]: b for b in foa.read_barcode_list(BARCODE_LIST)}
+    reads = []
+    for name, carriers in (("RB01", 100), ("RB02", 80), ("RB03", 20), ("RB04", 10)):
+        reads += [genome(generator, 25) + barcodes[name]["block"] + genome(generator, 200) for _ in range(carriers)]
+    reads += [genome(generator, 200) for _ in range(1790)]
+    choice, _, _ = run_scan(tmp_path, write_fastq(tmp_path / "reads.fastq", reads))
+    assert choice["trimmed_sequences"] == "3"
+    assert "the reads carry 2 barcodes with no adapter in front" in choice["note"]
+    assert "(RB01 47.6 %, RB02 38.1 %); all of them are trimmed." in choice["note"]
+
+
+def test_blocks_that_are_not_trimmed_are_named_all_the_same(tmp_path, capsys):
+    # As in rapid-kit reads that were trimmed before: 70 of 4,000 reads (1.75 %) start with a
+    # barcode block and no adapter, spread over four rapid barcodes, in 30, 20, 12 and 8 reads.
+    # None reaches 1 % of the reads on its own, so nothing is trimmed (-A). The summary says so,
+    # and the choice file and a NOTE name the three most common barcodes all the same, with
+    # their shares of all reads; otherwise the choice file would say "none found" of reads that
+    # carry barcodes.
+    generator = random.Random(38)
+    barcodes = {b["name"]: b for b in foa.read_barcode_list(BARCODE_LIST)}
+    reads = []
+    for name, carriers in (("RB01", 30), ("RB02", 20), ("RB03", 12), ("RB04", 8)):
+        block = barcodes[name]["block"]
+        reads += [genome(generator, 25) + block + genome(generator, 200) for _ in range(carriers)]
+    reads += [genome(generator, 200) for _ in range(3930)]
+    choice, options, construct_fasta = run_scan(tmp_path, write_fastq(tmp_path / "reads.fastq", reads))
+    assert options == "-A"
+    assert construct_fasta == ""
+    assert choice["reads_with_barcode_block_only"] == "70"
+    assert choice["published_barcodes"] == "RB01 0.75 %, RB02 0.50 %, RB03 0.30 % of all reads, no adapter, not trimmed"
+    assert choice["summary"] == "nothing (no adapter found, and no barcode block in enough reads)"
+    printed = capsys.readouterr().out
+    assert "NOTE find_ont_adapter S1: 70 reads (1.75 %) start with a barcode block and no adapter" in printed
+    assert "(the most common published barcodes: RB01 0.75 %, RB02 0.50 %, RB03 0.30 % of all reads)" in printed
+    assert "write its block into parameters.<mode>.ont_adapter" in choice["note"]
+    # With no block at all there is no NOTE: the choice file says "none found", and the summary
+    # that no adapter was found in the reads.
+    reads = [genome(generator, 200) for _ in range(300)]
+    choice, options, _ = run_scan(tmp_path, write_fastq(tmp_path / "reads.fastq", reads))
+    assert options == "-A"
+    assert choice["published_barcodes"] == "none found"
+    assert choice["summary"] == "nothing (no adapter found in the reads)"
+    assert "NOTE" not in capsys.readouterr().out
+
+
+def test_a_block_in_fewer_than_ten_reads_is_named_and_not_trimmed(tmp_path, capsys):
+    # 9 of 300 reads (3 %) start with the NB24 block: more than 1 % of the reads, but fewer than
+    # 10 reads, so nothing is trimmed. The NOTE therefore names both parts of the line a block
+    # must pass, and the barcode. Without the published list no barcode can be named: the choice
+    # file keeps "none found", and the NOTE gives the number of reads alone.
+    generator = random.Random(39)
+    reads = [genome(generator, 12) + NB24_BLOCK + genome(generator, 400) for _ in range(9)]
+    reads += [genome(generator, 400) for _ in range(291)]
+    reads_path = write_fastq(tmp_path / "reads.fastq", reads)
+    choice, options, _ = run_scan(tmp_path, reads_path)
+    assert options == "-A"
+    assert choice["published_barcodes"] == "NB24 3.00 % of all reads, no adapter, not trimmed"
+    printed = capsys.readouterr().out
+    assert "9 reads (3.00 %) start with a barcode block and no adapter" in printed
+    assert "no single block is in at least 10 reads and 1% of the reads, so none is trimmed" in printed
+    assert "(the most common published barcodes: NB24 3.00 % of all reads)" in printed
+    choice, options, _ = run_scan(tmp_path, reads_path, barcode_list="")
+    assert options == "-A"
+    assert choice["published_barcodes"] == "none found"
+    assert choice["summary"] == "nothing (no adapter found, and no barcode block in enough reads)"
+    assert "so none is trimmed. If the sample carries" in capsys.readouterr().out
+
+
+def test_a_thousand_reads_with_a_block_are_written_with_a_comma(tmp_path, capsys):
+    # 112 different blocks around barcodes that ONT does not publish, each in 9 of 1,200 reads:
+    # 1,008 reads start with a block, but no block is in 10 reads, so nothing is trimmed. No
+    # block holds a published barcode, so the NOTE names none; it writes the number of reads
+    # with a comma between the thousands, as the summary line does.
+    generator = random.Random(49)
+    reads = []
+    for _ in range(112):
+        block = "AAGGTTAA" + genome(generator, 24) + "CAGCACCT"
+        reads += [genome(generator, 4) + block + genome(generator, 100) for _ in range(9)]
+    reads += [genome(generator, 100) for _ in range(192)]
+    choice, options, _ = run_scan(tmp_path, write_fastq(tmp_path / "reads.fastq", reads))
+    assert options == "-A"
+    assert choice["published_barcodes"] == "none found"
+    printed = capsys.readouterr().out
+    assert "NOTE find_ont_adapter S1: 1,008 reads (84.00 %) start with a barcode block and no adapter" in printed
+    assert "so none is trimmed. If the sample carries" in printed
+
+
+def test_a_trimmed_unpublished_block_gets_no_note(tmp_path, capsys):
+    # One block around a barcode ONT does not publish, in every read: it is trimmed, so the
+    # NOTE "none is trimmed" must not come, although no published barcode was trimmed.
+    generator = random.Random(44)
+    reads = [genome(generator, 4) + UNKNOWN_BLOCK_1 + genome(generator, 400) for _ in range(300)]
+    choice, options, _ = run_scan(tmp_path, write_fastq(tmp_path / "reads.fastq", reads))
+    assert options == "-s " + UNKNOWN_BLOCK_1 + " --disable_chimera_splitting"
+    assert choice["note"] == "none"
+    assert "NOTE" not in capsys.readouterr().out
+
+
+def test_unpublished_blocks_are_passed_over_when_the_barcodes_are_named(tmp_path):
+    # Nothing is trimmed: a block around a barcode that ONT does not publish in 9 of 1,000
+    # reads, RB01 in 3, RB02 in 5, RB03 in 4. The three names are the three most common
+    # published barcodes, the most common first (not in the order of the file or of the
+    # names): the first block, although the most common of all, has no name to give and takes
+    # none of the three places.
+    generator = random.Random(45)
+    barcodes = {b["name"]: b for b in foa.read_barcode_list(BARCODE_LIST)}
+    reads = [genome(generator, 4) + UNKNOWN_BLOCK_1 + genome(generator, 200) for _ in range(9)]
+    for name, carriers in (("RB01", 3), ("RB02", 5), ("RB03", 4)):
+        reads += [genome(generator, 25) + barcodes[name]["block"] + genome(generator, 200) for _ in range(carriers)]
+    reads += [genome(generator, 200) for _ in range(979)]
+    choice, options, _ = run_scan(tmp_path, write_fastq(tmp_path / "reads.fastq", reads))
+    assert options == "-A"
+    assert choice["published_barcodes"] == "RB02 0.50 %, RB03 0.40 %, RB01 0.30 % of all reads, no adapter, not trimmed"
+
+
+def test_blocks_in_fewer_than_one_percent_of_the_reads_change_no_text(tmp_path, capsys):
+    # 30 of 4,000 reads (0.75 %) start with a barcode block and no adapter, 18 with RB01 and 12
+    # with RB02. Fewer than 1 % of the reads start with a block at all, so nothing to trim was
+    # found: fastplong gets -A, there is no NOTE, and the choice file and the summary read as
+    # for reads with no block. The choice file still counts the 30 reads.
+    generator = random.Random(46)
+    barcodes = {b["name"]: b for b in foa.read_barcode_list(BARCODE_LIST)}
+    reads = []
+    for name, carriers in (("RB01", 18), ("RB02", 12)):
+        block = barcodes[name]["block"]
+        reads += [genome(generator, 25) + block + genome(generator, 200) for _ in range(carriers)]
+    reads += [genome(generator, 200) for _ in range(3970)]
+    choice, options, _ = run_scan(tmp_path, write_fastq(tmp_path / "reads.fastq", reads))
+    assert options == "-A"
+    assert choice["reads_with_barcode_block_only"] == "30"
+    assert choice["published_barcodes"] == "none found"
+    assert choice["summary"] == "nothing (no adapter found in the reads)"
+    assert choice["note"] == "none"
+    assert "NOTE" not in capsys.readouterr().out
 
 
 # ── Other inputs, and the scan table ──
@@ -671,7 +881,10 @@ def test_the_check_counts_reads_that_still_carry_the_adapter(tmp_path, capsys):
     assert result["reads"] == "100"
     assert result["reads_with_adapter"] == "5"
     assert result["reads_with_end_of_trimmed_sequence"] == "5"
-    assert "NOTE" in capsys.readouterr().out
+    # Both counts are above 1 %, and one NOTE is enough: the one on the adapter.
+    printed = capsys.readouterr().out
+    assert printed.count("NOTE") == 1
+    assert "still start with the ONT adapter. The adapter may differ" in printed
 
 
 def test_the_check_is_quiet_when_the_reads_are_clean(tmp_path, capsys):
@@ -684,4 +897,77 @@ def test_the_check_is_quiet_when_the_reads_are_clean(tmp_path, capsys):
     result = foa.read_key_values(out)
     assert result["reads_with_adapter"] == "0"
     assert result["reads_with_end_of_trimmed_sequence"] == "NA"
-    assert "NOTE" not in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert "NOTE" not in printed
+    # Nothing was trimmed, so the line has no second count to give.
+    assert printed.rstrip().endswith("0 of 100 reads (0.00 %) still start with the ONT adapter.")
+
+
+def test_the_check_counts_a_barcode_block_left_behind(tmp_path, capsys):
+    # Rapid-kit reads show no adapter before or after trimming, so the first count stays 0 and
+    # the NOTE on the adapter cannot come. The second count is the one that tells: the reads
+    # that still hold the last 20 bp of the trimmed block in their first 150 bp. With 5 of 100
+    # reads it is above 1 % and gives a NOTE; with 1 of 100 the count is printed and no NOTE.
+    generator = random.Random(40)
+    choice_path = tmp_path / "choice.tsv"
+    foa.write_key_values(choice_path, [("trimmed_sequence", RB05_BLOCK)])
+    out = tmp_path / "check.tsv"
+    for left_behind, note_expected in ((5, True), (1, False)):
+        reads = [genome(generator, 300) for _ in range(100 - left_behind)]
+        reads += [genome(generator, 25) + RB05_BLOCK + genome(generator, 300) for _ in range(left_behind)]
+        reads_path = write_fastq(tmp_path / "trimmed.fastq", reads)
+        foa.main(["check", "--reads", reads_path, "--choice", str(choice_path), "--sample", "S1", "--out", str(out)])
+        result = foa.read_key_values(out)
+        assert result["reads_with_adapter"] == "0"
+        assert result["reads_with_end_of_trimmed_sequence"] == str(left_behind)
+        printed = capsys.readouterr().out
+        assert (
+            f"0 of 100 reads (0.00 %) still start with the ONT adapter, and {left_behind} ({left_behind}.00 %) "
+            "with the last 20 bp of the trimmed sequence."
+        ) in printed
+        assert ("NOTE" in printed) == note_expected
+        if note_expected:
+            assert (
+                "NOTE check_ont_trimming S1: more than 1% of the reads kept after trimming still start with the "
+                "last 20 bp of the trimmed sequence, so fastplong did not remove it"
+            ) in printed
+
+
+def test_the_check_gives_the_second_count_only_when_a_block_was_trimmed(tmp_path, capsys):
+    # Clean reads. After a block was trimmed the line still gives the second count, as 0; after
+    # the adapter alone was trimmed there is no second count, in the line or in the file.
+    generator = random.Random(47)
+    reads_path = write_fastq(tmp_path / "trimmed.fastq", [genome(generator, 300) for _ in range(100)])
+    choice_path = tmp_path / "choice.tsv"
+    out = tmp_path / "check.tsv"
+    foa.write_key_values(choice_path, [("trimmed_sequence", RB05_BLOCK)])
+    foa.main(["check", "--reads", reads_path, "--choice", str(choice_path), "--sample", "S1", "--out", str(out)])
+    assert capsys.readouterr().out.rstrip().endswith(
+        "still start with the ONT adapter, and 0 (0.00 %) with the last 20 bp of the trimmed sequence."
+    )
+    foa.write_key_values(choice_path, [("trimmed_sequence", ADAPTER)])
+    foa.main(["check", "--reads", reads_path, "--choice", str(choice_path), "--sample", "S1", "--out", str(out)])
+    assert capsys.readouterr().out.rstrip().endswith("0 of 100 reads (0.00 %) still start with the ONT adapter.")
+    result = foa.read_key_values(out)
+    assert result["reads_with_end_of_trimmed_sequence"] == "NA"
+    assert result["percent_with_end_of_trimmed_sequence"] == "NA"
+
+
+def test_the_check_counts_the_end_of_the_trimmed_sequence_at_the_read_start_only(tmp_path, capsys):
+    # 2,000 reads after rapid barcode RB05 was trimmed. 1,200 start with the last 30 bp of its
+    # block (the front of the block is gone): they are counted. 300 start with the first 30 bp
+    # of the block, and 300 hold the whole block behind their first 150 bp: they are not.
+    generator = random.Random(48)
+    reads = [RB05_BLOCK[-30:] + genome(generator, 60) for _ in range(1200)]
+    reads += [RB05_BLOCK[:30] + genome(generator, 60) for _ in range(300)]
+    reads += [genome(generator, 160) + RB05_BLOCK + genome(generator, 20) for _ in range(300)]
+    reads += [genome(generator, 60) for _ in range(200)]
+    choice_path = tmp_path / "choice.tsv"
+    out = tmp_path / "check.tsv"
+    foa.write_key_values(choice_path, [("trimmed_sequence", RB05_BLOCK)])
+    reads_path = write_fastq(tmp_path / "trimmed.fastq", reads)
+    foa.main(["check", "--reads", reads_path, "--choice", str(choice_path), "--sample", "S1", "--out", str(out)])
+    assert foa.read_key_values(out)["reads_with_end_of_trimmed_sequence"] == "1200"
+    assert (
+        "0 of 2,000 reads (0.00 %) still start with the ONT adapter, and 1,200 (60.00 %) with the last 20 bp"
+    ) in capsys.readouterr().out

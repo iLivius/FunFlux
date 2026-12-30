@@ -99,8 +99,10 @@ B05.10 file this took about two minutes.
       adapter alone (a library without barcodes).
     - When the adapter is not found but at least 1 % of reads start with a native or rapid
       barcode block, each block found in at least 1 % of the reads is trimmed
-      ([A barcode block with no adapter](#a-barcode-block-with-no-adapter)). No NOTE is printed
-      when two or more blocks are trimmed: the summary line on the console names each barcode.
+      ([A barcode block with no adapter](#a-barcode-block-with-no-adapter)). Two or more
+      trimmed blocks, each in at least 10 % of the reads that start with a block, get the same
+      NOTE. When no block is found in enough reads, nothing is trimmed, and a NOTE names the
+      most common published barcodes, three at most ([Limits](#limits)).
 
     Besides its 1 %, a barcode needs at least 10 reads to be trimmed. A block that is a short
     tandem repeat is never added. Behind the adapter, a block with barcode flanks around a barcode
@@ -165,13 +167,14 @@ everything outside it. FunFlux adds:
 | `-Q -L` | fastplong's quality and length filters stay off: Filtlong, the next step, is the read filter of the workflow |
 | `--disable_chimera_splitting`, when a sequence to trim is shorter than 50 bp | fastplong also cuts a read where it finds the sequence in the middle (a chimeric read). With the 28 bp adapter alone, that split 1,041 B05.10 reads, and 1,001 of them were not chimeric; with the 68 bp adapter and barcode it split 72, and the 57 of them that could be checked were all genuine joins |
 
-Rule `check_ont_trimming` then counts the reads that still start with the adapter, among the reads
-kept after fastplong and Filtlong (the reads the assembler gets). Above 1 % it prints a NOTE; the
-run goes on. Reads in which no adapter was found before trimming, such as those of the rapid
-barcoding kits, show none after it either. For them, read `reads_with_end_of_trimmed_sequence`
-in `{sample}_adapter_check.tsv`: the reads that still hold the last 20 bases of the most common
-trimmed sequence in their first 150 bp. The 20 bases must match exactly, so this count is a
-lower bound too.
+Rule `check_ont_trimming` then counts, among the reads kept after fastplong and Filtlong (the
+reads the assembler gets), those that still start with the adapter and, when a barcode block was
+trimmed, those that still hold the last 20 bases of the most common trimmed sequence in their
+first 150 bp. The console line gives both counts, and either of them above 1 % prints a NOTE;
+the run goes on. Reads in which no adapter was found before trimming, such as those of the rapid
+barcoding kits, show none after it either: for them the second count
+(`reads_with_end_of_trimmed_sequence` in `{sample}_adapter_check.tsv`) is the one that tells.
+The 20 bases must match exactly, so this count is a lower bound too.
 
 fastplong's own guess of the adapter is never used. fastplong guesses from the first reads of the
 file only, and takes the most common sequence at the read ends. In fungal reads that can be the
@@ -362,9 +365,12 @@ finished, and it was not compared.
 
 - **The 1 % threshold applies to each barcode, and the count is a lower bound.** In the yeast
   file the two barcodes reached 1.4 % and 1.2 %. When the barcode reads of a file are spread over
-  several barcodes, each can stay below 1 %, and the file is left as it is;
-  `reads_with_barcode_block_only` in `{sample}_adapter_choice.tsv` gives their total. To trim
-  such a file, write the block of the sample's barcode into `ont_adapter`: the 90 bp of its
+  several barcodes, each can stay below 1 %, and the file is left as it is. When these reads
+  are together at least 1 % of all reads, a NOTE on the console gives their number and the
+  most common published barcodes, three at most, and `{sample}_adapter_choice.tsv` and the
+  report list those barcodes as `not trimmed`. Below 1 % there is no NOTE and no such entry;
+  `reads_with_barcode_block_only` in `{sample}_adapter_choice.tsv` still gives their number. To
+  trim such a file, write the block of the sample's barcode into `ont_adapter`: the 90 bp of its
   record in `workflow/data/adapters/ont_chtd.fasta`, for example `ONT_rapid_barcode_RB95` for
   barcode 95.
 - **fastplong does not find every block.** In the two runs that carried the kit's sequence, 2 to
