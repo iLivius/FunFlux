@@ -656,6 +656,30 @@ def test_summary_counts_each_advisory_kind_on_its_own_line(tmp_path, monkeypatch
 
 
 # =============================================================================
+# 1k. A folder whose name begins with a full stop is not a repository folder
+# =============================================================================
+
+
+def test_hidden_folder_is_not_read_as_a_repository_path(tmp_path, monkeypatch):
+    """In '~/.config/bioflux' the folder is .config in the user's home folder (a
+    hidden folder: its name begins with a full stop). Before the fix it failed as
+    the repository path 'config/bioflux'. A repository path on the same line is
+    still checked, and so is one written with './' in front."""
+    page = (
+        "The machine file is in `~/.config/bioflux`, the template is "
+        "config/missing.yaml.\n"                                          # line 1
+        "\n"
+        "Seen from the repository folder: ./docs/missing.md.\n"            # line 3
+    )
+    repo = make_repository(tmp_path, monkeypatch, {"docs/page.md": page})
+    problems, rule_typos, unknown_globals, shell_comments = run_check(repo)
+    assert problems == [
+        "docs/page.md:1: path does not exist: config/missing.yaml",
+        "docs/page.md:3: path does not exist: docs/missing.md",
+    ]
+
+
+# =============================================================================
 # 2. A real broken reference is still reported
 # =============================================================================
 

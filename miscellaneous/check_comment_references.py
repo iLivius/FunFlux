@@ -19,7 +19,9 @@
           - path templates and web addresses are left alone;
           - the summary says what each count holds.
       * A rule made with "use rule <rule> as <name>" counts as defined, as a rule made
-        with "rule <name>:" does.)
+        with "rule <name>:" does.
+      * A name right after a full stop is not read as a repository path: in
+        ~/.config/bioflux the folder is .config in the user's home folder.)
 
 WHY THIS EXISTS
     Comments go out of date without anyone noticing. A rule gets renamed, a stage
@@ -180,9 +182,11 @@ RULE_REFERENCE = re.compile(r"\brules?\s+([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b")
 # end in a letter, digit or underscore, so a full stop after it is not taken as part of
 # it. It stops at a { or a *: in "config/config_{mode}.yaml" the match is
 # "config/config_", which check() then recognises as the start of a template (see
-# is_path_template).
+# is_path_template). "(?<!\.)" means "not right after a full stop": in
+# "~/.config/bioflux" the folder is .config in the user's home folder (a hidden folder,
+# whose name begins with a full stop), not config/ of this repository.
 PATH_REFERENCE = re.compile(
-    r"\b((?:workflow|config|docs|miscellaneous)/[A-Za-z0-9_./-]*[A-Za-z0-9_])"
+    r"(?<!\.)\b((?:workflow|config|docs|miscellaneous)/[A-Za-z0-9_./-]*[A-Za-z0-9_])"
 )
 
 # A path written from inside workflow/, the way the rule files and
