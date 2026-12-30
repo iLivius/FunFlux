@@ -33,7 +33,8 @@ What comes out
 --------------
   --out      one row per locus: contig, contig length, start and end (1-based, inclusive),
              distance to the nearer contig end, position (end or internal), the longest hit
-             and its identity, and the adapters that matched. A header line alone when nothing
+             and its identity, and the adapters that matched: the one with the longest match
+             first, at most five by name, the others counted. A header line alone when nothing
              was found. Rule contig_summary reads it for its adapter column.
   --out-mqc  one row per sample for the Adapters table of the MultiQC report: for a trimmed ONT
              sample, the share of reads that started with the adapter before and after trimming,
@@ -134,7 +135,9 @@ def merge_loci(hits, contig_lengths):
     Takes in:  the kept hits and the contig lengths.
     Does:      sorts the hits by contig (in assembly order) and start, and joins a hit to the
                locus before it when it starts at most MERGE_GAP bp after that locus ends. A
-               locus is an end locus when any of its hits is an end hit.
+               locus is an end locus when any of its hits is an end hit. The adapter records
+               that matched a locus are listed by the length of their longest hit there, the
+               longest first: the first MAX_NAMES by name, the others as a number.
     Produces:  a list of loci (dicts with the LOCUS_COLUMNS).
     Used by:   main().
     """
@@ -151,7 +154,9 @@ def merge_loci(hits, contig_lengths):
             if hit["length"] > locus["longest_hit"]:
                 locus["longest_hit"] = hit["length"]
                 locus["identity"] = hit["identity"]
-            locus["names"].add(hit["name"])
+            # Remember the longest hit of every adapter record, for the order of the names.
+            longest_so_far = locus["longest_by_name"].get(hit["name"], 0)
+            locus["longest_by_name"][hit["name"]] = max(longest_so_far, hit["length"])
         else:
             loci.append({
                 "contig": hit["contig"],
@@ -162,10 +167,17 @@ def merge_loci(hits, contig_lengths):
                 "position": hit["position"],
                 "longest_hit": hit["length"],
                 "identity": hit["identity"],
-                "names": {hit["name"]},
+                "longest_by_name": {hit["name"]: hit["length"]},
             })
     for locus in loci:
-        names = sorted(locus.pop("names"))
+        # The names by the length of their longest hit, the longest first, and by alphabet among
+        # equals. By alphabet alone the list could name the wrong barcodes: a rapid barcode
+        # block matches all 96 rapid records over the 50 bp they share behind the barcode, and
+        # the rapid barcodes named by alphabet would be RB01, RB02, ... whatever the barcode in
+        # the contig. The record of the barcode that is there matches over its whole 90 bp, so
+        # it comes before the other rapid barcodes.
+        longest_by_name = locus.pop("longest_by_name")
+        names = sorted(longest_by_name, key=lambda name: (-longest_by_name[name], name))
         listed = ",".join(names[:MAX_NAMES])
         if len(names) > MAX_NAMES:
             listed += f" and {len(names) - MAX_NAMES} more"

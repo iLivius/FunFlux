@@ -10,7 +10,12 @@ The promises these tests pin down:
   * an internal hit needs at least 28 bp (a whole ONT adapter); 27 bp does not count;
   * hits on the minus strand (BLAST writes their contig coordinates in reverse) are placed
     correctly;
-  * overlapping hits of several adapter records form one locus, which names them all;
+  * overlapping hits of several adapter records form one locus, which names them all, the
+    record with the longest match first; a record with several hits counts by its longest one,
+    and each locus goes by its own hits;
+  * up to five records are all named; of more, the first five are named and the others counted;
+  * a rapid barcode block, which matches every rapid record in part, is named after the
+    barcode that matches over its whole length, not after the first names by alphabet;
   * the MultiQC row reports the read-level numbers of a trimmed ONT sample and a verdict.
 
 Every test writes a small FASTA and a made-up BLAST table to pytest's temporary folder.
@@ -127,7 +132,88 @@ def test_overlapping_hits_form_one_locus_naming_every_adapter(tmp_path):
     assert len(loci) == 1
     assert loci[0]["start"] == "5" and loci[0]["end"] == "72"
     assert loci[0]["longest_hit"] == "68"
-    assert loci[0]["adapters"] == "ONT_adapter_top,ONT_native_barcode_NB24,S1_trim_1"
+    # The longest match first: the sequence trimmed from the sample's reads (68 bp), then the
+    # barcode block (40 bp), then the adapter (28 bp).
+    assert loci[0]["adapters"] == "S1_trim_1,ONT_native_barcode_NB24,ONT_adapter_top"
+
+
+def test_a_rapid_block_is_named_after_the_barcode_that_matches_in_full(tmp_path):
+    # A rapid barcode block (90 bp) at a contig start, here that of barcode RB95. Its own record
+    # matches over the whole 90 bp. Every other rapid record matches too, but only over the
+    # 50 bp that all rapid blocks share behind the barcode, and the record of that sequence
+    # alone matches as well. (This table is simplified: BLAST lengthens about a quarter of
+    # these matches by 1 to 6 bp, where the end of the barcode happens to agree, so a real
+    # list goes on with such barcodes, RB82 and RB05 here, and not with RB01.) The names are
+    # listed by the length of their match, so RB95 comes first; by alphabet the list would
+    # name RB01 to RB04, which are not there, and not RB95.
+    rows = [blast_row("ONT_rapid_barcode_RB95", "ctg1", 100.0, 90, 31, 120, query_length=90)]
+    for number in range(1, 9):
+        rows.append(blast_row(f"ONT_rapid_barcode_RB{number:02d}", "ctg1", 100.0, 50, 71, 120, query_length=90))
+    rows.append(blast_row("ONT_rapid_barcode_3prime_flank", "ctg1", 100.0, 50, 71, 120, query_length=50))
+    loci, _ = run_screen(tmp_path, rows)
+    assert len(loci) == 1
+    assert loci[0]["longest_hit"] == "90"
+    assert loci[0]["adapters"] == (
+        "ONT_rapid_barcode_RB95,ONT_rapid_barcode_3prime_flank,ONT_rapid_barcode_RB01,"
+        "ONT_rapid_barcode_RB02,ONT_rapid_barcode_RB03 and 5 more"
+    )
+
+
+def test_a_record_with_two_hits_in_a_locus_counts_by_its_longer_one(tmp_path):
+    # The adapter record matches twice in one locus, over 20 and over 28 bp, and the barcode
+    # record over 24 bp between them: the adapter is listed first, by its longer hit.
+    rows = [
+        blast_row("ONT_adapter_top", "ctg1", 100.0, 20, 1, 20),
+        blast_row("ONT_native_barcode_NB24", "ctg1", 100.0, 24, 21, 44),
+        blast_row("ONT_adapter_top", "ctg1", 100.0, 28, 45, 72),
+    ]
+    loci, _ = run_screen(tmp_path, rows)
+    assert len(loci) == 1
+    assert loci[0]["adapters"] == "ONT_adapter_top,ONT_native_barcode_NB24"
+
+
+def test_a_record_counts_by_its_longest_hit_wherever_it_lies_and_hits_do_not_add_up(tmp_path):
+    # The adapter record matches twice in one locus: over 28 bp first, over 20 bp last. A
+    # barcode record matches once over 24 bp and the trimmed sequence once over 40 bp. The
+    # adapter counts with 28: behind the 40 (its two hits are not added up to 48) and before
+    # the 24 (its last hit, 20 bp, is not the one that counts).
+    rows = [
+        blast_row("ONT_adapter_top", "ctg1", 100.0, 28, 1, 28),
+        blast_row("ONT_native_barcode_NB24", "ctg1", 100.0, 24, 29, 52),
+        blast_row("S1_trim_1", "ctg1", 100.0, 40, 53, 92),
+        blast_row("ONT_adapter_top", "ctg1", 100.0, 20, 93, 112),
+    ]
+    loci, _ = run_screen(tmp_path, rows)
+    assert len(loci) == 1
+    assert loci[0]["adapters"] == "S1_trim_1,ONT_adapter_top,ONT_native_barcode_NB24"
+
+
+def test_five_names_are_all_listed_and_a_sixth_is_counted(tmp_path):
+    # Five records match one locus: all five are named, the longest match first, and no
+    # "and N more" follows. With a sixth record the first five are named and one is counted.
+    lengths = {"REC_a": 21, "REC_b": 25, "REC_c": 23, "REC_d": 24, "REC_e": 22}
+    rows = [blast_row(name, "ctg1", 100.0, length, 1, length) for name, length in lengths.items()]
+    loci, _ = run_screen(tmp_path, rows)
+    assert loci[0]["adapters"] == "REC_b,REC_d,REC_c,REC_e,REC_a"
+    rows.append(blast_row("REC_f", "ctg1", 100.0, 20, 1, 20))
+    loci, _ = run_screen(tmp_path, rows)
+    assert loci[0]["adapters"] == "REC_b,REC_d,REC_c,REC_e,REC_a and 1 more"
+
+
+def test_each_locus_orders_its_names_by_its_own_hits(tmp_path):
+    # Two loci on one contig hold the same two records: the adapter matches longer in the
+    # first, the barcode longer in the second. Each locus lists its own longest match first.
+    rows = [
+        blast_row("ONT_adapter_top", "ctg1", 100.0, 28, 1, 28),
+        blast_row("ONT_native_barcode_NB24", "ctg1", 100.0, 20, 5, 24),
+        blast_row("ONT_adapter_top", "ctg1", 100.0, 28, 50_001, 50_028),
+        blast_row("ONT_native_barcode_NB24", "ctg1", 100.0, 40, 50_001, 50_040),
+    ]
+    loci, _ = run_screen(tmp_path, rows)
+    assert [locus["adapters"] for locus in loci] == [
+        "ONT_adapter_top,ONT_native_barcode_NB24",
+        "ONT_native_barcode_NB24,ONT_adapter_top",
+    ]
 
 
 # ── The MultiQC row ──

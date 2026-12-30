@@ -203,6 +203,19 @@ The result goes into the `adapter` column of the contig summary (`none`, `at_end
 `at_end+internal`), into `02.assembly/{sample}/eval/adapter_screen.tsv` with one row per locus,
 and into the Adapters table of the MultiQC report. The screen changes no contig and no verdict.
 
+The `adapters` column of `adapter_screen.tsv` names the records that matched a locus, the one
+with the longest match first, and `longest_hit` is the length of that match. The order matters
+for a rapid barcode block, which matches every rapid record over the sequences they all share,
+and only the record of its own barcode over the whole 90 bp:
+
+- When `longest_hit` is 60 or more and the first barcode named is a rapid one, it is the barcode
+  in the contig. The rapid barcodes named after it match in part only and are not there.
+- The names that begin with `{sample}_trim_` are the sequences trimmed from the sample's reads.
+  They too can match a rapid block in part, so they do not show which block is in the contig:
+  the first barcode named does.
+- Where a contig end cuts a rapid block to fewer than 60 bp, too little of its barcode may be
+  left, and the first barcode named can be another one.
+
 !!! note "Before a GenBank submission"
 
     The lists cover the common adapters only. NCBI screens every genome submitted to GenBank with
