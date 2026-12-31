@@ -118,8 +118,8 @@ nuclear genetic code. The genes on them were left out of the scoring.
 ## How the runs were made { #runs }
 
 Apart from the protein evidence, every run kept the defaults of FunFlux 2.1.0, whose gene
-prediction is the same as in 2.2.0, and each changed one thing against the default run of its
-genome.
+prediction is the same as in 2.2.0 and 2.3.0, and each changed one thing against the default run
+of its genome.
 
 | Setting | FunFlux's default | In the benchmark |
 |---|---|---|
@@ -444,7 +444,7 @@ says otherwise.
 | Column 3 for *F. graminearum*: *F. verticillioides* and *F. poae* proteins | GCF_000149555.1, GCF_019609905.1 |
 | Column 3 for *A. nidulans*: *A. sydowii* and *A. versicolor* proteins | GCF_001890705.1, GCF_001890125.1 |
 | Column 3 for *C. parasitica*: *Diaporthe citri* and *D. batatas* proteins | GCF_014595645.1, GCF_019321695.1 |
-| funannotate database | Zenodo record 23265189, the snapshot FunFlux 2.1.0 and 2.2.0 use, with the 1,490 Swiss-Prot entries of the three species removed |
+| funannotate database | Zenodo record 23265189, the snapshot FunFlux 2.1.0 to 2.3.0 use, with the 1,490 Swiss-Prot entries of the three species removed |
 
 The runs used FunFlux 2.1.0 with funannotate 1.8.17, AUGUSTUS 3.5.0, Tiberius 1.1.8 with its
 `fungi` model of 8 February 2026, and EVidenceModeler 1.1.1, on 24 threads. The scores came from

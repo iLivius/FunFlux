@@ -23,7 +23,7 @@ pages](#validation-references).
 ## Citing FunFlux
 
 > Antonielli, L., & Brader, G. (2026). *FunFlux: Integrated workflow for fungal genome assembly
-> and annotation* (v2.2.0). Zenodo. <https://doi.org/10.5281/zenodo.13612159>
+> and annotation* (v2.3.0). Zenodo. <https://doi.org/10.5281/zenodo.13612159>
 
 The DOI 10.5281/zenodo.13612159 is the concept DOI, which always resolves to the newest version.
 Each release also has a version DOI of its own on Zenodo. Cite the version DOI when the exact code
@@ -67,7 +67,7 @@ If a v1 workflow produced your results, cite the record of the version you ran:
 ## Tools and databases
 
 Cite the tools and databases your run used, as well as FunFlux. Which rows apply depends on the
-mode, the read type and the settings of your run. The versions are those FunFlux 2.2.0 installs
+mode, the read type and the settings of your run. The versions are those FunFlux 2.3.0 installs
 or, for the tools you install yourself, those it was tested with. The numbers in the last column
 point to the list under [References](#references).
 

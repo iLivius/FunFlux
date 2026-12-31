@@ -1,4 +1,4 @@
-# FunFlux v2.2.0 — mitochondrion screen (rules/shared/15_mitochondria.smk): find the
+# FunFlux v2.3.0 — mitochondrion screen (rules/shared/15_mitochondria.smk): find the
 # mitochondrial genome among the contigs, set it apart from the nuclear genome, and cut
 # each mitochondrial contig down to one copy where the assembler put the genome into it
 # more than once. In the long-read modes, also assemble the mitochondrion again from its
