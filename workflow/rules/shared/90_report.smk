@@ -11,8 +11,8 @@
 # The report waits for every sample, so one sample that fails means no report for the whole run.
 # Rule multiqc_partial, at the end of this file, then makes a report of the samples that have
 # every file the report reads (06.report/multiqc_report_partial.html). Rule all does not ask for
-# it: it is made only when it is named on the command line, and the end of a failed run prints
-# the command (the onerror handler at the end of workflow/Snakefile).
+# it: it is made only when it is named on the command line, and the end of a failed or stopped run
+# prints the command (the onerror handler at the end of workflow/Snakefile).
 #
 # What goes in depends on what the mode produced, so the input list is built from the
 # capability flags of 00_common.smk (HAS_SHORT_READS, HAS_LONG_READS, HAS_READS, IS_HYBRID) and
@@ -580,8 +580,9 @@ EOF
 # It is not part of rule all, so a normal run never plans it; it is made only when it is named on
 # the command line:
 #     snakemake multiqc_partial --sdm conda --cores 1 --configfile <config>
-# At the end of a run in which some samples failed and others have every file, the onerror
-# handler at the end of workflow/Snakefile prints this command, with the run's own configuration
+# At the end of a run that failed or was stopped, when some samples have every file and others do
+# not, the onerror handler at the end of workflow/Snakefile prints this command, with the run's own
+# configuration
 # (suggest_partial_report() in run_outcome.py, the module the Snakefile loads for its end-of-run
 # handlers). Named again after more samples have finished, it makes the report again with them:
 # the list of its input files has changed, and Snakemake re-runs a job whose list of input files
@@ -621,7 +622,7 @@ def _first_missing_report_input(sample):
 # The samples that have every file the report reads at the moment this is called, in the order of
 # SAMPLES. Called by _multiqc_partial_inputs() and _partial_report_summary() below, while Snakemake
 # plans a run that names rule multiqc_partial. (run_outcome.py checks the same files in the same
-# way, in samples_with_every_file(), for the NOTE at the end of a failed run.)
+# way, in samples_with_every_file(), for the NOTE at the end of a failed or stopped run.)
 def _samples_with_report_inputs():
     ready_samples = []
     for sample in SAMPLES:
@@ -701,8 +702,8 @@ def _partial_report_summary(wildcards):
     )
 
 
-# The command that makes the partial report, as the NOTE at the end of a failed run shows it (the
-# onerror handler at the end of workflow/Snakefile hands it to run_outcome.py). It names the
+# The command that makes the partial report, as the NOTE at the end of a failed or stopped run shows
+# it (the onerror handler at the end of workflow/Snakefile hands it to run_outcome.py). It names the
 # configuration file(s) of this run: workflow.configfiles is Snakemake's list of the files given
 # with --configfile, as absolute paths (getattr() gives an empty list instead, should a later
 # Snakemake no longer have that name). shlex.quote() puts quotes around a path only when it needs

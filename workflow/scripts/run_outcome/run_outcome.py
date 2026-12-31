@@ -12,7 +12,7 @@ the Snakefile calls) gives every run that ran jobs:
   * one row in <output_dir>/logs/run_outcome.tsv with the same facts, so that the outcome
     of the latest run, and of the runs before it, can be read later without the console.
 After a run that failed or was stopped it may print one more line. The MultiQC report waits for
-every sample, so a run in which some samples failed does not make it, even if the others finished. A
+every sample, so a run in which a sample did not finish does not make it, even if the others did. A
 "[FunFlux] NOTE: ..." line then gives the command that makes a report of the samples that have
 every file the report reads (rule multiqc_partial; see suggest_partial_report()).
 
@@ -56,7 +56,9 @@ as well, and what that means depends on how the run was stopped:
     with them. When several jobs run, some of these reports can even stand just above the line.
     Two signs tell them from the report of a job that failed by itself: the report names Ctrl-C as
     its cause (ENDED_BY_CTRL_C), or it has the same time, to the second, as the first report below
-    the line (REPORT_TIME). A report above the line without either sign counts as a failed job.
+    the line (REPORT_TIME). The stop is taken to begin at the first report with one of these signs:
+    a report above that one counts as a failed job, and every report after it as an effect of the
+    stop.
   * A plain kill reaches Snakemake alone, which lets the running jobs finish. A job reported as
     failed in that time failed by itself. The run still counts as stopped, and the line on the
     console says that the log of the job should be read.
@@ -120,6 +122,17 @@ NOTHING = "-"
 # (Brackets that begin with "?:" only hold a part of the pattern together and are not counted.)
 JOB_START = re.compile(r"^(?: {4})?(?:local)?(?:rule|checkpoint) (\S+):$")
 
+# For a rule with a message of its own (`message:`, as rule multiqc_partial has), Snakemake writes
+# that message when the job starts, with the job id, in place of the block above:
+#     Job 0: [FunFlux] NOTE multiqc_partial: the partial report holds 2 of 3 samples ...
+# The code takes the job id from it with group(1).
+JOB_MESSAGE = re.compile(r"^Job (\d+): ")
+
+# The beginning of the line Snakemake writes each time it starts jobs. The line is also there when
+# Snakemake was started with --quiet and leaves out the blocks:
+#     Execute 2 jobs...
+JOBS_STARTED = "Execute "
+
 # When a job fails, Snakemake writes a second block. It repeats the job id and the log, but
 # not the wildcards, which are therefore taken from the start block with the same job id:
 #     Error in rule funannotate_prediction:
@@ -151,11 +164,6 @@ LOG_PATHS_SUFFIX = " (check log file(s) for error details)"
 #     Job <job id>  completed successfully, but some output files are missing. ...
 MISSING_OUTPUT_RULE = re.compile(r"^MissingOutputException in rule (\S+) in file ")
 MISSING_OUTPUT_JOB = re.compile(r"^Job (\d+)\s+completed successfully, but some output files are missing")
-
-# A failed job that Snakemake starts once more, because its rule allows a second attempt
-# (`retries:`, as rule iprscan_annotation has). Its first failure no longer counts: if the
-# second attempt fails as well, Snakemake writes a new error block for it.
-JOB_RESTART = re.compile(r"^Trying to restart job (\d+)\.$")
 
 # The beginning of the line Snakemake writes when it is told to stop. The first is for Ctrl-C, the
 # second for a plain kill, after which Snakemake lets the running jobs finish and starts no more.
@@ -213,17 +221,22 @@ def lines_before_stop(log_lines):
 
 
 def log_names_jobs(log_lines):
-    """Whether Snakemake's log names the jobs of the run. It does not when Snakemake was started
+    """Whether Snakemake's log names the jobs that ran. It does not when Snakemake was started
     with --quiet: the blocks of the jobs that started or failed are then left out.
 
     log_lines: the lines of Snakemake's own log of one start (read_log_lines()).
-    Returns True or False. Called by report_run_end() for a run that was stopped.
+    Returns True or False. It also returns True when no job had started yet: the log then leaves no
+    job out. Called by report_run_end() for a run that was stopped.
     """
+    jobs_started = False
     for raw_line in log_lines:
         line = raw_line.rstrip("\r\n")
-        if JOB_START.match(line) or JOB_ERROR.match(line):
+        if JOB_START.match(line) or JOB_MESSAGE.match(line) or JOB_ERROR.match(line):
             return True
-    return False
+        # Jobs started, and no line so far names one of them.
+        if line.startswith(JOBS_STARTED):
+            jobs_started = True
+    return not jobs_started
 
 
 def find_failed_jobs(log_lines):
@@ -238,8 +251,8 @@ def find_failed_jobs(log_lines):
     for example
         [{"rule": "funannotate_prediction", "wildcards": "sample=B0510",
           "logs": ["/data/out/logs/funannotate_prediction_B0510.log"]}]
-    A job that failed and was then started again counts only if it failed again. When
-    Snakemake was started with --quiet, its log holds none of these blocks, and the list
+    A job that failed and was then started again counts only if it failed again (_file_block()).
+    When Snakemake was started with --quiet, its log holds none of these blocks, and the list
     is empty.
     Called by report_run_end() (the failed jobs for the row and the line) and
     suggest_partial_report() (to stay quiet after a failed multiqc_partial job).
@@ -292,15 +305,15 @@ def find_failed_jobs(log_lines):
             continue
 
         # Any other line ends the block being read, and may itself be one of the single
-        # lines that matter: a restart, or a job that left a file missing.
+        # lines that matter: a job that starts with a message, or a job that left a file missing.
         _file_block(block, started, failed)
         block = None
 
-        # A failed job is started once more: pop() takes it out of failed. (The None after the
-        # job's number means: when the job is not in there, do nothing.)
-        restart = JOB_RESTART.match(line)
-        if restart:
-            failed.pop(restart.group(1), None)
+        # A job of a rule with a message of its own starts. If it had failed before, this is its
+        # next attempt, and its failure no longer counts (see _file_block()).
+        job_message = JOB_MESSAGE.match(line)
+        if job_message:
+            failed.pop(job_message.group(1), None)
             continue
         # A job that left a file missing: the first of its two lines names the rule, which is
         # remembered until the second line gives the job id. Neither line names a log.
@@ -347,6 +360,13 @@ def _file_block(block, started, failed):
         return
     if block["kind"] == "start":
         started[block["jobid"]] = block
+        # A job can start a second time after it failed, when its rule allows a second attempt
+        # (`retries:`, as rule iprscan_annotation has). Its first failure then no longer counts, and
+        # pop() takes it out of failed (None: do nothing when the job is not in there). If the second
+        # attempt fails as well, a new error block follows. The line "Trying to restart job 4." right
+        # after a failure does not count as a new start: Snakemake also writes it when the run is
+        # ending and no job starts again.
+        failed.pop(block["jobid"], None)
     else:
         failed[block["jobid"]] = block
 
@@ -372,7 +392,8 @@ def split_log_paths(text):
 def describe_job(job):
     """A failed job as one text: "rule (wildcards)", or the rule alone for a job without
     wildcards. For example "funannotate_prediction (sample=B0510)" or "funannotate_db".
-    Called by append_outcome_row() (the table) and outcome_message() (the line)."""
+    Called by append_outcome_row() (the table), outcome_message() (the line) and report_run_end()
+    (to tell the jobs that failed before a stop from the others)."""
     if job["wildcards"]:
         return f"{job['rule']} ({job['wildcards']})"
     return job["rule"]
@@ -545,14 +566,28 @@ def outcome_message(outcome, failed_jobs, jobs_after_stop, snakemake_log, table_
             f"command again; the jobs that finished are not repeated{where_written}.{after_stop_text}"
         )
 
-    # A failure without a failed job and without a stop line: Snakemake was started with --quiet,
-    # and its log names neither the failed jobs nor, with --quiet all, a stop.
+    # A failure without a failed job and without a stop line. Usually Snakemake was started with
+    # --quiet, and its log names neither the failed jobs nor, with --quiet all, a stop. On a cluster,
+    # Snakemake itself may have failed, for example because it could not ask for the state of a job.
     return (
         f"[FunFlux] ERROR run: the run ended before every requested file was made, and "
         f"Snakemake's log names no failed job (the run may have been stopped with Ctrl-C or a "
         f"kill signal, or Snakemake started with --quiet). Read the end of Snakemake's log, "
         f"{snakemake_log}, then start the same command again{where_written}."
     )
+
+
+def print_line(text):
+    """Print one line to standard error, where Snakemake writes its own lines during a run.
+
+    A line that cannot be written is left out. This happens when the terminal window was closed and
+    the run went on without it; the row in the table then still says how the run ended.
+    Called by report_run_end() and suggest_partial_report(), which must never raise an error.
+    """
+    try:
+        print(text, file=sys.stderr)
+    except OSError:
+        pass
 
 
 def report_run_end(outcome, log_paths, table_path):
@@ -563,9 +598,8 @@ def report_run_end(outcome, log_paths, table_path):
     table_path:  the outcome table (RUN_OUTCOME_TSV)
     After a failure, the failed jobs are read from Snakemake's own log, and the outcome becomes
     "stopped" when the run was told to stop and no job had failed before. Then one row is added
-    to the table and one line is printed to standard error, where Snakemake writes its own
-    lines during a run. Called by the onsuccess: and onerror: handlers at the end of
-    workflow/Snakefile.
+    to the table and one line is printed (print_line()). Called by the onsuccess: and onerror:
+    handlers at the end of workflow/Snakefile.
 
     It never raises an error. An error inside a handler would make Snakemake report it and
     end with exit status 1, even after a run in which every job worked. So:
@@ -615,13 +649,12 @@ def report_run_end(outcome, log_paths, table_path):
         message = outcome_message(
             outcome, failed_jobs, jobs_after_stop, snakemake_log, table_path, table_written, jobs_in_log
         )
-        print(message, file=sys.stderr)
+        print_line(message)
         if not table_written:
-            print(
+            print_line(
                 f"[FunFlux] NOTE: FunFlux could not add this outcome to {table_path} ({table_error}). "
                 f"The line above and Snakemake's exit status still say how the run ended; check that "
-                f"this folder can be written before the next run.",
-                file=sys.stderr,
+                f"this folder can be written before the next run."
             )
     except Exception as error:
         # Anything unforeseen: say at least how the run ended, and what went wrong here.
@@ -631,10 +664,9 @@ def report_run_end(outcome, log_paths, table_path):
             ended = "was stopped"
         else:
             ended = "failed"
-        print(
+        print_line(
             f"[FunFlux] NOTE: the run {ended}, but FunFlux could not report its outcome ({error}). "
-            f"Snakemake's own last lines and its exit status say how the run ended.",
-            file=sys.stderr,
+            f"Snakemake's own last lines and its exit status say how the run ended."
         )
 
 
@@ -644,8 +676,8 @@ def report_run_end(outcome, log_paths, table_path):
 # run in which a sample failed does not make it, even when Snakemake's --keep-going let the other
 # samples finish. Rule multiqc_partial (workflow/rules/shared/90_report.smk) makes a report of the
 # samples that have every file the report reads, but only when it is named on the command line.
-# suggest_partial_report() says so, with the command, in one NOTE after the "[FunFlux] ERROR run:
-# ..." line, when all three of these hold:
+# suggest_partial_report() says so, with the command, in one NOTE after the last line of the run
+# ("[FunFlux] ERROR run: ..." or "[FunFlux] RUN STOPPED: ..."), when all three of these hold:
 #   1. this run did not ask for the partial report. (When it did, the user has just typed the
 #      command the NOTE would give, and typing it again would not help);
 #   2. this run has no up-to-date report: the file is missing, or this run planned to make it and
@@ -791,8 +823,8 @@ def suggest_partial_report(log_paths, report_path, inputs_by_sample, partial_rep
                          90_report.smk)
     partial_report_path: the partial report (MULTIQC_REPORT_PARTIAL, 90_report.smk)
     command:             the command that makes it (MULTIQC_PARTIAL_COMMAND, 90_report.smk)
-    When it helps is listed above PARTIAL_REPORT_RULE. The NOTE goes to standard error, after the
-    line of report_run_end(). Called by the onerror: handler at the end of workflow/Snakefile.
+    When it helps is listed above PARTIAL_REPORT_RULE. The NOTE comes after the line of
+    report_run_end(). Called by the onerror: handler at the end of workflow/Snakefile.
 
     Like report_run_end(), it never raises an error: anything that goes wrong (it should not
     happen) is reported in one "[FunFlux] NOTE: ..." line instead, and Snakemake ends the run as
@@ -833,11 +865,10 @@ def suggest_partial_report(log_paths, report_path, inputs_by_sample, partial_rep
         # helps.
         note = partial_report_note(report_path, report_on_disk, len(ready_samples), sample_count,
                                    partial_report_path, command)
-        print(note, file=sys.stderr)
+        print_line(note)
     except Exception as error:
         # Anything unforeseen is told in one line; the run ends as it would have.
-        print(
+        print_line(
             f"[FunFlux] NOTE: FunFlux could not check whether a MultiQC report of the samples that "
-            f"finished can be made ({error}). The Report page of the documentation says how to make one.",
-            file=sys.stderr,
+            f"finished can be made ({error}). The Report page of the documentation says how to make one."
         )

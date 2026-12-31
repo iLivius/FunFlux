@@ -556,7 +556,8 @@ NOTE about a partial MultiQC report can follow it).
 | `job_logs` | the logs of those jobs, separated by `;`, or `-` |
 | `snakemake_log` | Snakemake's own log of the run, in `.snakemake/log/` of the launch folder |
 
-A dry run, a run that finds nothing to do and a run that stops before any job starts add no row
+A dry run, a run that finds nothing to do and a run that stops before any job starts add no row.
+Neither does a run that is killed outright or ended by an error of Snakemake itself
 ([Whether a run succeeded](running.md#whether-a-run-succeeded)). A log that an older row names
 holds the latest attempt of its job, because Snakemake deletes the log of a job when it runs the
 job again.

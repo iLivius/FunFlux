@@ -364,11 +364,16 @@ starts add no row and print no such line, because Snakemake ends them before its
 | a run that stops before any job starts: a `[FunFlux] ERROR` at start-up, a missing input file, a locked folder | the error | 1 |
 | a run stopped with Ctrl-C or a plain `kill` before its first job, for example while Snakemake builds the conda environments | after Ctrl-C, several lines that end with `KeyboardInterrupt` | 130 after Ctrl-C, 143 after `kill` |
 
-After such a start, the last row still describes the run before it. Two more cases:
+After such a start, the last row still describes the run before it. More cases:
 
 - A run killed outright adds no row: `kill -9`, a power cut, the closing of the terminal window it
   runs in (a run in `tmux` or `screen` goes on), and usually a batch job that reaches its time limit.
   The row can also be missing when Ctrl-C was pressed a second time before the run had ended.
+- Ctrl-C also ends `tee` when the console output goes through it (`2>&1 | tee run.log`). The line
+  is then lost, and the row can be missing or name no job. `tee -i` ignores Ctrl-C and keeps both.
+- An error of Snakemake itself, after jobs have run, leaves no row and no line: for example when a
+  cluster refuses a job, or when the folder of an output cannot be made. The error is then the
+  last thing on the console.
 - If the table cannot be written, for example on a full disk, the line comes without
   `outcome written to`, and a `[FunFlux] NOTE:` line follows it. The exit status is the same.
 

@@ -6,7 +6,7 @@
 # what the run downloads (to prepare a run for compute nodes without internet). It ends
 # with the two handlers Snakemake runs when a run ends: they say on the console whether
 # the run succeeded and add one row to logs/run_outcome.tsv in the output folder; after a
-# failure, they also say how to make a report of the samples that finished. The
+# failure or a stop, they also say how to make a report of the samples that finished. The
 # settings, the checks and the helper functions live in rules/shared/00_common.smk, and
 # every other rule lives in a rule file under rules/.
 #
@@ -347,7 +347,8 @@ rule download_all:
 # (an error inside a handler would otherwise end even a run that worked with exit status 1).
 #
 # The onerror handler also calls suggest_partial_report() of the same module.
-# The MultiQC report waits for every sample, so a run in which a sample failed ends without it.
+# The MultiQC report waits for every sample, so a run in which a sample did not finish ends without
+# it.
 # When other samples have every file the report reads, the module prints one more line,
 # "[FunFlux] NOTE: ...", with the command that makes a report of those samples: rule
 # multiqc_partial in rules/shared/90_report.smk, which also defines the names handed over here.
@@ -365,9 +366,11 @@ rule download_all:
 #     of its own, reads this file again, but Snakemake starts it with --no-hooks ("hooks" is
 #     Snakemake's word for these handlers). So the handlers run only in the main Snakemake
 #     process, once per start;
-#   * when --no-hooks is given on the command line.
-# So the table holds one row per start that ran jobs: the last row is the outcome of the latest
-# such start, and the rows above it keep the history.
+#   * when --no-hooks is given on the command line;
+#   * when Snakemake itself ends with an error after jobs have run, for example because a cluster
+#     refuses a job, or the folder of an output cannot be made.
+# So, but for the last two cases, the table holds one row per start that ran jobs: the last row is
+# the outcome of the latest such start, and the rows above it keep the history.
 #
 # The helper module (its path is RUN_OUTCOME_SCRIPT, 00_common.smk section 6) is loaded the way
 # 00_common.smk loads check_augustus_model.py (importlib: find the file, make an empty module

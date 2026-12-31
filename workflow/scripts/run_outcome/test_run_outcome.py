@@ -9,22 +9,25 @@ The promises these tests pin down:
     when the job started, because the error block does not repeat them) and its log;
   * a job that finished is not reported; a job that left an output missing is (Snakemake
     writes no error block for it); a job that failed once and then worked on its second
-    attempt is not, but one that failed twice is, once;
+    attempt is not, but one that failed twice is, once, and so is one that had a second attempt
+    left and was not started again, because the run was ending;
   * the job of a failed group job (cluster only) keeps the wildcards of its start block;
   * a log without job blocks (Snakemake started with --quiet) gives no failed job;
   * a run that Snakemake was told to stop (Ctrl-C or a plain kill) is recorded as "stopped", with
     the jobs that ended with an error after the stop, and prints "[FunFlux] RUN STOPPED: ...";
     when a job had failed before the stop, it stays a failure, and the line tells that job from
-    the others; when the log names no job (--quiet), the line says that FunFlux cannot tell whether
-    a job had failed before the stop;
-  * a job that the stop ended counts as reported after it, also when its report stands above
-    Snakemake's line about the stop, if the report names Ctrl-C or has the same time as the first
-    report below the line; any other job reported above the line is a failed job, and so is a job
-    ended by Ctrl-C's signal when the log has no such line;
+    the others; when the log leaves out the names of the jobs that ran (--quiet), the line says that
+    FunFlux cannot tell whether a job had failed before the stop;
+  * the report of a job that the stop ended can stand above Snakemake's line about the stop. The
+    stop is taken to begin at the first report that names Ctrl-C or has the same time as the first
+    report below the line: the jobs reported from there on were ended by the stop, those reported
+    earlier had failed. When the log has no line about a stop, a job ended by Ctrl-C's signal is a
+    failed job as well;
   * the table gets its header line once, then one row per call, with "-" in empty cells;
   * report_run_end() prints "[FunFlux] RUN SUCCEEDED: ..." or "[FunFlux] ERROR run: ..." and
     never raises: when the table cannot be written, the line still comes, without "outcome
-    written to", followed by a "[FunFlux] NOTE: ..." line; any other error gives one NOTE;
+    written to", followed by a "[FunFlux] NOTE: ..." line; any other error gives one NOTE; when
+    the terminal is gone and nothing can be printed, the row is still written;
   * the rules a run planned are read from the "Job stats:" table of Snakemake's log, and the
     rules of the jobs that finished from its "Finished jobid" lines;
   * suggest_partial_report() prints its NOTE, with the command that makes the partial MultiQC
@@ -51,6 +54,8 @@ matter, with long lines shortened and the folders replaced by short neutral ones
     with Ctrl-C: the error of the first job reached the log before the line about the stop;
   * FAILED_AFTER_KILL_LOG, from the same workflow after a plain kill: rule latebad failed by itself
     while Snakemake waited for the running jobs;
+  * MESSAGE_STOP_LOG, from a rule with a message of its own (as rule multiqc_partial has), after a
+    plain kill: the message stands where other rules have their start block;
   * PARTIAL_REPORT_FAILURE_LOG, from a run of rule multiqc_partial on two contigs-mode samples
     made of the B05.10 results, which failed because MultiQC was not installed;
   * TELOMERE_DB_FAILURE_LOG, from a run of rule telomere_db alone on the same samples, which
@@ -272,6 +277,20 @@ Error in rule latebad:
     shell:
         sleep 5; echo broken > out/logs/latebad_X.log; exit 1
         (command exited with non-zero exit code)
+Will exit after finishing currently running jobs (scheduler).
+Shutting down, this might take some time.
+"""
+
+MESSAGE_STOP_LOG = """\
+Select jobs to execute...
+Execute 1 jobs...
+[Thu Dec 31 22:22:47 2026]
+Job 0: Partial report of 2 of 3 samples
+Reason: Missing output files: out/partial.html
+Will exit after finishing currently running jobs (scheduler).
+[Thu Dec 31 22:22:59 2026]
+Finished jobid: 0 (Rule: partial)
+1 of 1 steps (100%) done
 Will exit after finishing currently running jobs (scheduler).
 Shutting down, this might take some time.
 """
@@ -659,14 +678,29 @@ def test_missing_output_and_failed_command_are_found_in_order():
 
 
 def test_a_job_that_fails_its_second_attempt_too_is_reported_once():
-    # The excerpt up to the restart of job 4, then a second failure of the same job.
-    restart_at = MISSING_AND_RETRY_LOG.index("Trying to restart job 4.")
-    restart_line_end = MISSING_AND_RETRY_LOG.index("\n", restart_at) + 1
-    log_text = MISSING_AND_RETRY_LOG[:restart_line_end] + SECOND_ATTEMPT_FAILS
+    # The excerpt up to the start of the second attempt of job 4, which then fails as well.
+    second_attempt_ends = MISSING_AND_RETRY_LOG.index("[Mon Nov 23 13:17:56 2026]\nFinished jobid: 4")
+    log_text = MISSING_AND_RETRY_LOG[:second_attempt_ends] + SECOND_ATTEMPT_FAILS
     failed = run_outcome.find_failed_jobs(lines_of(log_text))
     rules = [job["rule"] for job in failed]
     assert rules == ["missing", "make", "retry_ok"]
     assert failed[2]["logs"] == ["logs/retry_ok.log"]
+
+
+def test_a_job_that_is_not_started_again_stays_a_failed_job():
+    # Without --keep-going, no job starts once another has failed. Snakemake writes its line about
+    # the restart of job 4 all the same, and the run ends there.
+    restart_line = "Trying to restart job 4.\n"
+    restart_line_end = MISSING_AND_RETRY_LOG.index(restart_line) + len(restart_line)
+    failed = run_outcome.find_failed_jobs(lines_of(MISSING_AND_RETRY_LOG[:restart_line_end]))
+    assert [job["rule"] for job in failed] == ["missing", "make", "retry_ok"]
+
+
+def test_the_second_attempt_of_a_rule_with_a_message_clears_its_first_failure():
+    # Job 0 fails, and its message then says that it starts again.
+    first_failure = "Error in rule partial:\n    jobid: 0\n    log: out/logs/partial.log\n"
+    assert len(run_outcome.find_failed_jobs(lines_of(first_failure))) == 1
+    assert run_outcome.find_failed_jobs(lines_of(first_failure + MESSAGE_STOP_LOG)) == []
 
 
 def test_a_log_without_job_blocks_gives_no_failed_job():
@@ -857,6 +891,9 @@ def test_without_a_report_below_the_stop_line_only_ctrl_c_as_the_cause_counts():
     # Ctrl-C ended every running job before Snakemake wrote its line.
     log_lines = [finished_line, "Command 'tool' died with <Signals.SIGINT: 2>.\n", stop_line]
     assert run_outcome.lines_before_stop(log_lines) == [finished_line]
+    # A tool that ends a moment later with an error of its own belongs to the stop as well.
+    log_lines.insert(2, "Command 'busco' returned non-zero exit status 1.\n")
+    assert run_outcome.lines_before_stop(log_lines) == [finished_line]
     # An error of the tool's own, and a tool that was ended alone (SIGTERM: by a memory guard or a
     # user; SIGKILL: by the system when the memory is full). These jobs had failed before the stop.
     for cause in ("returned non-zero exit status 1.", "died with <Signals.SIGTERM: 15>.",
@@ -887,6 +924,34 @@ def test_with_quiet_a_stop_does_not_claim_that_no_job_had_failed(tmp_path, capsy
         "[FunFlux] RUN STOPPED: Snakemake was told to stop (Ctrl-C or a kill signal). Its log names no "
         "job, as usual with --quiet, so FunFlux cannot tell whether a job had failed before that. To go on, "
     )
+
+
+def test_the_sentence_about_quiet_comes_only_when_the_log_leaves_out_jobs(tmp_path, capsys):
+    # A rule with a message of its own has no start block, but its message stands for the job.
+    # In the second log, the stop came before the first job started: there was no job to name.
+    stop_before_the_first_job = (
+        "Select jobs to execute...\n"
+        "Will exit after finishing currently running jobs (scheduler).\n"
+        "Shutting down, this might take some time.\n"
+    )
+    for log_text in (MESSAGE_STOP_LOG, stop_before_the_first_job):
+        own_log = write_snakemake_log(tmp_path, log_text)
+        run_outcome.report_run_end("failure", own_log, str(tmp_path / "logs" / "run_outcome.tsv"))
+        printed = capsys.readouterr().err
+        assert printed.startswith("[FunFlux] RUN STOPPED: ")
+        assert "; no job had failed before that." in printed
+        assert "--quiet" not in printed
+
+
+def test_a_first_attempt_that_fails_after_a_plain_kill_is_named(tmp_path, capsys):
+    # The job had a second attempt left, but a run that was told to stop starts no job again.
+    end_of_report = "        (command exited with non-zero exit code)\n"
+    log_text = FAILED_AFTER_KILL_LOG.replace(end_of_report, end_of_report + "Trying to restart job 1.\n")
+    assert log_text != FAILED_AFTER_KILL_LOG
+    table_path = str(tmp_path / "logs" / "run_outcome.tsv")
+    run_outcome.report_run_end("failure", write_snakemake_log(tmp_path, log_text), table_path)
+    assert read_table(table_path)[1][1:3] == ["stopped", "latebad (sample=X)"]
+    assert "these jobs ended with an error: latebad (sample=X)." in capsys.readouterr().err
 
 
 def test_a_job_that_fails_after_a_plain_kill_is_named_with_the_advice_to_read_its_log(tmp_path, capsys):
@@ -936,6 +1001,29 @@ def test_an_unexpected_error_gives_a_note_and_no_error(capsys):
     run_outcome.report_run_end("success", 12345, "/nonexistent/logs/run_outcome.tsv")
     printed = capsys.readouterr().err
     assert printed.startswith("[FunFlux] NOTE: the run succeeded, but FunFlux could not report its outcome")
+
+
+class ClosedTerminal:
+    # Stands in for standard error after the terminal window was closed: writing to it fails.
+    def write(self, text):
+        raise OSError(5, "Input/output error")
+
+    def flush(self):
+        pass
+
+
+def test_a_closed_terminal_keeps_the_row_and_raises_no_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "stderr", ClosedTerminal())
+    table_path = str(tmp_path / "logs" / "run_outcome.tsv")
+    own_log = write_snakemake_log(tmp_path, REAL_FAILURE_LOG)
+    run_outcome.report_run_end("failure", own_log, table_path)   # must not raise
+    assert read_table(table_path)[1][1:3] == ["failure", "funannotate_prediction (sample=B0510)"]
+    # The NOTE about the partial report, which one sample out of two would get, must not raise either.
+    inputs_by_sample = make_report_inputs(tmp_path, ["SAMPLE1"])
+    run_outcome.suggest_partial_report(
+        own_log, str(tmp_path / "multiqc_report.html"), inputs_by_sample,
+        str(tmp_path / "multiqc_report_partial.html"), PARTIAL_REPORT_COMMAND
+    )
 
 
 # ── suggest_partial_report: the NOTE about the partial MultiQC report ──
