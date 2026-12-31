@@ -717,9 +717,10 @@ DIR_REPORT     = OUT + "/06.report"      # MultiQC
 LOGS           = OUT + "/logs"           # one log per rule and sample (one per rule for the once-per-run rules)
 BENCHMARKS     = LOGS + "/benchmarks"    # the benchmark files of the main heavy rules, one per rule and sample (see below)
 
-# How each run ended: one row per start of Snakemake that ran jobs (success or failure, the
-# failed jobs and their logs). No rule makes it: the onsuccess and onerror handlers at the end of
-# workflow/Snakefile add the row when the run ends, so Snakemake never plans it as a job.
+# How each run ended: one row per start of Snakemake that ran jobs, with the outcome (success,
+# failure or stopped), the failed jobs and their logs. No rule makes it: the onsuccess and onerror
+# handlers at the end of workflow/Snakefile add the row when the run ends, so Snakemake never
+# plans it as a job.
 RUN_OUTCOME_TSV = LOGS + "/run_outcome.tsv"
 
 # The benchmark files: how much time and memory each heavy step needed.

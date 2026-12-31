@@ -11,8 +11,8 @@ the Snakefile calls) gives every run that ran jobs:
     stopped, and after a failure which jobs failed and where their logs are;
   * one row in <output_dir>/logs/run_outcome.tsv with the same facts, so that the outcome
     of the latest run, and of the runs before it, can be read later without the console.
-After a failed run it may print one more line. The MultiQC report waits for every sample, so
-a run in which some samples failed does not make it, even if the others finished. A
+After a run that failed or was stopped it may print one more line. The MultiQC report waits for
+every sample, so a run in which some samples failed does not make it, even if the others finished. A
 "[FunFlux] NOTE: ..." line then gives the command that makes a report of the samples that have
 every file the report reads (rule multiqc_partial; see suggest_partial_report()).
 
@@ -21,7 +21,7 @@ Who calls it
 The onsuccess: and onerror: handlers at the end of workflow/Snakefile, the code Snakemake
 runs once when a run ends, in the main Snakemake process. They call report_run_end() with:
   * "success" or "failure" (Snakemake has no handler of its own for a run that was stopped: it
-    calls onerror, and report_run_end() tells the two apart);
+    calls onerror, and report_run_end() then tells a stopped run from a failed one);
   * `log`, which Snakemake hands every handler: the path of its own log of this start,
     <launch folder>/.snakemake/log/<date and time>.snakemake.log;
   * the path of the table (RUN_OUTCOME_TSV, set in workflow/rules/shared/00_common.smk).
@@ -40,33 +40,42 @@ Tab-separated, one header line, then one row per run that ran jobs, the latest l
     failed_jobs    the jobs that ended with an error, each as "rule (wildcards)", separated by
                    ";" (funannotate_prediction (sample=B0510)); "-" when there are none.
                    Wildcards are what tells the jobs of one rule apart, here the sample. The
-                   jobs that a stop cut short end with an error too, and are listed as well
+                   jobs that ended with an error after a stop are listed as well
     job_logs       the log files of those jobs, separated by ";"; "-" when there are none
     snakemake_log  Snakemake's own log of this start; "-" when there is none
-Rows are only ever added, never changed. FunFlux 2.2.0 and older wrote failure for a stopped run.
+Rows are only ever added, never changed. FunFlux 2.2.0 wrote failure for a stopped run.
 
 How a stop is told from a failure
 ---------------------------------
-Ctrl-C in a terminal reaches Snakemake and the tools of the running jobs at the same moment. The
-tools end at once, and Snakemake reports their jobs as failed, although nothing is wrong with
-them. Snakemake also writes a line that it was told to stop (STOP_LINES), and writes it before
-the errors of the jobs it cuts short. So a job reported before that line failed by itself, and a
-job reported after it was, as a rule, cut short. When a job had failed by itself, the run counts
-as a failure even if it was stopped later, because there is something to put right.
-Not every stop can be seen: Snakemake started with --quiet all keeps the line out of its log (the
-run is then recorded as a failure without a failed job), and a run killed outright (kill -9, a
-power cut, a terminal window that is closed) ends before any row is written.
+Snakemake writes a line to its log when it is told to stop (STOP_LINES). A job reported as failed
+above that line failed by itself, and the run counts as a failure, because there is something to
+put right. Without such a job, the run counts as stopped. A job reported below the line is named
+as well, and what that means depends on how the run was stopped:
+  * Ctrl-C in a terminal reaches Snakemake and the tools of the running jobs at the same moment.
+    The tools end at once, and Snakemake reports their jobs as failed, although nothing is wrong
+    with them. When several jobs run, some of these reports can even stand just above the line.
+    Two signs tell them from the report of a job that failed by itself: the report names Ctrl-C as
+    its cause (ENDED_BY_CTRL_C), or it has the same time, to the second, as the first report below
+    the line (REPORT_TIME). A report above the line without either sign counts as a failed job.
+  * A plain kill reaches Snakemake alone, which lets the running jobs finish. A job reported as
+    failed in that time failed by itself. The run still counts as stopped, and the line on the
+    console says that the log of the job should be read.
+Snakemake started with --quiet names no job in its log, so a job that failed before the stop cannot
+be seen. The run then counts as stopped, and the line on the console says that FunFlux cannot tell
+whether a job had failed. With --quiet all, not even the stop is in the log, and the run is recorded
+as a failure without a failed job. A run killed outright (kill -9, a power cut, a terminal window
+that is closed) ends before any row is written.
 
 How the failed jobs are found
 -----------------------------
 By reading Snakemake's own log of the start; find_failed_jobs() describes the lines it
 reads. Snakemake 9.14.6, the oldest version FunFlux runs with, and 9.27.1 write them the same
 way (their code was compared). Should a later version write them differently, the failed jobs
-would be missing from the row and the line, and a stopped run would be recorded as a failure;
-success or not, which comes from the handler Snakemake calls, would still be right.
-suggest_partial_report() also
-reads the "Job stats:" table and the "Finished jobid" lines of the same log, which both versions
-write the same way too; without them, only the files on disk decide whether its NOTE comes.
+would be missing from the row and the line, and a stopped run would be recorded as a failure.
+Whether the run succeeded would still be right, because the handler Snakemake calls tells it.
+suggest_partial_report() also reads the "Job stats:" table and the "Finished jobid" lines of the
+same log, which both versions write the same way too; without them, only the files on disk decide
+whether its NOTE comes.
 
 Uses only the Python standard library. Tests: test_run_outcome.py (same folder).
 """
@@ -148,27 +157,73 @@ MISSING_OUTPUT_JOB = re.compile(r"^Job (\d+)\s+completed successfully, but some 
 # second attempt fails as well, Snakemake writes a new error block for it.
 JOB_RESTART = re.compile(r"^Trying to restart job (\d+)\.$")
 
-# How the line begins that Snakemake writes when it is told to stop: the first on Ctrl-C, the
-# second on a plain kill, after which Snakemake lets the running jobs finish and starts no more.
+# The beginning of the line Snakemake writes when it is told to stop. The first is for Ctrl-C, the
+# second for a plain kill, after which Snakemake lets the running jobs finish and starts no more.
 STOP_LINES = (
     "Terminating processes on user request",
     "Will exit after finishing currently running jobs",
 )
 
+# The report of a failed job begins with the cause and the time; its "Error in rule ..." block
+# (JOB_ERROR above) follows:
+#     Command 'set -euo pipefail;  blastn ...' died with <Signals.SIGINT: 2>.
+#     [Thu Dec 31 02:02:44 2026]
+#     Error in rule blast_contigs:
+# ENDED_BY_CTRL_C is the end of the first line when Ctrl-C was the cause: SIGINT is the signal that
+# Ctrl-C sends. Tools that catch the signal and end with an exit status of their own, as BUSCO
+# does, give another cause ("returned non-zero exit status 1.").
+# REPORT_TIME is the second line. In words: a bracket, the weekday, the month, the day (with a
+# space before a day of one digit), the time, the year, a bracket and the end of the line.
+ENDED_BY_CTRL_C = "died with <Signals.SIGINT: 2>."
+REPORT_TIME = re.compile(r"^\[\w{3} \w{3} [ \d]\d \d\d:\d\d:\d\d \d{4}\]$")
+
 
 def lines_before_stop(log_lines):
-    """The part of Snakemake's log above the line that says it was told to stop.
+    """The part of Snakemake's log that was written before the run was told to stop.
 
     log_lines: the lines of Snakemake's own log of one start (read_log_lines()).
-    Returns the lines above the first of STOP_LINES as a list, or None when there is no such
-    line, that is, when the run was not stopped.
+    Returns these lines as a list, or None when the log does not say that the run was stopped.
     Called by report_run_end(), which looks for failed jobs in this part alone to find those
     that failed by themselves.
     """
+    # The line that says so (startswith() tries both beginnings of STOP_LINES).
+    stop_number = None
     for number, line in enumerate(log_lines):
         if line.startswith(STOP_LINES):
-            return log_lines[:number]
-    return None
+            stop_number = number
+            break
+    if stop_number is None:
+        return None
+
+    # The time of the first report below that line; it stays None when there is no report.
+    time_of_stop = None
+    for line in log_lines[stop_number:]:
+        if REPORT_TIME.match(line):
+            time_of_stop = line.rstrip()
+            break
+
+    # The reports of jobs that the stop ended can stand above that line. The part before the stop
+    # then ends at the first line that shows one of the two signs explained at the top.
+    lines_above = log_lines[:stop_number]
+    for number, line in enumerate(lines_above):
+        text = line.rstrip()
+        if text.endswith(ENDED_BY_CTRL_C) or text == time_of_stop:
+            return lines_above[:number]
+    return lines_above
+
+
+def log_names_jobs(log_lines):
+    """Whether Snakemake's log names the jobs of the run. It does not when Snakemake was started
+    with --quiet: the blocks of the jobs that started or failed are then left out.
+
+    log_lines: the lines of Snakemake's own log of one start (read_log_lines()).
+    Returns True or False. Called by report_run_end() for a run that was stopped.
+    """
+    for raw_line in log_lines:
+        line = raw_line.rstrip("\r\n")
+        if JOB_START.match(line) or JOB_ERROR.match(line):
+            return True
+    return False
 
 
 def find_failed_jobs(log_lines):
@@ -406,27 +461,31 @@ def append_outcome_row(table_path, finished, outcome, failed_jobs, snakemake_log
         table.write("\t".join(cells) + "\n")
 
 
-def outcome_message(outcome, failed_jobs, cut_short_jobs, snakemake_log, table_path, table_written=True):
-    """The one line printed at the end of the run: what happened, and what to do after a
-    failure. The line ends by naming the table, unless the row could not be written
-    (table_written False); report_run_end() then prints a NOTE after it.
+def outcome_message(outcome, failed_jobs, jobs_after_stop, snakemake_log, table_path,
+                    table_written=True, jobs_in_log=True):
+    """The one line printed at the end of the run: what happened, and what to do next. The line
+    names the table, unless the row could not be written (table_written False);
+    report_run_end() then prints a NOTE after it.
 
-    outcome:        "success", "failure" or "stopped"
-    failed_jobs:    the jobs that failed by themselves (empty after a success or a stop)
-    cut_short_jobs: the jobs that ended with an error after Snakemake was told to stop (empty
-                    when it was not)
-    snakemake_log:  the path of Snakemake's own log of this start, or ""
-    table_path:     the outcome table, to name it in the line
+    outcome:         "success", "failure" or "stopped"
+    failed_jobs:     the jobs that failed by themselves (empty after a success or a stop)
+    jobs_after_stop: the jobs that ended with an error after Snakemake was told to stop (empty
+                     when it was not)
+    snakemake_log:   the path of Snakemake's own log of this start, or ""
+    table_path:      the outcome table, to name it in the line
+    table_written:   whether the row could be written
+    jobs_in_log:     for a stopped run, whether Snakemake's log names the jobs (log_names_jobs())
     Returns the text of the line, one of four:
         "[FunFlux] RUN SUCCEEDED: every requested file is complete ..."
-        "[FunFlux] RUN STOPPED: Snakemake was told to stop ...", with the jobs cut short
+        "[FunFlux] RUN STOPPED: Snakemake was told to stop ..."
         "[FunFlux] ERROR run: 2 job(s) failed, so the run is incomplete: ...", with the failed
             jobs and their logs
         "[FunFlux] ERROR run: the run ended before every requested file was made, ...", when
             the log names no failed job
+    The second and the third end by naming the jobs in jobs_after_stop, if there are any.
     Called by report_run_end().
     """
-    # The end of each of the four lines: where the outcome was written.
+    # For each of the four lines: where the outcome was written.
     if table_written:
         where_written = f" (outcome written to {table_path})"
     else:
@@ -435,18 +494,33 @@ def outcome_message(outcome, failed_jobs, cut_short_jobs, snakemake_log, table_p
     if outcome == "success":
         return f"[FunFlux] RUN SUCCEEDED: every requested file is complete{where_written}."
 
-    # The jobs that ended with an error after the stop, if any, for the next two lines.
-    cut_short_text = ""
-    if cut_short_jobs:
-        cut_short_names = ", ".join(describe_job(job) for job in cut_short_jobs)
-        cut_short_text = f" Ended after the stop, normally because of it: {cut_short_names}."
+    # The jobs that ended with an error after the stop, if there are any: a last sentence for the
+    # line of a stopped run and for the line of a run in which jobs failed, both below. The log
+    # does not always say which signal stopped the run, but the user knows it.
+    after_stop_text = ""
+    if jobs_after_stop:
+        names_after_stop = ", ".join(describe_job(job) for job in jobs_after_stop)
+        after_stop_text = (
+            f" After Snakemake was told to stop, these jobs ended with an error: {names_after_stop}. "
+            f"Ctrl-C causes such errors; after a kill signal, read the logs of these jobs."
+        )
 
-    # The user, or the batch system, stopped the run: there is nothing to put right.
+    # The user, or the batch system, stopped the run before any job had failed. Ctrl-C usually leaves
+    # half-written files; Snakemake then accepts the same command only with --rerun-incomplete, which
+    # makes these files again. When the log names no job, the line does not claim that none had failed.
     if outcome == "stopped":
+        if jobs_in_log:
+            failed_before = "; no job had failed before that"
+        else:
+            failed_before = (
+                ". Its log names no job, as usual with --quiet, so FunFlux cannot tell whether a job "
+                "had failed before that"
+            )
         return (
-            f"[FunFlux] RUN STOPPED: Snakemake was told to stop (Ctrl-C or a kill signal); no job had "
-            f"failed before that.{cut_short_text} To go on, start the same command again; the jobs "
-            f"that finished are not repeated{where_written}."
+            f"[FunFlux] RUN STOPPED: Snakemake was told to stop (Ctrl-C or a kill signal)"
+            f"{failed_before}. To go on, start the same command again, with --rerun-incomplete if "
+            f"Snakemake asks for it; the jobs that finished are not repeated{where_written}."
+            f"{after_stop_text}"
         )
 
     # A failure. Without the path of Snakemake's log, the line says where to look for it.
@@ -467,8 +541,8 @@ def outcome_message(outcome, failed_jobs, cut_short_jobs, snakemake_log, table_p
             logs_text = f"none named; see Snakemake's log, {snakemake_log}"
         return (
             f"[FunFlux] ERROR run: {len(failed_jobs)} job(s) failed, so the run is incomplete: "
-            f"{', '.join(job_descriptions)}. Their logs: {logs_text}.{cut_short_text} Fix the cause and start "
-            f"the same command again; the jobs that finished are not repeated{where_written}."
+            f"{', '.join(job_descriptions)}. Their logs: {logs_text}. Fix the cause and start the same "
+            f"command again; the jobs that finished are not repeated{where_written}.{after_stop_text}"
         )
 
     # A failure without a failed job and without a stop line: Snakemake was started with --quiet,
@@ -509,21 +583,24 @@ def report_run_end(outcome, log_paths, table_path):
         snakemake_log = snakemake_own_log(log_paths)
         jobs_with_error = []   # every job that ended with an error, for the table
         failed_jobs = []       # those that failed by themselves, for the line
-        cut_short_jobs = []    # those that ended with an error after a stop, for the line
+        jobs_after_stop = []   # those that ended with an error after a stop, for the line
+        jobs_in_log = True     # False when the log of a stopped run names no job (--quiet)
         if outcome == "failure" and snakemake_log and os.path.isfile(snakemake_log):
             log_lines = read_log_lines(snakemake_log)
             jobs_with_error = find_failed_jobs(log_lines)
             failed_jobs = jobs_with_error
             log_before_stop = lines_before_stop(log_lines)
             if log_before_stop is not None:
-                # The run was told to stop: sort the jobs into those reported before and after.
+                # The run was told to stop. The jobs reported before that failed by themselves;
+                # the others ended with an error after it.
                 failed_jobs = find_failed_jobs(log_before_stop)
                 failed_names = [describe_job(job) for job in failed_jobs]
                 for job in jobs_with_error:
                     if describe_job(job) not in failed_names:
-                        cut_short_jobs.append(job)
+                        jobs_after_stop.append(job)
                 if not failed_jobs:
                     outcome = "stopped"
+                    jobs_in_log = log_names_jobs(log_lines)
 
         # The row first, so that the line can say where the outcome was written. An error is
         # kept in table_error, not raised, because the line must come in any case.
@@ -536,7 +613,7 @@ def report_run_end(outcome, log_paths, table_path):
         # The line, and after it the NOTE when the row could not be written.
         table_written = table_error is None
         message = outcome_message(
-            outcome, failed_jobs, cut_short_jobs, snakemake_log, table_path, table_written
+            outcome, failed_jobs, jobs_after_stop, snakemake_log, table_path, table_written, jobs_in_log
         )
         print(message, file=sys.stderr)
         if not table_written:
@@ -561,7 +638,7 @@ def report_run_end(outcome, log_paths, table_path):
         )
 
 
-# ── After a failed run: the NOTE about the partial MultiQC report ──
+# ── After a run that failed or was stopped: the NOTE about the partial MultiQC report ──
 #
 # The MultiQC report (06.report/multiqc_report.html, rule multiqc) waits for every sample, so a
 # run in which a sample failed does not make it, even when Snakemake's --keep-going let the other
@@ -705,7 +782,8 @@ def partial_report_note(report_path, report_on_disk, ready_count, sample_count, 
 
 
 def suggest_partial_report(log_paths, report_path, inputs_by_sample, partial_report_path, command):
-    """After a failed run, print the NOTE about the partial MultiQC report, when it helps.
+    """After a run that failed or was stopped, print the NOTE about the partial MultiQC report,
+    when it helps.
 
     log_paths:           the value `log` that Snakemake hands the handler (see report_run_end())
     report_path:         the normal report (MULTIQC_REPORT, 00_common.smk)

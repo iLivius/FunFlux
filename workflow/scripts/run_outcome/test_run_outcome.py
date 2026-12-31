@@ -13,8 +13,14 @@ The promises these tests pin down:
   * the job of a failed group job (cluster only) keeps the wildcards of its start block;
   * a log without job blocks (Snakemake started with --quiet) gives no failed job;
   * a run that Snakemake was told to stop (Ctrl-C or a plain kill) is recorded as "stopped", with
-    the jobs the stop cut short, and prints "[FunFlux] RUN STOPPED: ..."; when a job had failed
-    before the stop, it stays a failure, and the line tells that job from those cut short;
+    the jobs that ended with an error after the stop, and prints "[FunFlux] RUN STOPPED: ...";
+    when a job had failed before the stop, it stays a failure, and the line tells that job from
+    the others; when the log names no job (--quiet), the line says that FunFlux cannot tell whether
+    a job had failed before the stop;
+  * a job that the stop ended counts as reported after it, also when its report stands above
+    Snakemake's line about the stop, if the report names Ctrl-C or has the same time as the first
+    report below the line; any other job reported above the line is a failed job, and so is a job
+    ended by Ctrl-C's signal when the log has no such line;
   * the table gets its header line once, then one row per call, with "-" in empty cells;
   * report_run_end() prints "[FunFlux] RUN SUCCEEDED: ..." or "[FunFlux] ERROR run: ..." and
     never raises: when the table cannot be written, the line still comes, without "outcome
@@ -39,7 +45,12 @@ matter, with long lines shortened and the folders replaced by short neutral ones
     retry_ok, which allows a second attempt);
   * FAILED_THEN_CTRL_C_LOG, from a small test workflow run with --keep-going in a terminal: rule
     bad failed, and Ctrl-C was then pressed while rule long was running;
-  * PLAIN_KILL_LOG, the end of the log of the same workflow without rule bad, after a plain kill;
+  * QUIET_STOP_LOG, from the same workflow, stopped in the same way but started with --quiet;
+  * PLAIN_KILL_LOG, from the same workflow without rule bad, after a plain kill;
+  * ERROR_BEFORE_STOP_LINE_LOG, from the same workflow with jobs that keep their cores busy, stopped
+    with Ctrl-C: the error of the first job reached the log before the line about the stop;
+  * FAILED_AFTER_KILL_LOG, from the same workflow after a plain kill: rule latebad failed by itself
+    while Snakemake waited for the running jobs;
   * PARTIAL_REPORT_FAILURE_LOG, from a run of rule multiqc_partial on two contigs-mode samples
     made of the B05.10 results, which failed because MultiQC was not installed;
   * TELOMERE_DB_FAILURE_LOG, from a run of rule telomere_db alone on the same samples, which
@@ -169,11 +180,98 @@ Error in rule long:
         (command exited with non-zero exit code)
 """
 
+QUIET_STOP_LOG = """\
+Execute 2 jobs...
+RuleException:
+CalledProcessError in file "/data/test/Snakefile", line 23:
+Command 'set -euo pipefail;  sleep 1; echo broken > out/logs/bad_X.log; exit 1' returned non-zero exit status 1.
+Terminating processes on user request, this might take some time.
+RuleException:
+CalledProcessError in file "/data/test/Snakefile", line 13:
+Command 'set -euo pipefail;  sleep 25 2> out/logs/long_A.log; echo ok > out/long_A.txt' died with <Signals.SIGINT: 2>.
+Complete log(s): /data/launch/.snakemake/log/2026-12-31T015212.533920.snakemake.log
+"""
+
 PLAIN_KILL_LOG = """\
+localrule long:
+    output: out/long_A.txt
+    log: out/logs/long_A.log
+    jobid: 2
+    reason: Missing output files: out/long_A.txt
+    wildcards: sample=A
+    resources: tmpdir=/tmp
 Will exit after finishing currently running jobs (scheduler).
 [Thu Dec 31 01:07:21 2026]
 Finished jobid: 2 (Rule: long)
 1 of 3 steps (33%) done
+Will exit after finishing currently running jobs (scheduler).
+Shutting down, this might take some time.
+"""
+
+ERROR_BEFORE_STOP_LINE_LOG = """\
+localrule busy:
+    output: out/busy_1.txt
+    log: out/logs/busy_1.log
+    jobid: 2
+    reason: Missing output files: out/busy_1.txt
+    wildcards: sample=1
+    resources: tmpdir=/tmp
+[Thu Dec 31 02:02:43 2026]
+localrule busy:
+    output: out/busy_0.txt
+    log: out/logs/busy_0.log
+    jobid: 1
+    reason: Missing output files: out/busy_0.txt
+    wildcards: sample=0
+    resources: tmpdir=/tmp
+RuleException:
+CalledProcessError in file "/data/test/Snakefile", line 47:
+Command 'set -euo pipefail;  echo half > out/busy_1.txt; md5sum /dev/zero > out/logs/busy_1.log' died with <Signals.SIGINT: 2>.
+[Thu Dec 31 02:02:44 2026]
+Error in rule busy:
+    message: None
+    jobid: 2
+    output: out/busy_1.txt
+    log: out/logs/busy_1.log (check log file(s) for error details)
+    shell:
+        echo half > out/busy_1.txt; md5sum /dev/zero > out/logs/busy_1.log
+        (command exited with non-zero exit code)
+Terminating processes on user request, this might take some time.
+RuleException:
+CalledProcessError in file "/data/test/Snakefile", line 47:
+Command 'set -euo pipefail;  echo half > out/busy_0.txt; md5sum /dev/zero > out/logs/busy_0.log' died with <Signals.SIGINT: 2>.
+[Thu Dec 31 02:02:44 2026]
+Error in rule busy:
+    message: None
+    jobid: 1
+    output: out/busy_0.txt
+    log: out/logs/busy_0.log (check log file(s) for error details)
+    shell:
+        echo half > out/busy_0.txt; md5sum /dev/zero > out/logs/busy_0.log
+        (command exited with non-zero exit code)
+"""
+
+FAILED_AFTER_KILL_LOG = """\
+localrule latebad:
+    output: out/latebad_X.txt
+    log: out/logs/latebad_X.log
+    jobid: 1
+    reason: Missing output files: out/latebad_X.txt
+    wildcards: sample=X
+    resources: tmpdir=/tmp
+Will exit after finishing currently running jobs (scheduler).
+RuleException:
+CalledProcessError in file "/data/test/Snakefile", line 28:
+Command 'set -euo pipefail;  sleep 5; echo broken > out/logs/latebad_X.log; exit 1' returned non-zero exit status 1.
+[Thu Dec 31 01:53:02 2026]
+Error in rule latebad:
+    message: None
+    jobid: 1
+    output: out/latebad_X.txt
+    log: out/logs/latebad_X.log (check log file(s) for error details)
+    shell:
+        sleep 5; echo broken > out/logs/latebad_X.log; exit 1
+        (command exited with non-zero exit code)
 Will exit after finishing currently running jobs (scheduler).
 Shutting down, this might take some time.
 """
@@ -698,9 +796,73 @@ def test_ctrl_c_is_recorded_as_stopped_with_the_job_it_cut_short(tmp_path, capsy
     printed = capsys.readouterr().err
     assert printed == (
         "[FunFlux] RUN STOPPED: Snakemake was told to stop (Ctrl-C or a kill signal); no job had failed "
-        "before that. Ended after the stop, normally because of it: long (sample=A). To go on, start the "
-        f"same command again; the jobs that finished are not repeated (outcome written to {table_path}).\n"
+        "before that. To go on, start the same command again, with --rerun-incomplete if Snakemake asks "
+        f"for it; the jobs that finished are not repeated (outcome written to {table_path}). After "
+        "Snakemake was told to stop, these jobs ended with an error: long (sample=A). Ctrl-C causes such "
+        "errors; after a kill signal, read the logs of these jobs.\n"
     )
+
+
+def test_a_job_ended_by_ctrl_c_counts_as_stopped_also_above_the_stop_line(tmp_path, capsys):
+    own_log = write_snakemake_log(tmp_path, ERROR_BEFORE_STOP_LINE_LOG)
+    table_path = str(tmp_path / "logs" / "run_outcome.tsv")
+    run_outcome.report_run_end("failure", own_log, table_path)
+    assert read_table(table_path)[1][1:3] == ["stopped", "busy (sample=1);busy (sample=0)"]
+    printed = capsys.readouterr().err
+    assert printed.startswith("[FunFlux] RUN STOPPED: ")
+    assert "these jobs ended with an error: busy (sample=1), busy (sample=0)." in printed
+
+
+def test_the_time_of_a_report_tells_a_stopped_job_from_a_failed_one(tmp_path):
+    # The tool of the job above the stop line catches Ctrl-C and ends with exit status 1, as BUSCO
+    # does. Its report has the time of the first report below the line: the stop ended both jobs.
+    ctrl_c = "died with <Signals.SIGINT: 2>."
+    log_text = ERROR_BEFORE_STOP_LINE_LOG.replace(ctrl_c, "returned non-zero exit status 1.", 1)
+    table_path = str(tmp_path / "logs" / "run_outcome.tsv")
+    run_outcome.report_run_end("failure", write_snakemake_log(tmp_path, log_text), table_path)
+    assert read_table(table_path)[1][1] == "stopped"
+    # The same report three seconds earlier: the job failed by itself, and Ctrl-C came later.
+    log_text = log_text.replace("[Thu Dec 31 02:02:44 2026]", "[Thu Dec 31 02:02:41 2026]", 1)
+    run_outcome.report_run_end("failure", write_snakemake_log(tmp_path, log_text), table_path)
+    assert read_table(table_path)[2][1] == "failure"
+
+
+def test_a_job_that_failed_by_itself_is_found_above_a_job_ended_by_ctrl_c(tmp_path, capsys):
+    # Rule bad failed, and Ctrl-C then ended the busy jobs, one of them above the stop line.
+    log_of_bad = FAILED_THEN_CTRL_C_LOG[:FAILED_THEN_CTRL_C_LOG.index("Terminating processes")]
+    log_of_bad = log_of_bad.replace("jobid: 3", "jobid: 7")
+    own_log = write_snakemake_log(tmp_path, log_of_bad + ERROR_BEFORE_STOP_LINE_LOG)
+    table_path = str(tmp_path / "logs" / "run_outcome.tsv")
+    run_outcome.report_run_end("failure", own_log, table_path)
+    assert read_table(table_path)[1][1:3] == ["failure", "bad (sample=X);busy (sample=1);busy (sample=0)"]
+    printed = capsys.readouterr().err
+    assert printed.startswith("[FunFlux] ERROR run: 1 job(s) failed, so the run is incomplete: bad (sample=X).")
+
+
+def test_a_job_ended_by_ctrl_c_is_a_failed_job_when_the_run_was_not_stopped(tmp_path, capsys):
+    # The same log up to the stop line: the signal reached the tool of one job, not the run.
+    stop_line = ERROR_BEFORE_STOP_LINE_LOG.index("Terminating processes")
+    own_log = write_snakemake_log(tmp_path, ERROR_BEFORE_STOP_LINE_LOG[:stop_line])
+    table_path = str(tmp_path / "logs" / "run_outcome.tsv")
+    run_outcome.report_run_end("failure", own_log, table_path)
+    assert read_table(table_path)[1][1:3] == ["failure", "busy (sample=1)"]
+    printed = capsys.readouterr().err
+    assert printed.startswith("[FunFlux] ERROR run: 1 job(s) failed")
+    assert "told to stop" not in printed
+
+
+def test_without_a_report_below_the_stop_line_only_ctrl_c_as_the_cause_counts():
+    finished_line = "Finished jobid: 2 (Rule: long)\n"
+    stop_line = "Terminating processes on user request, this might take some time.\n"
+    # Ctrl-C ended every running job before Snakemake wrote its line.
+    log_lines = [finished_line, "Command 'tool' died with <Signals.SIGINT: 2>.\n", stop_line]
+    assert run_outcome.lines_before_stop(log_lines) == [finished_line]
+    # An error of the tool's own, and a tool that was ended alone (SIGTERM: by a memory guard or a
+    # user; SIGKILL: by the system when the memory is full). These jobs had failed before the stop.
+    for cause in ("returned non-zero exit status 1.", "died with <Signals.SIGTERM: 15>.",
+                  "died with <Signals.SIGKILL: 9>."):
+        log_lines = [finished_line, f"Command 'tool' {cause}\n", stop_line]
+        assert run_outcome.lines_before_stop(log_lines) == log_lines[:2]
 
 
 def test_a_plain_kill_is_recorded_as_stopped_without_a_job(tmp_path, capsys):
@@ -710,7 +872,31 @@ def test_a_plain_kill_is_recorded_as_stopped_without_a_job(tmp_path, capsys):
     assert read_table(table_path)[1][1:4] == ["stopped", "-", "-"]
     printed = capsys.readouterr().err
     assert printed.startswith("[FunFlux] RUN STOPPED: ")
-    assert "normally because of it" not in printed
+    assert "; no job had failed before that." in printed
+    assert "ended with an error" not in printed
+
+
+def test_with_quiet_a_stop_does_not_claim_that_no_job_had_failed(tmp_path, capsys):
+    # Rule bad had failed before Ctrl-C, but the log names neither rule bad nor rule long.
+    own_log = write_snakemake_log(tmp_path, QUIET_STOP_LOG)
+    table_path = str(tmp_path / "logs" / "run_outcome.tsv")
+    run_outcome.report_run_end("failure", own_log, table_path)
+    assert read_table(table_path)[1][1:4] == ["stopped", "-", "-"]
+    printed = capsys.readouterr().err
+    assert printed.startswith(
+        "[FunFlux] RUN STOPPED: Snakemake was told to stop (Ctrl-C or a kill signal). Its log names no "
+        "job, as usual with --quiet, so FunFlux cannot tell whether a job had failed before that. To go on, "
+    )
+
+
+def test_a_job_that_fails_after_a_plain_kill_is_named_with_the_advice_to_read_its_log(tmp_path, capsys):
+    own_log = write_snakemake_log(tmp_path, FAILED_AFTER_KILL_LOG)
+    table_path = str(tmp_path / "logs" / "run_outcome.tsv")
+    run_outcome.report_run_end("failure", own_log, table_path)
+    assert read_table(table_path)[1][1:4] == ["stopped", "latebad (sample=X)", "out/logs/latebad_X.log"]
+    printed = capsys.readouterr().err
+    assert "these jobs ended with an error: latebad (sample=X)." in printed
+    assert "after a kill signal, read the logs of these jobs." in printed
 
 
 def test_a_job_that_failed_before_the_stop_keeps_the_run_a_failure(tmp_path, capsys):
@@ -722,8 +908,9 @@ def test_a_job_that_failed_before_the_stop_keeps_the_run_a_failure(tmp_path, cap
     printed = capsys.readouterr().err
     assert printed.startswith(
         "[FunFlux] ERROR run: 1 job(s) failed, so the run is incomplete: bad (sample=X). Their logs: "
-        "out/logs/bad_X.log. Ended after the stop, normally because of it: long (sample=A). Fix the cause"
+        "out/logs/bad_X.log. Fix the cause"
     )
+    assert "After Snakemake was told to stop, these jobs ended with an error: long (sample=A)." in printed
 
 
 def test_a_table_that_cannot_be_written_keeps_the_line_and_adds_a_note(tmp_path, capsys):

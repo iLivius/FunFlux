@@ -52,7 +52,7 @@ For anything else, read the end of the log named in the report and look the rule
 - **No antiSMASH gene cluster**: the annotation finishes without cluster entries, with a NOTE. Small or reduced genomes can have none.
 - **No telomere repeat found, no ITS found, no mitochondrial contig**: the run goes on. The result says so.
 - **`remaining in the license period`**: the GeneMark key still works. Tell the user to renew it soon, without naming a date of your own.
-- **A run the user stopped** is written as `stopped` in `run_outcome.tsv`, with the jobs the stop cut short. Nothing is known to be wrong with them.
+- **A run the user stopped** is written as `stopped` in `run_outcome.tsv`, with the jobs that ended with an error after the stop. After Ctrl-C, nothing is known to be wrong with them. After a plain `kill`, the running jobs finish first, so a job listed there failed by itself: read its log.
 
 ## Resuming
 

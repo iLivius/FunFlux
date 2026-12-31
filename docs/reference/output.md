@@ -534,8 +534,9 @@ Some messages go only to the logs:
 
 The word after `[FunFlux]` tells what a line means: `ERROR` for a stop, `WARNING` for a step that
 failed or was skipped, or for something to check, while the run went on, `NOTE` for information,
-and none of these words for a routine summary. [Where to look](../troubleshooting.md#where-to-look)
-explains each kind and names the warnings that also reach the console.
+and none of these words for a routine summary or for the last line of a run that worked or was
+stopped. [Where to look](../troubleshooting.md#where-to-look) explains each kind and names the
+warnings that also reach the console.
 
 Snakemake writes its own log of each run to `.snakemake/log/` in the launch folder. See
 [Troubleshooting](../troubleshooting.md).
@@ -544,14 +545,14 @@ Snakemake writes its own log of each run to `.snakemake/log/` in the launch fold
 
 `run_outcome.tsv` records how each run ended, one row per run that ran jobs, the latest last. It is
 a tab-separated table with a header line. FunFlux adds the row when the run ends, and prints the
-same outcome in one `[FunFlux]` line among the last lines of the run (after a failure, a NOTE about
-a partial MultiQC report can follow it).
+same outcome in one `[FunFlux]` line among the last lines of the run (after a failure or a stop, a
+NOTE about a partial MultiQC report can follow it).
 
 | Column | What it holds |
 |---|---|
 | `finished` | when the run ended: the local date and time, to the second, for example `2026-11-23T14:05:09` |
-| `outcome` | `success` when every job worked; `failure` when a job failed; `stopped` when the run was stopped with Ctrl-C or a plain `kill` and no job had failed before (FunFlux 2.2.0 and earlier wrote `failure` for these runs too) |
-| `failed_jobs` | the failed jobs, each as `rule (wildcards)`, for example `funannotate_prediction (sample=SAMPLE1)`, or the rule alone for a step that runs once per run; separated by `;`, or `-` when there are none. Jobs that a stop cut short are listed as well |
+| `outcome` | `success` when every job worked; `failure` when a job failed; `stopped` when the run was stopped with Ctrl-C or a plain `kill` and no job had failed before (FunFlux 2.2.0 wrote `failure` for these runs too) |
+| `failed_jobs` | the failed jobs, each as `rule (wildcards)`, for example `funannotate_prediction (sample=SAMPLE1)`, or the rule alone for a step that runs once per run; separated by `;`, or `-` when there are none. Jobs that ended with an error after a stop are listed as well |
 | `job_logs` | the logs of those jobs, separated by `;`, or `-` |
 | `snakemake_log` | Snakemake's own log of the run, in `.snakemake/log/` of the launch folder |
 

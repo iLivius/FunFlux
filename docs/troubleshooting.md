@@ -24,7 +24,7 @@ What you see, and when it appears, tells you where the cause is and which part o
 read.
 
 FunFlux's own lines start with `[FunFlux]`, and their form tells a stop from a warning, a note, a
-routine summary or the end of a run that worked:
+routine summary or the end of a run that worked or was stopped:
 
 | Line | What it means |
 |---|---|
@@ -33,6 +33,7 @@ routine summary or the end of a run that worked:
 | `[FunFlux] NOTE: ...`, or `[FunFlux] NOTE <rule> <sample>: ...` from a step (the rule alone for a step that runs once per run) | Something worth knowing. The run goes on. |
 | `[FunFlux] <rule> <sample>: ...` | A routine one-line summary of a step that worked, for example the telomere unit it chose. At start-up, lines such as `[FunFlux] SAMPLE1: ont reads -> ...` say what FunFlux does with each sample. |
 | `[FunFlux] RUN SUCCEEDED: ...` | Among the last lines of a run in which every job worked ([Whether a run succeeded](reference/running.md#whether-a-run-succeeded)). |
+| `[FunFlux] RUN STOPPED: ...` | Among the last lines of a run that was stopped with Ctrl-C or a kill signal before any job had failed ([Whether a run succeeded](reference/running.md#whether-a-run-succeeded)). |
 
 Where to look next depends on what you see:
 
@@ -44,7 +45,7 @@ Where to look next depends on what you see:
 | `[FunFlux] RUN STOPPED: ...` among the last lines | The run was stopped with Ctrl-C or a kill signal, and no job had failed before. Start the same command again ([Resuming after an interruption](reference/running.md#resuming-after-an-interruption)). |
 | `[FunFlux] ERROR run: ...` among the last lines | The run did not finish. The line lists every job that failed, with its log; look each rule up under [Failures while the workflow runs](#failures-while-the-workflow-runs). If it names no job, Snakemake was started with `--quiet`, and its log names neither a failed job nor, with `--quiet all`, a stop. `logs/run_outcome.tsv` keeps the same record ([Whether a run succeeded](reference/running.md#whether-a-run-succeeded)). |
 | No `06.report/multiqc_report.html`, or only one from an earlier run, after a run in which a sample failed | The report waits for every sample. If other samples have every file it reads, the run's last lines include `[FunFlux] NOTE: there is no MultiQC report ...` (or `... is from an earlier run ...`), with the command that makes a report of them. See [When a sample fails](analysis/report.md#partial-report). |
-| `Error: Directory cannot be locked.` or `The files below seem to be incomplete.` | A previous run was killed. `Directory cannot be locked` has a second cause: another run from the same launch folder would write the same files, or one of the two runs would write a file the other reads. Use `--unlock` only when no other Snakemake process runs from that folder. See [Resuming after an interruption](reference/running.md#resuming-after-an-interruption). |
+| `Error: Directory cannot be locked.` or `The files below seem to be incomplete.` | A previous run was killed (both messages), or stopped with Ctrl-C while a job was writing its files (the second message). `Directory cannot be locked` has another cause: another run from the same launch folder would write the same files, or one of the two runs would write a file the other reads. Use `--unlock` only when no other Snakemake process runs from that folder. See [Resuming after an interruption](reference/running.md#resuming-after-an-interruption). |
 | A finished run with an empty or missing result | Some messages, most `[FunFlux] WARNING` lines among them, go only to the logs and never stop the run. See [Messages that do not stop the run](#messages-that-do-not-stop-the-run). |
 | A message from Slurm, a job killed for memory or time, `SSL certificate problem`, or a step that works on one computer but not on the cluster | See [On a cluster](#on-a-cluster). |
 

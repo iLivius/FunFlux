@@ -18,7 +18,7 @@ allowed-tools: Bash(python tools/status.py *)
 3. Read `state`: `running`, `finished`, `stopped`, `failed`, `interrupted` or `unknown`. Report it with the steps done and the stages finished, naming the last finished stage and its numbers. Stages that do not apply to this run's config (monitor.yaml `when`) are not listed.
 4. If there is a `problem`, read its `kind`:
    - `deliberate_stop`: the workflow stopped on purpose. Give the `reason` and the `next_step`.
-   - `stopped_by_signal`: Snakemake was told to stop (Ctrl-C, or a kill signal). The jobs it cut short show as failed, but nothing is known to be wrong with them. Ask the user whether the stop was intended before suggesting anything.
+   - `stopped_by_signal`: Snakemake was told to stop (Ctrl-C, or a kill signal). The jobs it cut short show as failed, but nothing is known to be wrong with them. After a plain `kill`, though, the running jobs finish first, and one that fails then failed by itself: read its log. Ask the user whether the stop was intended before suggesting anything.
    - `known_failure`: a known signature. Give the `rule`, the `reason`, the `next_step` and the log file to read.
    - `failure`: unknown cause. Give the `rule` and the log file. Read the end of that log, and say only what it shows.
 
@@ -30,7 +30,7 @@ allowed-tools: Bash(python tools/status.py *)
 For FunFlux:
 
 - **The finish signal** is the line `[FunFlux] RUN SUCCEEDED: ...` at the end of the console and a last row `success` in `logs/run_outcome.tsv` of the output folder. A start that ran no job (a dry run, a wrong setting, nothing to do) adds no row, so the last row can belong to an earlier run.
-- **`stopped` in that table** means Ctrl-C or a kill signal, with no job failed before it. A table written by FunFlux 2.2.0 or earlier says `failure` for such a run; `status.py` tells the two apart.
+- **`stopped` in that table** means Ctrl-C or a kill signal, with no job failed before it. A table written by FunFlux 2.2.0 says `failure` for such a run; `status.py` tells a stopped run from a failed one.
 - **The long steps**, in order: assembly, BLAST against `core_nt`, Tiberius, gene prediction, InterProScan, functional annotation. A console that is quiet for an hour or two during InterProScan is normal.
 - **With several samples**, a stage reads `done` as soon as the first sample reached it. The number of files in its `evidence` and the steps done show how far the others are.
 - **Lines that look like errors and are not**: `[FunFlux] NOTE`, `[FunFlux] WARNING` and the one-line summaries without either word, such as `[FunFlux] telomere_units ...`. Report a WARNING as something to check after the run.

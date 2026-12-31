@@ -314,13 +314,14 @@ environments are built once.
 
 When every job has worked, the run ends with `[FunFlux] RUN SUCCEEDED: every requested file is
 complete`. When a job failed, a `[FunFlux] ERROR run: ...` line among the last lines lists the
-failed jobs and their logs; in a batch, a NOTE about a partial MultiQC report can follow it.
+failed jobs and their logs; in a batch, a NOTE about a partial MultiQC report can follow it. A run
+stopped with Ctrl-C before any job had failed ends with `[FunFlux] RUN STOPPED: ...`.
 `logs/run_outcome.tsv` keeps the outcome of every run that ran jobs
 ([Whether a run succeeded](../reference/running.md#whether-a-run-succeeded)).
 
 After an interruption, run the same command: finished jobs are kept and the rest is redone.
-Snakemake asks for `--unlock` after a killed run, and for `--rerun-incomplete` when a job left
-incomplete output.
+Snakemake asks for `--unlock` after a run that was killed outright, and for `--rerun-incomplete`
+when a job left incomplete output.
 
 The first run downloads and builds what the table lists. The environments and the funannotate
 database are built once and reused by every run that points at the same folder. The files under

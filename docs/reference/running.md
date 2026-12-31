@@ -321,22 +321,34 @@ lines:
 |---|---|---|
 | every job worked | `[FunFlux] RUN SUCCEEDED: every requested file is complete (outcome written to <output_dir>/logs/run_outcome.tsv).` | 0 |
 | a job failed | `[FunFlux] ERROR run: 1 job(s) failed, so the run is incomplete: funannotate_prediction (sample=SAMPLE1). Their logs: <output_dir>/logs/funannotate_prediction_SAMPLE1.log. Fix the cause and start the same command again; the jobs that finished are not repeated (outcome written to <output_dir>/logs/run_outcome.tsv).` | 1 |
-| the run was stopped with Ctrl-C or a plain `kill`, and no job had failed before | `[FunFlux] RUN STOPPED: Snakemake was told to stop (Ctrl-C or a kill signal); no job had failed before that. Ended after the stop, normally because of it: blast_contigs (sample=SAMPLE1). To go on, start the same command again; the jobs that finished are not repeated (outcome written to <output_dir>/logs/run_outcome.tsv).` | 1 |
+| the run was stopped with Ctrl-C or a plain `kill`, and no job had failed before | `[FunFlux] RUN STOPPED: Snakemake was told to stop (Ctrl-C or a kill signal); no job had failed before that. To go on, start the same command again, with --rerun-incomplete if Snakemake asks for it; the jobs that finished are not repeated (outcome written to <output_dir>/logs/run_outcome.tsv). After Snakemake was told to stop, these jobs ended with an error: blast_contigs (sample=SAMPLE1). Ctrl-C causes such errors; after a kill signal, read the logs of these jobs.` | 1 |
 
 The exit status is the number Snakemake hands back when it ends: `echo $?` right after the run
 prints it, and a batch script can test it. With `--keep-going`, the line comes once the other
 jobs have finished, and it lists every job that failed.
 
-Ctrl-C ends the running jobs at once; after a plain `kill` of Snakemake, the running jobs finish
-first, which can take hours. When a job had already failed before the stop, the run is recorded as
-a failure: the line names the failed job first, then the jobs that ended with the stop. Snakemake
-started with `--quiet all` does not record a stop; the line then reads `[FunFlux] ERROR run: the run
-ended before every requested file was made ...`, and the outcome is `failure`.
+How to read the end of a stopped run:
 
-After a failed run, one more line may follow. The MultiQC report waits for every sample, so a run
-in which a sample failed does not make it. If other samples have every file the report reads, a
-`[FunFlux] NOTE: there is no MultiQC report ...` line gives the command that makes a report of
-those samples, `snakemake multiqc_partial ...` ([Report](../analysis/report.md#partial-report)).
+- **Ctrl-C** ends the running jobs at once. Snakemake reports them as failed, although nothing is
+  wrong with them.
+- **A plain `kill`** of Snakemake lets the running jobs finish first, which can take hours. A job
+  that fails in that time failed by itself, although the run is recorded as stopped: read its log.
+- **A job that had already failed before the stop** makes the run a failure. The line names the
+  failed job first and, at its end, the jobs that ended with an error after the stop.
+- **With `--quiet`**, Snakemake's log names no job, so FunFlux cannot tell whether one had failed
+  before the stop. The outcome is then `stopped`, and the line says that this is not known. With
+  `--quiet all`, the log does not hold the stop either: the line reads
+  `[FunFlux] ERROR run: the run ended before every requested file was made ...`, and the outcome is
+  `failure`.
+
+Snakemake's own last lines, such as `At least one job did not complete successfully.`, are the same
+after a stop and after a failure.
+
+After a run that failed or was stopped, one more line may follow. The MultiQC report waits for
+every sample, so a run in which a sample did not finish does not make it. If other samples have
+every file the report reads, a `[FunFlux] NOTE: there is no MultiQC report ...` line gives the
+command that makes a report of those samples, `snakemake multiqc_partial ...`
+([Report](../analysis/report.md#partial-report)).
 When the output folder holds a report from an earlier run, for example of another batch, the line
 starts `[FunFlux] NOTE: the MultiQC report (...) is from an earlier run ...` instead. A run of
 `multiqc_partial` itself is not followed by this line.
@@ -350,11 +362,13 @@ starts add no row and print no such line, because Snakemake ends them before its
 | a dry run, `--unlock`, `--list-conda-envs` | its usual output | 0 |
 | a run that finds nothing to do | `Nothing to be done (all requested files are present and up to date).` | 0 |
 | a run that stops before any job starts: a `[FunFlux] ERROR` at start-up, a missing input file, a locked folder | the error | 1 |
+| a run stopped with Ctrl-C or a plain `kill` before its first job, for example while Snakemake builds the conda environments | after Ctrl-C, several lines that end with `KeyboardInterrupt` | 130 after Ctrl-C, 143 after `kill` |
 
 After such a start, the last row still describes the run before it. Two more cases:
 
-- A run killed outright adds no row: `kill -9`, a power cut, a terminal window that is closed, and
-  usually a batch job that reaches its time limit.
+- A run killed outright adds no row: `kill -9`, a power cut, the closing of the terminal window it
+  runs in (a run in `tmux` or `screen` goes on), and usually a batch job that reaches its time limit.
+  The row can also be missing when Ctrl-C was pressed a second time before the run had ended.
 - If the table cannot be written, for example on a full disk, the line comes without
   `outcome written to`, and a `[FunFlux] NOTE:` line follows it. The exit status is the same.
 
@@ -366,8 +380,8 @@ records which outputs were being written when the run stopped.
 
 | Snakemake prints | What to do |
 |---|---|
-| `Error: Directory cannot be locked. ...` | A killed run (kill signal, power loss) left its lock. If no other Snakemake process runs from this folder, run the same command with `--unlock`, then the command again. |
-| `The files below seem to be incomplete. ...` | Jobs were running when the run stopped; their outputs may be half-written. Add `--rerun-incomplete` (`--ri`): those jobs start again from the beginning. |
+| `Error: Directory cannot be locked. ...` | A run killed outright (`kill -9`, a power cut, a closed terminal window), or stopped with a plain `kill` before its first job, left its lock. Ctrl-C leaves none. If no other Snakemake process runs from this folder, run the same command with `--unlock`, then the command again. |
+| `The files below seem to be incomplete. ...` | Jobs were running when the run stopped, and their outputs may be half-written; this is common after Ctrl-C. Add `--rerun-incomplete` (`--ri`): those jobs start again from the beginning. |
 | `Exiting because a job execution failed. Look above for error messages` (`Look below` in some earlier Snakemake 9 releases) | A job failed and Snakemake deleted its outputs (`Removing output files of failed job ...`). Most steps that stop on purpose print their reason first, in a `[FunFlux] ERROR <rule> <sample>: ...` line. The block `Error in rule <rule>:` names the log, and the `[FunFlux] ERROR run: ...` line that follows lists every failed job with its log ([Whether a run succeeded](#whether-a-run-succeeded)); fix the cause and run again ([Troubleshooting](../troubleshooting.md)). |
 
 Run the same command again, and add `--unlock` or `--rerun-incomplete` only when Snakemake prints

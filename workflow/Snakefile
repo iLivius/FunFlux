@@ -338,15 +338,15 @@ rule download_all:
 #   * after a failure, reads from that log which jobs failed and where their logs are, and
 #     whether Snakemake was told to stop: Snakemake calls onerror for a stopped run too;
 #   * adds one row to RUN_OUTCOME_TSV (<output_dir>/logs/run_outcome.tsv, 00_common.smk
-#     section 5): when the run ended, success, failure or stopped, the failed jobs, their
-#     logs and Snakemake's log;
+#     section 5): when the run ended, its outcome (success, failure or stopped), the failed
+#     jobs, their logs and Snakemake's log;
 #   * prints one line: "[FunFlux] RUN SUCCEEDED: ...", "[FunFlux] RUN STOPPED: ...", or
 #     "[FunFlux] ERROR run: ..." with the failed jobs and their logs.
 # It never breaks the end of a run: when the row cannot be written, the line still comes,
 # followed by a "[FunFlux] NOTE: ..." line, and Snakemake ends as it would have without it
 # (an error inside a handler would otherwise end even a run that worked with exit status 1).
 #
-# After a failure, the onerror handler also calls suggest_partial_report() of the same module.
+# The onerror handler also calls suggest_partial_report() of the same module.
 # The MultiQC report waits for every sample, so a run in which a sample failed ends without it.
 # When other samples have every file the report reads, the module prints one more line,
 # "[FunFlux] NOTE: ...", with the command that makes a report of those samples: rule
@@ -360,7 +360,7 @@ rule download_all:
 #   * in a start that finds nothing to do: Snakemake prints "Nothing to be done (all requested
 #     files are present and up to date)." and ends before it would run either handler;
 #   * in a start that stops before any job runs: a [FunFlux] ERROR at start-up, a missing input
-#     file, a locked folder;
+#     file, a locked folder, or Ctrl-C while Snakemake builds the conda environments;
 #   * inside the jobs. A job that Snakemake sends to a cluster, or runs as a Snakemake process
 #     of its own, reads this file again, but Snakemake starts it with --no-hooks ("hooks" is
 #     Snakemake's word for these handlers). So the handlers run only in the main Snakemake
