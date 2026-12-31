@@ -7,7 +7,7 @@
 # In every "match" the text is a regular expression (a search pattern): \\[ is a plain [ and .* is any text.
 template_version: "0.2.1"
 workflow: funflux
-outcome_file: logs/run_outcome.tsv   # one row per run that ran jobs; FunFlux writes success or failure, never stopped
+outcome_file: logs/run_outcome.tsv   # one row per run that ran jobs; success, failure or stopped (Ctrl-C or a kill)
 cleanup_scripts: [clean_funflux_output.sh]   # the guard refuses it with --run
 run_files: [configs/]   # where the configure skill writes the run configs and annotation tables; git-ignored
 

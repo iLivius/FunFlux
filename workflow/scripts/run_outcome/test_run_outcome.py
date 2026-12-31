@@ -12,6 +12,9 @@ The promises these tests pin down:
     attempt is not, but one that failed twice is, once;
   * the job of a failed group job (cluster only) keeps the wildcards of its start block;
   * a log without job blocks (Snakemake started with --quiet) gives no failed job;
+  * a run that Snakemake was told to stop (Ctrl-C or a plain kill) is recorded as "stopped", with
+    the jobs the stop cut short, and prints "[FunFlux] RUN STOPPED: ..."; when a job had failed
+    before the stop, it stays a failure, and the line tells that job from those cut short;
   * the table gets its header line once, then one row per call, with "-" in empty cells;
   * report_run_end() prints "[FunFlux] RUN SUCCEEDED: ..." or "[FunFlux] ERROR run: ..." and
     never raises: when the table cannot be written, the line still comes, without "outcome
@@ -34,6 +37,9 @@ matter, with long lines shortened and the folders replaced by short neutral ones
     command that fails (rule make, wildcard s=B), a command that ends without error but makes
     no output (rule missing), and a command that fails on its first attempt only (rule
     retry_ok, which allows a second attempt);
+  * FAILED_THEN_CTRL_C_LOG, from a small test workflow run with --keep-going in a terminal: rule
+    bad failed, and Ctrl-C was then pressed while rule long was running;
+  * PLAIN_KILL_LOG, the end of the log of the same workflow without rule bad, after a plain kill;
   * PARTIAL_REPORT_FAILURE_LOG, from a run of rule multiqc_partial on two contigs-mode samples
     made of the B05.10 results, which failed because MultiQC was not installed;
   * TELOMERE_DB_FAILURE_LOG, from a run of rule telomere_db alone on the same samples, which
@@ -124,6 +130,52 @@ Complete log(s): /data/launch/.snakemake/log/2026-11-14T224753.306457.snakemake.
 Elapsed time: 5:20:16.955334
 WorkflowError:
 At least one job did not complete successfully.
+"""
+
+FAILED_THEN_CTRL_C_LOG = """\
+localrule bad:
+    output: out/bad_X.txt
+    log: out/logs/bad_X.log
+    jobid: 3
+    reason: Missing output files: out/bad_X.txt
+    wildcards: sample=X
+    resources: tmpdir=/tmp
+[Thu Dec 31 01:07:14 2026]
+localrule long:
+    output: out/long_A.txt
+    log: out/logs/long_A.log
+    jobid: 2
+    reason: Missing output files: out/long_A.txt
+    wildcards: sample=A
+    resources: tmpdir=/tmp
+[Thu Dec 31 01:07:15 2026]
+Error in rule bad:
+    message: None
+    jobid: 3
+    output: out/bad_X.txt
+    log: out/logs/bad_X.log (check log file(s) for error details)
+    shell:
+        set -euo pipefail; sleep 1; echo broken > out/logs/bad_X.log; exit 1
+        (command exited with non-zero exit code)
+Terminating processes on user request, this might take some time.
+[Thu Dec 31 01:07:17 2026]
+Error in rule long:
+    message: None
+    jobid: 2
+    output: out/long_A.txt
+    log: out/logs/long_A.log (check log file(s) for error details)
+    shell:
+        set -euo pipefail; sleep 25 2> out/logs/long_A.log; echo ok > out/long_A.txt
+        (command exited with non-zero exit code)
+"""
+
+PLAIN_KILL_LOG = """\
+Will exit after finishing currently running jobs (scheduler).
+[Thu Dec 31 01:07:21 2026]
+Finished jobid: 2 (Rule: long)
+1 of 3 steps (33%) done
+Will exit after finishing currently running jobs (scheduler).
+Shutting down, this might take some time.
 """
 
 MISSING_AND_RETRY_LOG = """\
@@ -632,6 +684,46 @@ def test_a_failure_without_a_failed_job_says_so(tmp_path, capsys):
     printed = capsys.readouterr().err
     assert printed.startswith("[FunFlux] ERROR run: the run ended before every requested file was made")
     assert str(own_log) in printed
+
+
+def test_ctrl_c_is_recorded_as_stopped_with_the_job_it_cut_short(tmp_path, capsys):
+    # The same log without the error block of rule bad: nothing had failed before Ctrl-C.
+    start_of_block = FAILED_THEN_CTRL_C_LOG.index("Error in rule bad:")
+    stop_line = FAILED_THEN_CTRL_C_LOG.index("Terminating processes")
+    log_text = FAILED_THEN_CTRL_C_LOG[:start_of_block] + FAILED_THEN_CTRL_C_LOG[stop_line:]
+    own_log = write_snakemake_log(tmp_path, log_text)
+    table_path = str(tmp_path / "logs" / "run_outcome.tsv")
+    run_outcome.report_run_end("failure", own_log, table_path)
+    assert read_table(table_path)[1][1:4] == ["stopped", "long (sample=A)", "out/logs/long_A.log"]
+    printed = capsys.readouterr().err
+    assert printed == (
+        "[FunFlux] RUN STOPPED: Snakemake was told to stop (Ctrl-C or a kill signal); no job had failed "
+        "before that. Ended after the stop, normally because of it: long (sample=A). To go on, start the "
+        f"same command again; the jobs that finished are not repeated (outcome written to {table_path}).\n"
+    )
+
+
+def test_a_plain_kill_is_recorded_as_stopped_without_a_job(tmp_path, capsys):
+    own_log = write_snakemake_log(tmp_path, PLAIN_KILL_LOG)
+    table_path = str(tmp_path / "logs" / "run_outcome.tsv")
+    run_outcome.report_run_end("failure", own_log, table_path)
+    assert read_table(table_path)[1][1:4] == ["stopped", "-", "-"]
+    printed = capsys.readouterr().err
+    assert printed.startswith("[FunFlux] RUN STOPPED: ")
+    assert "normally because of it" not in printed
+
+
+def test_a_job_that_failed_before_the_stop_keeps_the_run_a_failure(tmp_path, capsys):
+    own_log = write_snakemake_log(tmp_path, FAILED_THEN_CTRL_C_LOG)
+    table_path = str(tmp_path / "logs" / "run_outcome.tsv")
+    run_outcome.report_run_end("failure", own_log, table_path)
+    # The table lists both jobs; the line says which one there is something to do about.
+    assert read_table(table_path)[1][1:3] == ["failure", "bad (sample=X);long (sample=A)"]
+    printed = capsys.readouterr().err
+    assert printed.startswith(
+        "[FunFlux] ERROR run: 1 job(s) failed, so the run is incomplete: bad (sample=X). Their logs: "
+        "out/logs/bad_X.log. Ended after the stop, normally because of it: long (sample=A). Fix the cause"
+    )
 
 
 def test_a_table_that_cannot_be_written_keeps_the_line_and_adds_a_note(tmp_path, capsys):

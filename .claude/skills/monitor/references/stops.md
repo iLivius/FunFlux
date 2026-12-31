@@ -12,6 +12,7 @@
 | `[FunFlux] NOTE ...` | information. Before the first job it can announce a later failure, such as a missing InterProScan |
 | `[FunFlux] <rule> <sample>: ...` | the one-line summary of a step that worked |
 | `[FunFlux] RUN SUCCEEDED: ...` | the run finished |
+| `[FunFlux] RUN STOPPED: ...` | Ctrl-C or a kill signal ended the run, and no job had failed before it |
 
 One stop lacks the word ERROR: `[FunFlux] funannotate_db: ... does not match its checksum file ...`.
 
@@ -51,7 +52,7 @@ For anything else, read the end of the log named in the report and look the rule
 - **No antiSMASH gene cluster**: the annotation finishes without cluster entries, with a NOTE. Small or reduced genomes can have none.
 - **No telomere repeat found, no ITS found, no mitochondrial contig**: the run goes on. The result says so.
 - **`remaining in the license period`**: the GeneMark key still works. Tell the user to renew it soon, without naming a date of your own.
-- **A run the user stopped** is written as `failure` in `run_outcome.tsv`, without a failed job. Nothing is known to be wrong.
+- **A run the user stopped** is written as `stopped` in `run_outcome.tsv`, with the jobs the stop cut short. Nothing is known to be wrong with them.
 
 ## Resuming
 

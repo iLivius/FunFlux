@@ -547,8 +547,8 @@ a partial MultiQC report can follow it).
 | Column | What it holds |
 |---|---|
 | `finished` | when the run ended: the local date and time, to the second, for example `2026-11-23T14:05:09` |
-| `outcome` | `success` when every job worked; `failure` when a job failed or the run was stopped |
-| `failed_jobs` | the failed jobs, each as `rule (wildcards)`, for example `funannotate_prediction (sample=SAMPLE1)`, or the rule alone for a step that runs once per run; separated by `;`, or `-` when there are none |
+| `outcome` | `success` when every job worked; `failure` when a job failed; `stopped` when the run was stopped with Ctrl-C or a plain `kill` and no job had failed before (FunFlux 2.2.0 and earlier wrote `failure` for these runs too) |
+| `failed_jobs` | the failed jobs, each as `rule (wildcards)`, for example `funannotate_prediction (sample=SAMPLE1)`, or the rule alone for a step that runs once per run; separated by `;`, or `-` when there are none. Jobs that a stop cut short are listed as well |
 | `job_logs` | the logs of those jobs, separated by `;`, or `-` |
 | `snakemake_log` | Snakemake's own log of the run, in `.snakemake/log/` of the launch folder |
 

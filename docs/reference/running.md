@@ -321,11 +321,17 @@ lines:
 |---|---|---|
 | every job worked | `[FunFlux] RUN SUCCEEDED: every requested file is complete (outcome written to <output_dir>/logs/run_outcome.tsv).` | 0 |
 | a job failed | `[FunFlux] ERROR run: 1 job(s) failed, so the run is incomplete: funannotate_prediction (sample=SAMPLE1). Their logs: <output_dir>/logs/funannotate_prediction_SAMPLE1.log. Fix the cause and start the same command again; the jobs that finished are not repeated (outcome written to <output_dir>/logs/run_outcome.tsv).` | 1 |
-| the run was stopped, for example with Ctrl-C | `[FunFlux] ERROR run: the run ended before every requested file was made, and Snakemake's log names no failed job ...` | 1 |
+| the run was stopped with Ctrl-C or a plain `kill`, and no job had failed before | `[FunFlux] RUN STOPPED: Snakemake was told to stop (Ctrl-C or a kill signal); no job had failed before that. Ended after the stop, normally because of it: blast_contigs (sample=SAMPLE1). To go on, start the same command again; the jobs that finished are not repeated (outcome written to <output_dir>/logs/run_outcome.tsv).` | 1 |
 
 The exit status is the number Snakemake hands back when it ends: `echo $?` right after the run
 prints it, and a batch script can test it. With `--keep-going`, the line comes once the other
 jobs have finished, and it lists every job that failed.
+
+Ctrl-C ends the running jobs at once; after a plain `kill` of Snakemake, the running jobs finish
+first, which can take hours. When a job had already failed before the stop, the run is recorded as
+a failure: the line names the failed job first, then the jobs that ended with the stop. Snakemake
+started with `--quiet all` does not record a stop; the line then reads `[FunFlux] ERROR run: the run
+ended before every requested file was made ...`, and the outcome is `failure`.
 
 After a failed run, one more line may follow. The MultiQC report waits for every sample, so a run
 in which a sample failed does not make it. If other samples have every file the report reads, a
@@ -347,9 +353,8 @@ starts add no row and print no such line, because Snakemake ends them before its
 
 After such a start, the last row still describes the run before it. Two more cases:
 
-- A run killed outright adds no row: `kill -9`, a power cut, and usually a batch job that
-  reaches its time limit. A run stopped with Ctrl-C or a plain `kill` adds a `failure` row once
-  Snakemake has stopped; after a plain `kill`, Snakemake first lets the running jobs finish.
+- A run killed outright adds no row: `kill -9`, a power cut, a terminal window that is closed, and
+  usually a batch job that reaches its time limit.
 - If the table cannot be written, for example on a full disk, the line comes without
   `outcome written to`, and a `[FunFlux] NOTE:` line follows it. The exit status is the same.
 

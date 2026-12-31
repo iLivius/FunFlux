@@ -335,12 +335,13 @@ rule download_all:
 # finish). A Snakemake killed outright (kill -9, a power cut) runs neither. Both get `log`, the
 # path of Snakemake's own log of this start (.snakemake/log/<date and time>.snakemake.log in
 # the launch folder), and hand it to report_run_end() of the helper module, which:
-#   * after a failure, reads from that log which jobs failed and where their logs are;
+#   * after a failure, reads from that log which jobs failed and where their logs are, and
+#     whether Snakemake was told to stop: Snakemake calls onerror for a stopped run too;
 #   * adds one row to RUN_OUTCOME_TSV (<output_dir>/logs/run_outcome.tsv, 00_common.smk
-#     section 5): when the run ended, success or failure, the failed jobs, their logs and
-#     Snakemake's log;
-#   * prints one line: "[FunFlux] RUN SUCCEEDED: ...", or "[FunFlux] ERROR run: ..." with the
-#     failed jobs and their logs.
+#     section 5): when the run ended, success, failure or stopped, the failed jobs, their
+#     logs and Snakemake's log;
+#   * prints one line: "[FunFlux] RUN SUCCEEDED: ...", "[FunFlux] RUN STOPPED: ...", or
+#     "[FunFlux] ERROR run: ..." with the failed jobs and their logs.
 # It never breaks the end of a run: when the row cannot be written, the line still comes,
 # followed by a "[FunFlux] NOTE: ..." line, and Snakemake ends as it would have without it
 # (an error inside a handler would otherwise end even a run that worked with exit status 1).
