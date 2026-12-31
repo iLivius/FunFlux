@@ -429,6 +429,12 @@ A dry run lists every job Snakemake plans to run again, each with its reason. Wi
 | its environment file changed, or its environment now sits in another folder (another `--conda-prefix`) | `Software environment definition has changed since last execution` |
 | its list of input files changed, for example `multiqc` when the samples of the batch change | `Set of input files has changed since last execution` |
 
+**Update FunFlux in place**, with `git pull` in the folder you cloned. The values FunFlux passes to
+the rules include the paths of its scripts, so a new clone in another folder repeats nearly every
+step of a finished output folder, gene prediction included. With SignalP 6 on, a new clone in the
+place of the old one repeats the installation of SignalP 6, the final annotation and the report,
+because the files of the clone are newer than the results.
+
 A changed setting re-runs the first rule that reads it, and every later step follows. The
 settings FunFlux passes to rules, and the first rule each one re-runs:
 

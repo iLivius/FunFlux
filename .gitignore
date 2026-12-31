@@ -12,8 +12,13 @@ config/config_custom.yaml
 config/config_funflux.yaml
 configs/
 
-# Personal notes for Claude Code (the shared instructions are AGENTS.md and CLAUDE.md)
+# The batch script of the manual's cluster section, and the log Slurm writes for it
+funflux.sbatch
+slurm-*.out
+
+# Personal notes and settings for Claude Code (the shared instructions are AGENTS.md and CLAUDE.md)
 CLAUDE.local.md
+.claude/settings.local.json
 
 # Test and documentation build output
 .pytest_cache/

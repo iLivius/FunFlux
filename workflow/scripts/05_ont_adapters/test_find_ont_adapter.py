@@ -231,8 +231,8 @@ def test_a_barcode_with_basecalling_errors_still_counts(tmp_path):
 
 def test_a_rapid_barcode_is_named_and_its_block_found_to_the_base(tmp_path):
     # The layout of ONT's document, the whole adapter and then the rapid block. The public
-    # rapid-kit reads looked at so far show only the first part of the adapter; the test stays
-    # for the block length it pins (90 bp, not a multiple of 4).
+    # rapid-kit reads looked at so far show only the first part of the adapter, so this test is
+    # about the length of the block: 90 bp, which is not a multiple of 4.
     generator = random.Random(15)
     reads = [genome(generator, 6) + ADAPTER + RB05_BLOCK + genome(generator, 300) for _ in range(300)]
     choice, options, _ = run_scan(tmp_path, write_fastq(tmp_path / "reads.fastq", reads))

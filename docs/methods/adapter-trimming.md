@@ -124,8 +124,9 @@ Reads can start with a barcode block while the search of step 1 finds no adapter
 - **Reads of the rapid barcoding kits.** They show the adapter only in part, and never its whole
   core ([Rapid barcoding kits](#rapid-barcoding-kits)).
 - **Reads whose adapter carries a read error in its core.** In a native-barcoded file that was
-  not trimmed, these are most of the reads counted here: 83,315 of the 315,306 B05.10 reads.
-  They do not change the decision, which is taken on the reads with the adapter.
+  not trimmed, these are most of the reads counted here. Of the 315,306 B05.10 reads, 83,315 are
+  counted (76,346 with FunFlux 2.1.0 and 2.2.0, which asked for exact flanks). They do not
+  change the decision, which is taken on the reads with the adapter.
 - **Reads whose adapter was removed at basecalling while the barcode stayed** would count in the
   same way.
 
@@ -145,11 +146,12 @@ of its 24 bases differing, directly behind the flank of its kit: `AAGGTTAA` for 
   the flanks are then all there is to go by. Its block is trimmed as found, and the summary line
   on the console says that the barcode is not in ONT's list.
 
-The count is a lower bound, and it can be several times too low: in the four rapid-kit runs
-examined it held 18 to 66 % of the reads that carry a published barcode in their first 150 bp.
-The reads it misses have a flank that differs in more than a quarter of its bases, or a missing
-or an extra base, which a comparison base by base does not follow. The count only has to show
-which barcode the reads carry: fastplong, given the block, searches every read for it.
+The count is a lower bound, and it can be several times too low: in four of the five rapid-kit
+runs examined it held 18 to 66 % of the reads that carry a published barcode in their first
+150 bp (the fifth, DRR1079440, has almost no reads with a barcode). The reads it misses have a
+flank that differs in more than a quarter of its bases, or a missing or an extra base, which a
+comparison base by base does not follow. The count only has to show which barcode the reads
+carry: fastplong, given the block, searches every read for it.
 
 ## What fastplong does with it
 
@@ -264,7 +266,7 @@ schematic compares the start of a native-barcoded read with that of a rapid-kit 
   in front of it.
 - **The pale segment with the dashed outline is the adapter as a rapid-kit read shows it**: its
   first part only, poorly read. Its length differs from read to read; it is drawn at 26 bases,
-  and the median of the four runs is 22 to 29.
+  and its median is 22 to 29 in the four runs whose reads carry barcodes.
 
 The table lists the same parts with their sequences.
 
@@ -304,7 +306,7 @@ A block is trimmed when it is found in at least 1 % of the reads.
 | SRR40741277, the control | *Botrytis cinerea* B05.10 | native barcoding | 315,379 | 2 (<0.01 %): nothing trimmed | 145 (0.05 %): nothing trimmed |
 
 The control is the B05.10 file after fastplong had removed its adapter and native barcode:
-properly trimmed reads stay far below 1 % with the new rule too.
+properly trimmed reads stay far below 1 % with FunFlux 2.3.0 too.
 
 The chart shows the same shares on a logarithmic axis.
 
@@ -397,14 +399,20 @@ finished, and it was not compared.
 
 !!! note "Samples assembled with FunFlux 2.2.0 or older"
 
-    FunFlux does not scan the reads of a finished output folder again after an update. To have a
-    rapid-kit sample trimmed, run it in a new output folder, or add `--forcerun find_ont_adapter`
-    to the command: this repeats the trimming, Filtlong, the assembly and every later step of
-    each ONT sample of the run, and replaces their finished results. Two annotations of the same
-    genome differ at about 1 % of the gene models
+    **Output folders of 2.2.0.** An update does not scan the reads of a finished folder again. To
+    have a rapid-kit sample trimmed, run it in a new output folder, or add
+    `--forcerun find_ont_adapter` to the command: this repeats the trimming, Filtlong, the
+    assembly and every later step of each ONT sample of the run, and replaces their finished
+    results. Two annotations of the same genome differ at about 1 % of the gene models
     ([Run-to-run differences](run-to-run-differences.md)), so use a new output folder to keep
-    the old results. A folder cleaned with `clean_funflux_output.sh` cannot be run again and
-    needs a new output folder in any case.
+    the old results.
+
+    **Output folders of 2.0.0 and 2.1.0.** Started from the same launch folder as before, the
+    usual command repeats all these steps by itself and replaces the finished results. To keep
+    them, use a new output folder. A dry run (`-n`) lists the steps beforehand.
+
+    A folder cleaned with `clean_funflux_output.sh` cannot be run again and needs a new output
+    folder in any case.
 
 ## References
 

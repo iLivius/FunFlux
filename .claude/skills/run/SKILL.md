@@ -30,7 +30,7 @@ For FunFlux:
 - **Cores**: `resources.threads` in the config is the most one step uses (24 in the template), and `--cores` should be the same number. With 22 cores or more, eggNOG-mapper runs beside InterProScan.
 - **Memory**: 32 GB for one sample at a time, 64 GB to be comfortable. `resources.ram_gb` limits only SPAdes and Qualimap.
 - **Expected duration** for one genome of 33 to 43 Mb: 6.6 to 11 hours from reads on 16 to 32 cores, and several hours in `contigs` mode. InterProScan alone usually takes a few hours. The first run on a machine also builds 15 to 30 conda environments. These are measured on two public genomes on a shared server (`docs/reference/running.md`, "Run time"): say so.
-- **Several samples**: suggest `-- --keep-going`, so that one failed sample does not hold up the others. Without it, Snakemake starts no new job after a failure.
+- **Several samples**: one failed sample does not hold up the others, because `launch.py` always adds `--keep-going`.
 - **Never add `--jobs`** on a single computer: with it, Snakemake stops counting the steps' threads against `--cores`.
 - **A new funannotate database**: start one run only, and the next after `normalize_funannotate_db` has finished in the first.
 - **The first minutes**: FunFlux prints its banner, the settings it read and its NOTE lines, then builds missing conda environments and downloads what the output folder lacks. A wrong setting or TMPDIR stops it here within seconds. After that, look again in about ten minutes.

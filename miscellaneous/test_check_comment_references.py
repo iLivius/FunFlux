@@ -6,10 +6,10 @@ check_comment_references.py reads the comments and the documentation pages of
 the repository and fails when one names a rule, a path or a config key that
 does not exist. A checker with a blind spot gives false confidence: it says OK
 while broken references sit in the part it does not read, or it cries wolf on
-correct text until nobody runs it. The reviews of 2026-10-08 found such blind
-spots (they are listed at the top of the checker). Each section below pins one
-fix, so that the blind spot cannot come back unnoticed, and the last section
-checks that a real broken reference is still reported.
+correct text until nobody runs it. The blind spots known so far are listed at
+the top of the checker. Each section below pins the fix of one of them, so that
+it cannot come back unnoticed, and the last section checks that a real broken
+reference is still reported.
 
 How the tests work
 ------------------

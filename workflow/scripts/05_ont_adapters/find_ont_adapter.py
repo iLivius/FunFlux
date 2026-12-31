@@ -74,8 +74,8 @@ How the sequence is found (subcommand scan)
    into one read). It allows the same share of mismatches there as at the ends, so a short
    sequence matches genome by chance: with the 28 bp adapter alone it cut 1,041 B05.10 reads,
    1,001 of them in error. Splitting is therefore switched off (--disable_chimera_splitting) when
-   any sequence to trim is shorter than 50 bp. With the 68 bp adapter + barcode it cut 73 reads,
-   all of them real joins.
+   any sequence to trim is shorter than 50 bp. With the 68 bp adapter + barcode it cut 72 reads,
+   and the 57 of them that could be checked were all real joins.
 5. Safety checks. A block that is a tandem repeat of a short unit (10 bp or less, a telomere for
    example) is never added. When the anchored reads continue with two or more different
    sequences that are NOT published barcodes, only the part they share is trimmed, with a NOTE:

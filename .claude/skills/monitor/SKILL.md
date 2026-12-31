@@ -30,7 +30,7 @@ allowed-tools: Bash(python tools/status.py *)
 For FunFlux:
 
 - **The finish signal** is the line `[FunFlux] RUN SUCCEEDED: ...` at the end of the console and a last row `success` in `logs/run_outcome.tsv` of the output folder. A start that ran no job (a dry run, a wrong setting, nothing to do) adds no row, so the last row can belong to an earlier run.
-- **`stopped` in that table** means Ctrl-C or a kill signal, with no job failed before it. A table written by FunFlux 2.2.0 says `failure` for such a run; `status.py` tells a stopped run from a failed one.
+- **`stopped` in that table** means Ctrl-C or a kill signal, with no job failed before it. A table written by FunFlux 2.2.0 says `failure` for such a run; `status.py` tells the two apart. In a table of 2.3.0 or later, `failure` means that a job had failed before any stop. When `status.py` says `interrupted` all the same, name that job, the first in `failed_jobs`, and read its log in `job_logs`.
 - **The long steps**, in order: assembly, BLAST against `core_nt`, Tiberius, gene prediction, InterProScan, functional annotation. A console that is quiet for an hour or two during InterProScan is normal.
 - **With several samples**, a stage reads `done` as soon as the first sample reached it. The number of files in its `evidence` and the steps done show how far the others are.
 - **Lines that look like errors and are not**: `[FunFlux] NOTE`, `[FunFlux] WARNING` and the one-line summaries without either word, such as `[FunFlux] telomere_units ...`. Report a WARNING as something to check after the run.
