@@ -192,7 +192,7 @@ hours and leaves in the order of 10 GB. What each stage holds, file by file, is 
 
 ## Citation
 
-> Antonielli, L., & Brader, G. (2026). *FunFlux: Integrated workflow for fungal genome assembly
+> Antonielli, L., & Brader, G. (2027). *FunFlux: Integrated workflow for fungal genome assembly
 > and annotation* (v2.3.0). Zenodo. <https://doi.org/10.5281/zenodo.13612159>
 
 That DOI is the concept DOI and always resolves to the newest release; each tagged release also

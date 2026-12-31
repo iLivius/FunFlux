@@ -99,7 +99,7 @@ FunFlux v2.3.0
 Unified genomic analysis of fungal genomes
 Illumina · Long reads (ONT, PacBio HiFi) · Hybrid · Pre-assembled contigs
 
-Livio Antonielli and Günter Brader, 2026
+Livio Antonielli and Günter Brader, 2027
 ''')
 
 # NO default `configfile:` here, on purpose.

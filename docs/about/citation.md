@@ -22,7 +22,7 @@ pages](#validation-references).
 
 ## Citing FunFlux
 
-> Antonielli, L., & Brader, G. (2026). *FunFlux: Integrated workflow for fungal genome assembly
+> Antonielli, L., & Brader, G. (2027). *FunFlux: Integrated workflow for fungal genome assembly
 > and annotation* (v2.3.0). Zenodo. <https://doi.org/10.5281/zenodo.13612159>
 
 The DOI 10.5281/zenodo.13612159 is the concept DOI, which always resolves to the newest version.
