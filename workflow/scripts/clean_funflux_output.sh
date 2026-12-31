@@ -71,6 +71,11 @@
 #     iprscan/tmp                             InterProScan's scratch folder
 #     contigs_sort.fasta.mmi, .fai            index files that tools run on the annotated genome
 #                                             leave next to it (FunFlux writes none)
+#   05.amr/{sample}/chroquetas/ (only with the AMR screen on)
+#     nuclear/tmp/genome.mpi,                 miniprot's index of the genome. ChroQueTas deletes
+#       mitochondrial/tmp/mito.mpi            it at the end of a run, but leaves it behind when it
+#                                             found none of the target proteins (67 MB for a
+#                                             mitochondrial genome, 178 MB for a genome of 43 Mb)
 #   00.resources/ (one per run)
 #     antismash/databases                     the antiSMASH database FunFlux downloaded (9 GB).
 #                                             With directories.antismash_db set, the folder
@@ -355,6 +360,11 @@ case "$WORKFLOW" in
       "04.annotation/*/iprscan/tmp"
       "04.annotation/*/contigs_sort.fasta.mmi"
       "04.annotation/*/contigs_sort.fasta.fai"
+
+      # miniprot's index of the genome, left by a ChroQueTas run that found no target protein
+      # (the AMR screen). The other files in tmp/ are a few KB and stay with its output.
+      "05.amr/*/chroquetas/nuclear/tmp/genome.mpi"
+      "05.amr/*/chroquetas/mitochondrial/tmp/mito.mpi"
     )
 
     # Run-level material that can be fetched or installed again. The antiSMASH database

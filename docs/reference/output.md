@@ -127,6 +127,9 @@ files that no result needs, and deletes them only with `--run`:
   funannotate's copy of the InterProScan XML (`annotate_misc/iprscan.xml`) and BUSCO's miniprot
   output. In the *Botrytis cinerea* B05.10 runs this took the BUSCO folder from about 1.8 GB to
   about 50 MB; `full_table.tsv`, which says where each BUSCO gene lies, stays;
+- with the AMR screen on, miniprot's index of a genome, which ChroQueTas leaves in `05.amr/` only
+  when it found none of the target proteins in that genome (67 MB for a mitochondrial genome,
+  178 MB for the 42.6 Mb of B05.10);
 - the antiSMASH database and the UNITE reference that FunFlux downloaded, the BUSCO lineage data,
   and the UNITE copy that keeps the records naming a genus (`unite_its_sintax.identified.fasta`),
   which is deleted also when `directories.unite_db` is set;

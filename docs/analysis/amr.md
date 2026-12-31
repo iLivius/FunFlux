@@ -472,7 +472,7 @@ names its files after it (`<name>` below):
 | `<name>_<target>.<fragment>.faa` | the protein extracted from the genome |
 | `<name>_<target>.<fragment>.paf` | miniprot's alignment of the reference protein to the genome; fields 6 to 9 give the contig and the coordinates |
 | `<name>_<target>.<fragment>.blastp.txt` | the BLASTP comparison with the reference: identity, coverage, lengths, gaps; only for a protein that passed the thresholds |
-| `tmp/` | ChroQueTas's working files |
+| `tmp/` | ChroQueTas's working files; when the run extracted no target, also miniprot's index of the genome, `<name>.mpi`, of 67 MB or more |
 
 A target miniprot could not extract has no file at all, and a run that was not made has no
 folder. `mitochondrial/` exists only when the species has cytochrome b and its mitochondrial run
