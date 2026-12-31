@@ -588,6 +588,10 @@ the login node or a data-transfer node.
     was already in its folder, downloaded by hand or by a run from another launch folder, so
     Snakemake holds no record of downloading it.
 
+5. With GeneMark-ES on, look for its licence key from a compute node, with the command under
+   [The GeneMark-ES key](#cluster-genemark). A key that the node does not see stops the run only
+   after repeat masking, hours into a run that starts from reads.
+
 Four points about these commands, each with its reason:
 
 | Point | Why |
@@ -807,12 +811,27 @@ downloads the newest version.
 ### The GeneMark-ES key { #cluster-genemark }
 
 GeneMark-ES reads its licence key from `~/.gm_key` in the home folder of the account the job runs
-under, so the key must be there on every compute node. FunFlux checks that the file exists before
-any job starts. In run A every job reads the workflow again, so a compute node that does not see
-the key stops that job with
-`[FunFlux] ERROR directories.genemark_dir: GeneMark is enabled but there is no licence key at <home>/.gm_key`.
-On clusters whose home folder is shared, copying the key once is enough (see
-[GeneMark-ES](../getting-started/external-tools.md#genemark-es)).
+under, so the key must be there on every compute node. On clusters whose home folder is shared,
+copying the key once is enough (see [GeneMark-ES](../getting-started/external-tools.md#genemark-es)).
+
+Before any job starts, FunFlux checks that the file exists on the computer that runs Snakemake, in
+run A the login node. A compute node that does not see the key stops `genemark_check`, after repeat
+masking, with
+`[FunFlux] ERROR genemark_check <sample>: GeneMark-ES refused to run because of its licence key (<home>/.gm_key): 'License key ".gm_key" not found'. ...`.
+The message advises a new key, but the key itself is fine when it is there on the login node. Copy
+it to the home folder the compute node sees and start the same command again; the finished steps
+are not repeated.
+
+To find out before the run, look for the file from a compute node, with the account and partition
+of the run:
+
+```bash
+srun --account=<account> --partition=<partition> ls ~/.gm_key
+```
+
+The command prints the path of the key when the node sees it, and `No such file or directory` when
+it does not. Slurm chooses the node. If every node has a home folder of its own, test each node the
+run can use (add `--nodelist=<node>`), and copy the key to those that lack it.
 
 ## Cleaning up
 

@@ -4,7 +4,7 @@ FunFlux predicts the protein-coding and tRNA genes of each sample with funannota
 on the soft-masked genome from [repeat masking](repeat-masking.md). Tiberius, a gene finder that is
 not trained on your genome, runs first and adds its gene models to the evidence. Two checks run
 before the prediction, so that a wrong AUGUSTUS model or an expired GeneMark-ES key stops the run
-early instead of hours into it. Read this page to choose the AUGUSTUS model of each sample, to
+before gene prediction starts instead of partway through it. Read this page to choose the AUGUSTUS model of each sample, to
 decide whether GeneMark-ES and Tiberius run, and to interpret the gene models and their files.
 
 ```mermaid

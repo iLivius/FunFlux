@@ -88,7 +88,7 @@ next section describes.
 `gmes_petap.pl`, the program funannotate starts, checks only that the key file exists. The key
 itself is checked by `gmhmme3`, the gene finder of GeneMark-ES, when funannotate predict reaches
 it, partway through the run. funannotate predict then fails with `Your license period has ended`.
-Rule `genemark_check` makes this failure show within a minute instead. It runs once per sample,
+Rule `genemark_check` makes this failure show before the prediction starts. It runs once per sample,
 after repeat masking, and funannotate predict waits for its result. It makes two tests:
 
 1. **The key test**, about a second. It runs `<genemark_dir>/gmhmme3 -v`. `gmhmme3` checks the

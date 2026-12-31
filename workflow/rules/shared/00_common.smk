@@ -2451,6 +2451,12 @@ _augustus_check_spec.loader.exec_module(AUGUSTUS_CHECK)
 # on a small slice of each genome, so an expired key stops the run before gene
 # prediction starts. When GeneMark is on, this section checks the folder, the
 # gmes_petap.pl program and the key file now, before any job starts.
+# The key file is looked for only by the Snakemake process you start
+# (workflow.is_main_process, as for TMPDIR in section 3b). On a cluster every job reads
+# the workflow again on its compute node, and only GeneMark needs the key there. A check
+# in every job would stop them all, BLAST and BUSCO included, on a node that does not see
+# your home folder. On such a node rule genemark_check stops, with GeneMark's message
+# that the key was not found.
 # GENEMARK_ENABLED decides whether 41_genemark.smk defines its rule and whether
 # funannotate_prediction hands GeneMark to funannotate; GENEMARK_KEY is the key path
 # named in its messages.
@@ -2472,14 +2478,15 @@ if GENEMARK_ENABLED:
     _gmes = os.path.join(GENEMARKDIR, "gmes_petap.pl")
     if not (os.path.isfile(_gmes) and os.access(_gmes, os.X_OK)):
         sys.exit(f"[FunFlux] ERROR directories.genemark_dir: '{GENEMARKDIR}' has no executable gmes_petap.pl.")
-    if not os.path.isfile(GENEMARK_KEY):
+    if workflow.is_main_process and not os.path.isfile(GENEMARK_KEY):
         sys.exit(
             f"[FunFlux] ERROR directories.genemark_dir: GeneMark is enabled but there is no licence key at {GENEMARK_KEY}. Download your key "
             "from the GeneMark site, or set parameters.genemark.mode: off to run without GeneMark."
         )
     _note(f"GeneMark-ES is enabled and needs a valid, unexpired licence key at {GENEMARK_KEY} (a key is valid "
           "for one year from its download). Rule genemark_check tests the key of every sample before gene "
-          "prediction starts, and an expired key stops the run there.")
+          "prediction starts, and an expired key stops the run there. On a cluster, the compute nodes must "
+          "see the key file too.")
 else:
     print("GeneMark-ES: off (funannotate runs its no-GeneMark branch).")
 

@@ -24,7 +24,7 @@ A wrong setting, a missing folder, an input name that does not fit, a table with
 
 | Rule | What FunFlux found | What helps |
 |---|---|---|
-| `genemark_check` | the GeneMark-ES key is missing, damaged or expired | the user gets a new key and copies it to `~/.gm_key`, or sets `parameters.genemark.mode: off`; then resume |
+| `genemark_check` | the GeneMark-ES key is missing, damaged or expired | the user gets a new key and copies it to `~/.gm_key`, or sets `parameters.genemark.mode: off`; then resume. On a cluster, `not found` can also mean that the compute node does not see the home folder |
 | `genemark_check` | a message of the operating system about a key | the login to a network drive ended: the user logs in again; then resume. It is not GeneMark's licence |
 | `genemark_check` | GeneMark-ES could not start | its Perl line or an incomplete installation (`check-setup`, `references/checks.md`) |
 | `install_signalp6` | the archive has the wrong model, checksum or content | the archive must fit `parameters.signalp6.mode`. The user gets the right one from DTU |

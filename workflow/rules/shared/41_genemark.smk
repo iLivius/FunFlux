@@ -31,6 +31,10 @@
 # funannotate_prediction comes from genemark_gate in 00_common.smk, a function Snakemake calls for
 # each job; with GeneMark off it returns an empty list.
 #
+# On a cluster, 00_common.smk looks for the key only on the computer where you start Snakemake, and
+# this rule is the first step that needs it on a compute node. A node that does not see your home
+# folder stops the rule with GeneMark's own message, License key ".gm_key" not found.
+#
 # Names used here, all defined in 00_common.smk: GENEMARK_ENABLED, CONTIGS_MASK, GENEMARK_CHECK,
 # GENEMARKDIR (directories.genemark_dir), GENEMARK_KEY (the path of ~/.gm_key, used only in the
 # messages) and LOGS.

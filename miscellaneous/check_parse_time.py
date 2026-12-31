@@ -21,7 +21,8 @@ What this is for
         every mode, must download UniVec from its default address and refuse a
         univec_sha256 that is not a checksum; BUSCO must get the address of its datasets, the
         default or the one in the configuration, and a folder without BUSCO's list of
-        datasets must be refused;
+        datasets must be refused; a missing GeneMark-ES key must stop the run a user starts,
+        but not a job of a cluster run while it reads the workflow;
       * in the three read-based modes (illumina, longread, hybrid), the example blocks
         and a few variants of them (the AMR screen on among them) must plan the expected
         number of jobs, the three Medaka rules must be planned only for the ONT samples that
@@ -133,7 +134,7 @@ def build_stubs(base):
     #   * a SignalP 6 archive: 00_common.smk and the dry run only check that it exists;
     #   * a GeneMark folder with an executable gmes_petap.pl (00_common.smk checks that it
     #     exists and may be run), plus a fake home folder holding the licence key file
-    #     .gm_key (see run_snakemake);
+    #     .gm_key (see run_snakemake), and an empty one without the key;
     #   * local copies of the antiSMASH and UNITE databases, each holding the one folder
     #     (clusterblast/) or file (unite_its_sintax.fasta) that 00_common.smk looks for to
     #     accept it as the real thing.
@@ -145,6 +146,7 @@ def build_stubs(base):
     os.chmod(gmes_path, 0o755)
     os.makedirs(os.path.join(base, "home"), exist_ok=True)
     open(os.path.join(base, "home", ".gm_key"), "w").close()
+    os.makedirs(os.path.join(base, "home_without_key"), exist_ok=True)
     os.makedirs(os.path.join(base, "ref", "antismash_db", "clusterblast"), exist_ok=True)
     os.makedirs(os.path.join(base, "ref", "unite_db"), exist_ok=True)
     open(os.path.join(base, "ref", "unite_db", "unite_its_sintax.fasta"), "w").close()
@@ -299,7 +301,7 @@ def set_value(config, dotted_key, value):
         node[parts[-1]] = value
 
 
-def run_snakemake(snakemake, snakefile, config_path, home=None, target=None, tmpdir=None):
+def run_snakemake(snakemake, snakefile, config_path, home=None, target=None, tmpdir=None, cluster_job=None):
     # Run one dry run (snakemake -n -p: plan the jobs, print their commands, run none)
     # from the repository root.
     #   snakemake   : the snakemake program to call (the --snakemake option)
@@ -315,6 +317,10 @@ def run_snakemake(snakemake, snakefile, config_path, home=None, target=None, tmp
     #                 but unusable (a folder that does not exist or cannot be written to, or
     #                 a path longer than 75 characters), so a case must not depend on the
     #                 TMPDIR of whoever runs this script: only the TMPDIR cases set one.
+    #   cluster_job : one job, written <rule>:<wildcard>=<value>, or None for a run as a user
+    #                 starts it. On a cluster, Snakemake starts a second Snakemake for every
+    #                 job on its compute node, with the option --mode remote, and that one
+    #                 reads the workflow again. With cluster_job the dry run is started that way.
     # Returns (exit status, everything it printed: standard output, then standard error).
     # A dry run still running after DRY_RUN_TIMEOUT seconds is stopped (subprocess.run
     # then raises TimeoutExpired); it returns the exit status None and whatever the run
@@ -333,6 +339,8 @@ def run_snakemake(snakemake, snakefile, config_path, home=None, target=None, tmp
     command += ["-n", "-p", "--cores", "1", "--snakefile", snakefile]
     if config_path:
         command += ["--configfile", config_path]
+    if cluster_job:
+        command += ["--mode", "remote", "--target-jobs", cluster_job]
     # The environment variables of the dry run: a copy of this script's own, with HOME
     # replaced when `home` is given, and TMPDIR removed or set to `tmpdir`. pop() with the
     # default None removes the variable if it is there and does nothing otherwise.
@@ -471,7 +479,7 @@ def main():
     # failures and args directly.
 
     def check(label, config, expect_ok, expect_texts, forbid_texts=(), home=None, expect_jobs=None, target=None,
-              expect_resources=None, tmpdir=None):
+              expect_resources=None, tmpdir=None, cluster_job=None):
         # Run one test case and print PASS or FAIL for it.
         #   label        : the case name printed on the PASS/FAIL line
         #   config       : the configuration as a dict (an example block, or a variant() of
@@ -497,6 +505,7 @@ def main():
         #                  matter.
         #   tmpdir       : handed to run_snakemake (only the TMPDIR cases use it; every other
         #                  case runs without TMPDIR)
+        #   cluster_job  : handed to run_snakemake (only one GeneMark case uses it)
         # A failed case is added to `failures`.
         #
         # The texts are looked for in a copy of the output in which every run of spaces,
@@ -513,7 +522,7 @@ def main():
             config_path = os.path.join(base, re.sub(r"[^A-Za-z0-9]+", "_", label) + ".yaml")
             with open(config_path, "w") as handle:
                 yaml.safe_dump(config, handle)
-        status, output = run_snakemake(args.snakemake, args.snakefile, config_path, home, target, tmpdir)
+        status, output = run_snakemake(args.snakemake, args.snakefile, config_path, home, target, tmpdir, cluster_job)
 
         # Compare the outcome with the expectation, and collect every mismatch. A dry run
         # that run_snakemake had to stop (status None) has no exit status and no complete
@@ -1143,8 +1152,8 @@ def main():
           ["install_signalp6", "signalp6_annotation",
            f'--eggnog "$eggnog_annotations" --signalp {out_contigs}/04.annotation/SAM1/signalp6/prediction_results.txt --cpus',
            done])
-    # The two GeneMark cases run with the fake home folder, so the stand-in licence key is
-    # found there.
+    # The first two GeneMark cases run with the fake home folder, so the stand-in licence key
+    # is found there.
     # The check first tests the licence key with GeneMark's own program gmhmme3 (-v), from
     # the GeneMark folder. It then starts gmes_petap.pl as a program, the way funannotate
     # predict does, so that the Perl named in its first line answers, not the environment's
@@ -1159,6 +1168,17 @@ def main():
     check("GeneMark set to off adds nothing", variant("mode = contigs",
           [("directories.genemark_dir", base + "/ref/genemark"), ("parameters.genemark", {"mode": "off"})]), True,
           [done], ["genemark_check"], home=base + "/home")
+    # Without a key, the run a user starts is refused before any job. A job of a cluster run does
+    # not look for the key when it reads the workflow again, so filter_contigs, the first step of
+    # the contigs mode, is planned without it. (On such a node the run stops later, at
+    # genemark_check, which tests the key; a dry run cannot show that.)
+    check("GeneMark without its licence key is refused", variant("mode = contigs",
+          [("directories.genemark_dir", base + "/ref/genemark")]), False,
+          [f"there is no licence key at {base}/home_without_key/.gm_key"], home=base + "/home_without_key")
+    check("a cluster job does not look for the GeneMark licence key", variant("mode = contigs",
+          [("directories.genemark_dir", base + "/ref/genemark")]), True,
+          ["rule filter_contigs:", done], home=base + "/home_without_key", expect_jobs={"filter_contigs": 1, "total": 1},
+          cluster_job="filter_contigs:sample=SAM1")
     # Tiberius is on by default, so the plain example plans its three rules; off removes them.
     check("Tiberius, on by default, adds its three rules", contigs_plain, True,
           ["Tiberius: on", "rule tiberius_model:", "rule tiberius_prediction:", "rule tiberius_gff3:", done])
