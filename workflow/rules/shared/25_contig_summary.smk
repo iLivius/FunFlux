@@ -451,8 +451,11 @@ rule telomere_units:
 #              It then runs blastn with the adapters
 #              as queries and the contigs as subjects: -task blastn-short is BLAST's setting for
 #              queries shorter than 50 bp (word size 7), and -evalue 1 keeps short matches,
-#              which adapter_screen.py then judges by length, identity and position. The search
-#              takes about half a minute on a 40 Mb genome.
+#              which adapter_screen.py then judges by length, identity and position.
+#              -max_target_seqs is the number of contigs BLAST may report for one adapter. Its
+#              default is 500, so in a draft of more contigs an adapter that sits on all of them
+#              would be reported on 500 only. One million is above any draft, so every contig
+#              counts; the search takes the same time, about half a minute on a 40 Mb genome.
 # Produces:    ADAPTER_QUERY (temporary) and ADAPTER_BLAST, the hits in BLAST's tabular format
 #              with the columns named after -outfmt 6 (kept).
 # Consumed by: screen_adapters.
@@ -492,6 +495,7 @@ rule blast_adapters:
             -query {output.query:q} \
             -subject {input.contigs:q} \
             -evalue 1 \
+            -max_target_seqs 1000000 \
             -outfmt "6 qseqid sseqid pident length qstart qend sstart send evalue bitscore qlen slen" \
             -out {output.hits:q} 2> {log}
         """
