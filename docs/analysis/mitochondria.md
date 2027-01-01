@@ -530,7 +530,7 @@ the step's log in `logs/`.
 | `reversed_piece_not_removed` | the reversed piece at one end is still in the contig; the note gives the piece, why it was not removed and, for a contig without an extra copy, which bases the contig would be without it | as for `extra_copy_not_removed` |
 | `long_repeat` | a repeat of at least 5,000 bp that is neither a whole copy nor a reversed end piece: an extra copy that differs too much to be recognised, such as two copies that differ by an insertion longer than 1 % of a copy, or a real repeat of the genome | compare the contig's length with a published mitochondrial genome of the species: about twice as long points to an extra copy; the `longest_internal_repeat` column gives the repeat's place |
 | `circle_not_shown` | neither the assembler nor the sequence shows that the contig closes into a circle, so the genome in it may be incomplete | compare the length with a published mitochondrial genome of the species. In `illumina` and `contigs` mode the assembler gives no circle mark, so every contig with the verdict `one_copy` or `fold_back` gets this flag |
-| `several_mitochondrial_contigs` | the sample has more than one mitochondrial contig: the genome may be in pieces, or one contig may be another version of the same genome | add up the lengths and compare them with a published mitochondrial genome: on the B05.10 reads of the validation page, Flye gave the genome as two contigs, of 79,494 and 2,842 bp. In `longread` and `hybrid`, the choice tells pieces from versions: the `version_contigs` column of the [choice table](#the-choice-table) names a contig that is another version of a longer one ([Pieces or versions](#pieces-or-versions)) |
+| `several_mitochondrial_contigs` | the sample has more than one mitochondrial contig: the genome may be in pieces, or one contig may be another version of the same genome | add up the lengths and compare them with a published mitochondrial genome: on the B05.10 reads of the validation page, Flye gave the genome as two contigs, of 79,494 and 2,842 bp. In `longread` and `hybrid`, the choice tells pieces from versions: the `version_contigs` column of the [choice table](#the-choice-table) names a contig that is another version of a longer one. When versions stay in the file, keep only one of them by hand ([Pieces or versions](#pieces-or-versions)) |
 
 In `longread` and `hybrid`, the second assembly often settles what these flags point to
 ([A second assembly from the reads](#reassembly)). When the choice keeps it, `kept` is
@@ -734,7 +734,26 @@ allows, the choice keeps the cut and flags `reassembly_differs`.
 When the choice keeps the cut, a version stays in `contigs_mitochondrial.fasta` next to the longer
 contig. To keep the genome only once, delete the version by hand from
 `mitochondria/contigs_mitochondrial_chosen.fasta` and run the workflow again, as described under
-[Using the second assembly yourself](#reassembly-by-hand).
+[Using the second assembly yourself](#reassembly-by-hand). Do this before you use the annotation:
+FunFlux annotates every contig of the file, so each version adds its own tRNA genes and ORFs to the
+tables, and the [copy number](#annotation-copy-number) comes out too low. Keep a contig with
+`closed_by_assembler` in the `circle` column of the [copy table](#the-copy-table) or, when there is
+none, one with `shown_by_repeat`.
+
+!!! example "One genome in 34 contigs: a yeast with very many mitochondrial reads"
+
+    From the ONT reads of *Diutina catenulata* (ERR17348184), hifiasm made 34 mitochondrial
+    contigs: 25 whole copies of a genome of 22.0 kb and 9 parts of it. The reads cover this genome
+    about 4,000 times. Flye could not assemble them, so the choice kept the cut. All contigs but the
+    one that hifiasm had closed into a circle were then deleted from the file, and FunFlux repeated
+    six steps, in about one minute:
+
+    | | 34 contigs | one circle |
+    |---|---|---|
+    | length | 710,352 bp | 22,000 bp |
+    | protein genes found | 14 of 15 | 14 of 15 |
+    | tRNA genes | 808 | 25 |
+    | copies per nuclear genome | 2 | 67 |
 
 ### When Flye or a polisher fails { #reassembly-failures }
 
@@ -749,7 +768,10 @@ the reason `no_new_assembly`:
 ```
 
 A Medaka or Polypolish failure gives no second assembly at all, rather than an unpolished one.
-Flye stops with an error, for example, when the reads are too few to assemble.
+Flye stops with an error, for example, when the reads are too few to assemble. Far too many reads
+can have the same effect: when the cut holds many versions of the genome, reads are taken for the
+length of all of them ([The steps](#reassembly-steps)). On the yeast reads of the example above,
+Flye stopped after 75 minutes.
 
 ### The flag { #reassembly-flag }
 
@@ -1719,6 +1741,10 @@ how many copies of it there are per copy of the nuclear genome. It comes from th
   of its two copies, so its own mean depth is half the genome's;
 - the depth of the nuclear genome is the median depth of the other contigs of the draft, weighted
   by their length, so that a few short contigs of contaminants or repeats hardly move it.
+
+The first of the two is right only when `contigs_mitochondrial.fasta` holds the genome once. When
+several versions of it are in the file, the read bases are divided by the length of all of them, and
+the copy number comes out too low ([Pieces or versions](#pieces-or-versions)).
 
 It is a rough figure: the library preparation changes it and, for long reads, so does the
 selection of long fragments. In `contigs` mode there are no reads, and the summary says
