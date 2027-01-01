@@ -1,0 +1,3146 @@
+<!DOCTYPE html><html lang="en" class="no-js"><head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Fungal genome assembly and annotation from Illumina short reads, ONT or PacBio HiFi long reads, a hybrid of short and long reads, or an existing assembly">
+      
+      
+        <meta name="author" content="Livio Antonielli">
+      
+      
+        <link rel="canonical" href="https://iLivius.github.io/FunFlux/methods/augustus-models-and-tiberius/">
+      
+      
+        <link rel="prev" href="../medaka-model/">
+      
+      
+        <link rel="next" href="../run-to-run-differences/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>AUGUSTUS models and Tiberius - FunFlux</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  <link href="../../assets/stylesheets/glightbox.min.css" rel="stylesheet"><script src="../../assets/javascripts/glightbox.min.js"></script><style id="glightbox-style">
+            html.glightbox-open { overflow: initial; height: 100%; }
+            .gslide-title { margin-top: 0px; user-select: text; }
+            .gslide-desc { color: #666; user-select: text; }
+            .gslide-image img { background: white; }
+            .gscrollbar-fixer { padding-right: 15px; }
+            .gdesc-inner { font-size: 0.75rem; }
+            body[data-md-color-scheme="slate"] .gdesc-inner { background: var(--md-default-bg-color); }
+            body[data-md-color-scheme="slate"] .gslide-title { color: var(--md-default-fg-color); }
+            body[data-md-color-scheme="slate"] .gslide-desc { color: var(--md-default-fg-color); }
+        </style></head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#augustus-models-and-tiberius-on-three-public-genomes" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="FunFlux" class="md-header__button md-logo" aria-label="FunFlux" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"></path></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"></path></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            FunFlux
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              AUGUSTUS models and Tiberius
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom" aria-label="Switch to dark mode" type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden="">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"></path></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom" aria-label="Switch to light mode" type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden="">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"></path></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"></path></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required="">
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"></path></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"></path></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"></path></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix="">
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/iLivius/FunFlux" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"></path></svg>
+  </div>
+  <div class="md-source__repository">
+    iLivius/FunFlux
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation">
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="FunFlux" class="md-nav__button md-logo" aria-label="FunFlux" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"></path></svg>
+
+    </a>
+    FunFlux
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/iLivius/FunFlux" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"></path></svg>
+  </div>
+  <div class="md-source__repository">
+    iLivius/FunFlux
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix="">
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3">
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Getting started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/choosing-a-mode/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choosing a mode
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/databases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference databases
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/external-tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Licensed and external tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/quick-start/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quick start
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/from-v1/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from v1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4">
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../modes/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modes
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Modes
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../modes/illumina/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Illumina
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../modes/longread/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Long reads (ONT and PacBio HiFi)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../modes/hybrid/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Hybrid
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../modes/contigs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pre-assembled contigs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5">
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Analysis stages
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Analysis stages
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/decontamination/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decontamination
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/mitochondria/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mitochondria
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/assembly-qc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assembly QC
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/contig-summary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contig summary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/its-taxonomy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ITS taxonomy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/repeat-masking/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Repeat masking
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/gene-prediction/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Gene prediction
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/functional-annotation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functional annotation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/amr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AMR mutations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/report/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Report
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked="">
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Method references
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Method references
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../blast-hit-depth/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    BLAST hit depth
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../its-long-read-contigs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ITS on long-read contigs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adapter-trimming/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Adapter trimming and the adapter screen
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../filtlong-guidance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Filtlong guidance in hybrid mode
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../medaka-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The Medaka model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AUGUSTUS models and Tiberius
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AUGUSTUS models and Tiberius
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix="">
+      
+        <li class="md-nav__item">
+  <a href="#why" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why this was tested
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#genomes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The three genomes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#runs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How the runs were made
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#scoring" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How the gene models were scored
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#baseline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the default gets right
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#augustus-models" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stored AUGUSTUS models and optimisation
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#why-little" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why the AUGUSTUS choice matters so little
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tiberius-unseen" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tiberius on species it has not seen
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tiberius-weight" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tiberius's weight in EVidenceModeler
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#column-4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What to put in column 4
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Data, software and the score table
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../run-to-run-differences/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Run-to-run differences
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7">
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/output/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Output files
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/running/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Running FunFlux
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshooting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9">
+        
+          
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    About
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    About
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../about/validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Validation on public genomes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../about/rationale/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rationale
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../about/licensing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Licensing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../about/citation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Citation and references
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc">
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix="">
+      
+        <li class="md-nav__item">
+  <a href="#why" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why this was tested
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#genomes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The three genomes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#runs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How the runs were made
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#scoring" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How the gene models were scored
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#baseline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the default gets right
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#augustus-models" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stored AUGUSTUS models and optimisation
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#why-little" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why the AUGUSTUS choice matters so little
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tiberius-unseen" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tiberius on species it has not seen
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tiberius-weight" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tiberius's weight in EVidenceModeler
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#column-4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What to put in column 4
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Data, software and the score table
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/iLivius/FunFlux/edit/main/docs/methods/augustus-models-and-tiberius.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"></path></svg>
+    </a>
+  
+  
+
+
+<h1 id="augustus-models-and-tiberius-on-three-public-genomes">AUGUSTUS models and Tiberius on three public genomes<a class="headerlink" href="#augustus-models-and-tiberius-on-three-public-genomes" title="Permanent link">¶</a></h1>
+<p>AUGUSTUS predicts gene structures with a species-specific model, a set of parameters that
+describes features such as splice sites, exon and intron lengths, and codon usage. By default,
+with column 4 of the
+<a href="../../reference/configuration/#annotation-parameter-table">annotation parameter table</a> left
+empty, funannotate trains this model on your own genome. You can instead name a stored model in
+column 4, one already trained on another species. This page reports a benchmark that tested this
+choice on three public fungal genomes with curated annotations. It also measured how much
+Tiberius, FunFlux's second gene finder, contributes on species it was not trained on. Read it to
+decide what to put in column 4, and to see what each gene finder adds to the final gene models.</p>
+<p>No stored model, and not the optimised training either, gave better final gene models on all
+three genomes, so leaving column 4 empty remains the advice. Tiberius made the largest difference
+of any setting: 7 to 10 points of gene F1, the page's measure of how well the genes agree with the
+reference. Scored on their own, Tiberius's gene models were 1.5 to 2.6 points of gene F1 above
+FunFlux's final gene models. FunFlux still combines them with the protein evidence and with
+funannotate's own gene finders, which are trained on the genome itself and may matter more for
+fungi far from the species Tiberius was trained on
+(<a href="#tiberius-weight">Tiberius's weight in EVidenceModeler</a>).</p>
+<div class="grid cards">
+<ul>
+<li>
+<p><span class="twemoji lg middle"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 2h2v2c0 1.44.68 2.61 1.88 3.78.86.83 2.01 1.63 3.21 2.42l-1.83 1.19C8.27 10.72 7.31 10 6.5 9.21 5.07 7.82 4 6.1 4 4zm14 0h2v2c0 2.1-1.07 3.82-2.5 5.21-1.41 1.38-3.21 2.52-4.96 3.63-1.75 1.12-3.45 2.21-4.66 3.38C6.68 17.39 6 18.56 6 20v2H4v-2c0-2.1 1.07-3.82 2.5-5.21 1.41-1.38 3.21-2.52 4.96-3.63 1.75-1.12 3.45-2.21 4.66-3.38C17.32 6.61 18 5.44 18 4zm-3.26 10.61c.99.67 1.95 1.39 2.76 2.18C18.93 16.18 20 17.9 20 20v2h-2v-2c0-1.44-.68-2.61-1.88-3.78-.86-.83-2.01-1.63-3.21-2.42zM7 3h10v1l-.06.5H7.06L7 4zm.68 3h8.64c-.24.34-.52.69-.9 1.06l-.51.44H9.07l-.49-.44c-.38-.37-.66-.72-.9-1.06m1.41 10.5h5.84l.49.44c.38.37.66.72.9 1.06H7.68c.24-.34.52-.69.9-1.06zm-2.03 3h9.88l.06.5v1H7v-1z"></path></svg></span> <strong>3 public genomes</strong></p>
+<hr>
+<p><em>Fusarium graminearum</em>, <em>Aspergillus nidulans</em> and <em>Cryphonectria parasitica</em>, each with a
+curated reference annotation</p>
+</li>
+<li>
+<p><span class="twemoji lg middle"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m21 9-4-4v3h-7v2h7v3M7 11l-4 4 4 4v-3h7v-2H7z"></path></svg></span> <strong>22 stored-model tests</strong></p>
+<hr>
+<p>11 different AUGUSTUS models, from the genome's own species to another phylum, plus the
+slower optimised training</p>
+</li>
+<li>
+<p><span class="twemoji lg middle"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17 17H7v-3l-4 4 4 4v-3h12v-6h-2M7 7h10v3l4-4-4-4v3H5v6h2z"></path></svg></span> <strong>201 runs</strong></p>
+<hr>
+<p>12 full runs, 28 copies in which AUGUSTUS ran again, and 161 EVidenceModeler reruns; a
+difference of 1 gene-F1 point or less counts as none</p>
+</li>
+<li>
+<p><span class="twemoji lg middle"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m23 12-2.44-2.78.34-3.68-3.61-.82-1.89-3.18L12 3 8.6 1.54 6.71 4.72l-3.61.81.34 3.68L1 12l2.44 2.78-.34 3.69 3.61.82 1.89 3.18L12 21l3.4 1.46 1.89-3.18 3.61-.82-.34-3.68zm-13 5-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9z"></path></svg></span> <strong>Leave column 4 empty</strong></p>
+<hr>
+<p>no stored model and no optimisation beat training on the genome on all three genomes</p>
+</li>
+</ul>
+</div>
+<div class="admonition abstract">
+<p class="admonition-title">Terms used on this page</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Tiberius</strong></td>
+<td>a deep-learning gene finder with a <code>fungi</code> model its authors trained on 306 fungal species; on by default, it adds its gene models to funannotate's evidence. Unlike AUGUSTUS, it is not trained on your genome</td>
+</tr>
+<tr>
+<td><strong>stored AUGUSTUS model</strong></td>
+<td>the AUGUSTUS parameters trained earlier for one species, kept in <code>trained_species/</code> of the funannotate database; named in column 4, they are used as they are</td>
+</tr>
+<tr>
+<td><strong>training on the genome</strong></td>
+<td>the default with column 4 empty: funannotate trains AUGUSTUS on the genome's own BUSCO genes</td>
+</tr>
+<tr>
+<td><strong>optimisation</strong></td>
+<td><code>parameters.prediction.augustus_optimize: true</code>, for samples with column 4 empty: after the training on the genome, AUGUSTUS tunes settings that the default training keeps fixed, by training on part of the BUSCO genes and testing on the rest; it takes about a quarter of an hour more</td>
+</tr>
+<tr>
+<td><strong>BUSCO training genes</strong></td>
+<td>the conserved genes funannotate finds with the BUSCO <code>dikarya</code> set and trains SNAP, GlimmerHMM and, by default, AUGUSTUS on</td>
+</tr>
+<tr>
+<td><strong>EVidenceModeler</strong></td>
+<td>the program funannotate runs to combine the models of all gene finders and the protein alignments into one gene set, giving each source a weight</td>
+</tr>
+<tr>
+<td><strong>matching gene</strong></td>
+<td>a FunFlux gene whose coding exons have the same introns as a reference gene; its start and stop may differ a little. A gene without introns matches when the two overlap almost completely</td>
+</tr>
+<tr>
+<td><strong>sensitivity</strong></td>
+<td>the share of reference genes with a matching FunFlux gene</td>
+</tr>
+<tr>
+<td><strong>precision</strong></td>
+<td>the share of FunFlux genes that match a reference gene</td>
+</tr>
+<tr>
+<td><strong>gene F1</strong></td>
+<td>the balance of sensitivity and precision, 2 × sensitivity × precision / (sensitivity + precision), in points from 0 to 100</td>
+</tr>
+<tr>
+<td><strong>exact-CDS F1</strong></td>
+<td>the same score with a stricter match: the same start codon, stop codon and splice sites</td>
+</tr>
+<tr>
+<td><strong>seed</strong></td>
+<td>a number that fixes the order in which EVidenceModeler breaks ties between equally good models. FunFlux does not fix it, so two runs on the same genome can differ at a few genes (<a href="../run-to-run-differences/">Run-to-run differences</a>)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="admonition warning">
+<p class="admonition-title">Three genomes are a small sample</p>
+<ul>
+<li><strong>Three Ascomycota.</strong> All three genomes belong to the Pezizomycotina, two to the
+  Sordariomycetes and one to the Eurotiomycetes. Nothing here shows how the settings behave on
+  Basidiomycota, yeasts or early-diverging fungi.</li>
+<li><strong>Three finished genomes.</strong> All three are near-complete reference assemblies, annotated in
+  <code>contigs</code> mode. A fragmented draft assembly may behave differently; for example, it can yield
+  too few BUSCO genes for training, a case not tested here.</li>
+<li><strong>The references are not perfect answer keys.</strong> A FunFlux gene that differs from the
+  reference is not necessarily wrong. In <em>C. parasitica</em>, 15.8 % of the reference models are
+  partial (their start or stop codon lies outside the model), and the reference proteins reach
+  only 88.5 % BUSCO completeness, against 99.3 % for FunFlux's.</li>
+<li><strong>The protein evidence</strong> came from two species of the same genus for <em>F. graminearum</em> and
+  <em>A. nidulans</em>, but from two species of another family of the same order for
+  <em>C. parasitica</em>. The more distant the evidence, the more the result rests on the gene
+  finders.</li>
+<li><strong>GeneMark-ES was off</strong>, as it is by default. With GeneMark-ES on, the results may differ.</li>
+<li><strong>Own-species and same-genus models</strong> are reported but did not count towards any verdict.
+  The own-species models were probably trained on gene models of the same strains, so they had
+  seen part of the answer, and same-genus models exist for only one of the three genomes.</li>
+</ul>
+</div>
+<h2 id="why">Why this was tested<a class="headerlink" href="#why" title="Permanent link">¶</a></h2>
+<p>FunFlux 1.1.0 required an AUGUSTUS model name in column 4. Since FunFlux 2.0.0 the column may be
+left empty, and AUGUSTUS is then trained on the genome's own BUSCO genes. Training uses only the
+conserved genes BUSCO finds, at most 1,312 with the <code>dikarya</code> set, while a stored model was
+usually trained on a larger, curated gene set of its species. A stored model of a close relative
+could therefore be the better choice. AUGUSTUS models supported by the protein evidence count
+double in EVidenceModeler, so the choice could reach the final genes. The benchmark asked whether
+a stored model, at increasing distance from the genome, or the slower optimised training gives
+more accurate final gene models than the default, and whether the answer depends on Tiberius.</p>
+<h2 id="genomes">The three genomes<a class="headerlink" href="#genomes" title="Permanent link">¶</a></h2>
+<p>The genomes were chosen for their curated annotations and for their distance from the species
+Tiberius was trained on. FunFlux annotated each reference genome as it is, in <code>contigs</code> mode,
+without assembling it.</p>
+<table>
+<thead>
+<tr>
+<th>Genome</th>
+<th>Assembly and annotation</th>
+<th>Protein-coding genes</th>
+<th>How the annotation was made</th>
+<th>Closest relatives among the 306 species Tiberius was trained on</th>
+<th>Stored AUGUSTUS model of its own</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><em>Fusarium graminearum</em> PH-1</td>
+<td>GCA_900044135.1 (GenBank, Rothamsted Research, 2017)</td>
+<td>14,143</td>
+<td>re-annotated with RNA-seq evidence and four gene predictors, then curated by hand (<a href="../../about/citation/#validation-references">King et al. 2015</a>)</td>
+<td>10 <em>Fusarium</em> species, among them <em>F. pseudograminearum</em></td>
+<td><code>fusarium_graminearum</code></td>
+</tr>
+<tr>
+<td><em>Aspergillus nidulans</em> FGSC A4</td>
+<td>GCF_000011425.1 (RefSeq)</td>
+<td>10,453</td>
+<td>re-annotated by fungal biologists in a community effort, submitted by Eurofung (<a href="../../about/citation/#validation-references">Wortman et al. 2009</a>)</td>
+<td>30 <em>Aspergillus</em> species</td>
+<td><code>aspergillus_nidulans</code></td>
+</tr>
+<tr>
+<td><em>Cryphonectria parasitica</em> EP155</td>
+<td>GCF_011745365.1 (RefSeq, from JGI)</td>
+<td>11,587</td>
+<td>gene predictors filtered by EST, completeness and homology support (<a href="../../about/citation/#validation-references">Crouch et al. 2020</a>)</td>
+<td>none of its genus or family, one of its order (<em>Diaporthe amygdali</em>); the Tiberius authors held it out as a test species</td>
+<td>none</td>
+</tr>
+</tbody>
+</table>
+<p>Mitochondrial sequences were removed from the genomes first, because FunFlux's mitochondrion
+screen is off in <code>contigs</code> mode by default and their genes would have been predicted with the
+nuclear genetic code. The genes on them were left out of the scoring.</p>
+<h2 id="runs">How the runs were made<a class="headerlink" href="#runs" title="Permanent link">¶</a></h2>
+<p>Apart from the protein evidence, every run kept the defaults of FunFlux 2.1.0, whose gene
+prediction is the same as in 2.2.0 and 2.3.0, and each changed one thing against the default run
+of its genome.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>FunFlux's default</th>
+<th>In the benchmark</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Column 4</td>
+<td>empty: AUGUSTUS trained on the genome</td>
+<td>empty, or one stored model, or empty with <code>augustus_optimize: true</code></td>
+</tr>
+<tr>
+<td>Tiberius</td>
+<td>on</td>
+<td>on, and every run again with Tiberius off</td>
+</tr>
+<tr>
+<td>GeneMark-ES</td>
+<td>off</td>
+<td>off</td>
+</tr>
+<tr>
+<td>BUSCO set for training</td>
+<td><code>dikarya</code></td>
+<td><code>dikarya</code></td>
+</tr>
+<tr>
+<td>Column 3, protein evidence</td>
+<td>proteins of related fungi</td>
+<td>the proteomes of two related species, the same in every run of a genome: of the same genus for <em>F. graminearum</em> and <em>A. nidulans</em>, of another family of the same order for <em>C. parasitica</em> (accessions under <a href="#data">Data</a>)</td>
+</tr>
+<tr>
+<td>UniProt Swiss-Prot, always added</td>
+<td>all entries</td>
+<td>without the 1,490 entries of the three benchmark species, so that the evidence could not contain the answer</td>
+</tr>
+</tbody>
+</table>
+<p>The stored models were tested at three distances that counted for the verdict, two models per
+distance, so that one poor model could not pass for an effect of distance. Where the database holds
+a model of the genome's own species or genus, it was tested too. "Other class" means another class
+of the same phylum, the Ascomycota:</p>
+<table>
+<thead>
+<tr>
+<th>Distance</th>
+<th><em>F. graminearum</em></th>
+<th><em>A. nidulans</em></th>
+<th><em>C. parasitica</em></th>
+<th>Counts for the verdict</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>own species</td>
+<td><code>fusarium_graminearum</code></td>
+<td><code>aspergillus_nidulans</code></td>
+<td>–</td>
+<td>no</td>
+</tr>
+<tr>
+<td>same genus</td>
+<td>–</td>
+<td><code>aspergillus_fumigatus</code>, <code>aspergillus_oryzae</code></td>
+<td>–</td>
+<td>no</td>
+</tr>
+<tr>
+<td>same class</td>
+<td><code>neurospora_crassa</code>, <code>magnaporthe_grisea</code></td>
+<td><code>coccidioides_immitis</code>, <code>histoplasma_capsulatum</code></td>
+<td><code>neurospora_crassa</code>, <code>fusarium_graminearum</code></td>
+<td>yes</td>
+</tr>
+<tr>
+<td>other class</td>
+<td><code>botrytis_cinerea</code>, <code>aspergillus_nidulans</code></td>
+<td><code>neurospora_crassa</code>, <code>botrytis_cinerea</code></td>
+<td><code>botrytis_cinerea</code>, <code>aspergillus_nidulans</code></td>
+<td>yes</td>
+</tr>
+<tr>
+<td>Basidiomycota</td>
+<td><code>coprinus</code>, <code>ustilago_maydis</code></td>
+<td><code>coprinus</code>, <code>ustilago_maydis</code></td>
+<td><code>coprinus</code>, <code>ustilago_maydis</code></td>
+<td>yes</td>
+</tr>
+</tbody>
+</table>
+<p>The database also holds <code>fusarium</code>, a model of <em>F. graminearum</em> itself from 2005; it was not
+tested.</p>
+<p>Each genome had one full FunFlux run with the default settings, the default run. Every other
+setting was tested in a copy of that run's folder, in which only AUGUSTUS and the steps after it
+ran again. Scripts written for this benchmark did the copying and the reruns; they are not part of
+FunFlux. The other gene finders' predictions therefore stayed exactly the same, which matters
+because GlimmerHMM's training is random: two full runs with identical settings already differ a
+little for that reason alone. Each genome also had three checks:</p>
+<ul>
+<li><strong>two more full default runs</strong>, to measure how much a repeated run differs;</li>
+<li><strong>one stored model run as a full FunFlux run</strong>, which gave the same gene F1 as its copy-based
+  twin within 0.1 point on all three genomes;</li>
+<li><strong>a copy in which AUGUSTUS was trained on the genome again</strong>, which gave exactly the gene
+  models of the default run.</li>
+</ul>
+<p>EVidenceModeler then combined the gene models of every setting three times, with seeds 0, 1 and
+2. Each gene F1 and exact-CDS F1 of the final gene models on this page is the mean of the three;
+BUSCO completeness and the sources of the final gene models come from seed 0. The Tiberius-off
+results come from the same runs, with EVidenceModeler run again without Tiberius's models, which
+enter funannotate only at this step. In all, the benchmark made 12 full runs, 28 copies (22 stored
+models, 3 optimisations and 3 retrainings) and 161 EVidenceModeler reruns, 18 of them for the
+<a href="#tiberius-weight">Tiberius weight test</a>.</p>
+<h2 id="scoring">How the gene models were scored<a class="headerlink" href="#scoring" title="Permanent link">¶</a></h2>
+<p>FunFlux's protein-coding genes were compared with the reference genes by their coding exons only,
+with gffcompare 0.12.10 (<a href="../../about/citation/#validation-references">Pertea &amp; Pertea 2020</a>). A
+FunFlux gene matches a reference gene when gffcompare gives it the class <code>=</code>, meaning the same
+introns. The scores then count genes:</p>
+<ul>
+<li><strong>Sensitivity</strong> is the share of reference genes with a matching FunFlux gene, and <strong>precision</strong>
+  the share of FunFlux genes with a matching reference gene. <strong>Gene F1</strong> balances the two, and was
+  the score that decided.</li>
+<li><strong>Exact-CDS F1</strong> asks for the same start and stop codons too. A verdict needed it to point the
+  same way as gene F1.</li>
+<li><strong>The BUSCO training genes were left out</strong>, on both sides: 9 to 12 % of the reference genes (a
+  BUSCO gene can overlap more than one of them), and the FunFlux genes that overlap them. They
+  are the genes AUGUSTUS is trained on by default, so they would have favoured training over any
+  stored model.</li>
+</ul>
+<p>For example, on <em>F. graminearum</em> with the default settings, 8,420 of the 12,805 reference genes
+outside the BUSCO genes had a matching FunFlux gene, a sensitivity of 65.8 %, and those 8,420
+were 81.6 % of FunFlux's 10,320 genes there. Gene F1 is then 72.8 points.</p>
+<p><strong>A difference of 1 point or less counted as no difference.</strong> The same setting, run again as a
+full run, or with EVidenceModeler run again with another seed or without a seed, changed gene F1
+by at most 0.13 points, so 1 point lies far above that noise. It was fixed before any result as
+the smallest difference that would change the advice. The verdict rules were fixed at the same
+time:</p>
+<table>
+<thead>
+<tr>
+<th>Verdict for a distance</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>helps</td>
+<td>every model at that distance gains more than 1 point on every genome</td>
+</tr>
+<tr>
+<td>avoid</td>
+<td>every model loses more than 1 point on <em>F. graminearum</em> and on <em>C. parasitica</em></td>
+</tr>
+<tr>
+<td>no difference</td>
+<td>every model stays within 1 point</td>
+</tr>
+<tr>
+<td>mixed: no clear effect</td>
+<td>anything else</td>
+</tr>
+<tr>
+<td>optimisation becomes the default</td>
+<td>it gains more than 1 point on all three genomes</td>
+</tr>
+</tbody>
+</table>
+<p>The avoid rule leaves <em>A. nidulans</em> aside. On every genome, funannotate's BUSCO step finds the
+training genes by running AUGUSTUS with the <em>A. nidulans</em> parameters. On <em>A. nidulans</em> these are
+its own parameters, so its training genes are unusually good and stored models look worse there.</p>
+<h2 id="baseline">What the default gets right<a class="headerlink" href="#baseline" title="Permanent link">¶</a></h2>
+<p>With the default settings, two in three <em>F. graminearum</em> reference genes have a matching FunFlux
+gene, as do about half of the <em>A. nidulans</em> genes and two in five of the <em>C. parasitica</em> genes:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th><em>F. graminearum</em></th>
+<th><em>A. nidulans</em></th>
+<th><em>C. parasitica</em></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Reference genes scored (outside the BUSCO genes)</td>
+<td>12,805</td>
+<td>9,151</td>
+<td>10,326</td>
+</tr>
+<tr>
+<td>FunFlux genes scored</td>
+<td>10,320</td>
+<td>8,690</td>
+<td>9,454</td>
+</tr>
+<tr>
+<td>Sensitivity</td>
+<td>65.8 %</td>
+<td>53.0 %</td>
+<td>43.4 %</td>
+</tr>
+<tr>
+<td>Precision</td>
+<td>81.6 %</td>
+<td>55.8 %</td>
+<td>47.4 %</td>
+</tr>
+<tr>
+<td><strong>Gene F1</strong></td>
+<td><strong>72.8</strong></td>
+<td><strong>54.3</strong></td>
+<td><strong>45.3</strong></td>
+</tr>
+<tr>
+<td>Exact-CDS F1</td>
+<td>68.1</td>
+<td>51.1</td>
+<td>35.6</td>
+</tr>
+<tr>
+<td>Gene F1 on all genes, BUSCO genes included</td>
+<td>74.8</td>
+<td>56.5</td>
+<td>46.8</td>
+</tr>
+<tr>
+<td>Exon F1, all genes</td>
+<td>81.1</td>
+<td>70.6</td>
+<td>60.7</td>
+</tr>
+<tr>
+<td>Gene F1 with Tiberius off</td>
+<td>65.5</td>
+<td>46.2</td>
+<td>35.2</td>
+</tr>
+<tr>
+<td>BUSCO complete, FunFlux (reference)</td>
+<td>99.4 % (99.5 %)</td>
+<td>97.8 % (93.4 %)</td>
+<td>99.3 % (88.5 %)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Exon F1</strong> comes from gffcompare's exon level: most exons are right even where a gene has one
+  wrong intron, and a single wrong exon is enough to make a gene count as not matching.</li>
+<li><strong>BUSCO complete</strong> is the share of the 2,826 genes of the BUSCO <code>ascomycota_odb12</code> set found
+  complete among the proteins (BUSCO 6.0.0), with the reference annotation's own proteins in
+  brackets. FunFlux finds conserved genes that the <em>A. nidulans</em> and <em>C. parasitica</em> references
+  lack or hold only in part.</li>
+<li><strong>Why these numbers are lower than on the validation page.</strong> On <em>Botrytis cinerea</em> B05.10,
+  about 90 % of the genes matched
+  (<a href="../../about/validation/#gene-models">Validation on public genomes</a>). The comparable score
+  here, gffcompare's locus F1 on all genes, is about 75, 57 and 47. Several things differ, and
+  the benchmark did not separate them. On B05.10, the reference annotation's own proteins were
+  the evidence and Tiberius had been trained on the species, while two of the references here
+  lack conserved genes. Leaving out the BUSCO genes accounts for only about 2 points.</li>
+</ul>
+<h2 id="augustus-models">Stored AUGUSTUS models and optimisation<a class="headerlink" href="#augustus-models" title="Permanent link">¶</a></h2>
+<p>The chart compares three ways of setting up AUGUSTUS, each with Tiberius on and with Tiberius
+off. Nothing else changed between the runs of a genome.</p>
+<table>
+<thead>
+<tr>
+<th>Setup</th>
+<th>Column 4</th>
+<th><code>augustus_optimize</code></th>
+<th>What AUGUSTUS uses</th>
+<th>In the chart</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>training on the genome, the default</td>
+<td>empty</td>
+<td><code>false</code></td>
+<td>a model trained on the genome's own BUSCO genes</td>
+<td>the zero line, named above each panel</td>
+</tr>
+<tr>
+<td>a stored model</td>
+<td>the model's name</td>
+<td>not used</td>
+<td>the stored model, as it is</td>
+<td>one row per model, above the thin line</td>
+</tr>
+<tr>
+<td>optimisation</td>
+<td>empty</td>
+<td><code>true</code></td>
+<td>the same training on the genome, then a slower tuning step</td>
+<td>the row below the thin line</td>
+</tr>
+</tbody>
+</table>
+<p><a class="glightbox" data-type="image" data-width="auto" data-height="auto" href="../../assets/benchmark/model_choice_light.svg#only-light" data-desc-position="bottom" data-gallery="light"><img alt="Dot plot in three panels, one per genome. A vertical line at zero, named above each panel, is training on the genome, the default with column 4 empty; every dot is measured against it. Each row above a thin line is one stored AUGUSTUS model, labelled with its distance from the genome; the row below the thin line is optimisation, the same training with augustus_optimize set to true. Each dot gives the change in gene F1 with the same Tiberius setting: red with Tiberius on, grey with Tiberius off, joined by a line. Hollow dots mark own-species and same-genus models, which did not count for the verdict. A grey band marks plus or minus one point. With Tiberius on, the red dots lie between minus 1.3 and plus 1.9 points, most of them inside the band; with Tiberius off, the grey dots spread from minus 5.7 to plus 2.7 points." src="../../assets/benchmark/model_choice_light.svg#only-light"></a>
+<a class="glightbox" data-type="image" data-width="auto" data-height="auto" href="../../assets/benchmark/model_choice_dark.svg#only-dark" data-desc-position="bottom" data-gallery="dark"><img alt="Dot plot in three panels, one per genome. A vertical line at zero, named above each panel, is training on the genome, the default with column 4 empty; every dot is measured against it. Each row above a thin line is one stored AUGUSTUS model, labelled with its distance from the genome; the row below the thin line is optimisation, the same training with augustus_optimize set to true. Each dot gives the change in gene F1 with the same Tiberius setting: red with Tiberius on, grey with Tiberius off, joined by a line. Hollow dots mark own-species and same-genus models, which did not count for the verdict. A grey band marks plus or minus one point. With Tiberius on, the red dots lie between minus 1.3 and plus 1.9 points, most of them inside the band; with Tiberius off, the grey dots spread from minus 5.7 to plus 2.7 points." src="../../assets/benchmark/model_choice_dark.svg#only-dark"></a></p>
+<ul>
+<li><strong>Each dot is measured against the zero line.</strong> A dot to the right means a higher gene F1 than
+  training on the genome gave, a dot to the left a lower one. The grey band spans 1 point either
+  side of zero: a dot inside it counts as no difference, and only the red dots outside it are
+  labelled with their value.</li>
+<li><strong>Red dots are with Tiberius on</strong>, FunFlux's default, and <strong>grey dots with Tiberius off</strong>. Each
+  colour is measured against training on the genome with the same Tiberius setting. A grey dot
+  therefore shows how much the AUGUSTUS setup matters without Tiberius, not what Tiberius adds;
+  <a href="#why-little">the next section</a> shows that.</li>
+<li><strong>A line joins the two dots of each row.</strong> Most red dots sit closer to zero than their grey
+  partners: with Tiberius on, the AUGUSTUS setup matters less.</li>
+<li><strong>Hollow dots</strong> are the own-species and same-genus models, which did not count for the verdict.
+  The own-species models were probably trained on genes of the very strains scored here, and
+  same-genus models exist for only one of the three genomes.</li>
+</ul>
+<p>The tables give the same numbers, with the verdict of each distance:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"><input id="__tabbed_1_2" name="__tabbed_1" type="radio"><div class="tabbed-labels"><label for="__tabbed_1_1">Tiberius on (the default)</label><label for="__tabbed_1_2">Tiberius off</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<table>
+<thead>
+<tr>
+<th>Distance</th>
+<th><em>F. graminearum</em></th>
+<th><em>A. nidulans</em></th>
+<th><em>C. parasitica</em></th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>own species</td>
+<td><code>fusarium_graminearum</code> +1.9</td>
+<td><code>aspergillus_nidulans</code> +0.1</td>
+<td>–</td>
+<td>reported only</td>
+</tr>
+<tr>
+<td>same genus</td>
+<td>–</td>
+<td><code>aspergillus_fumigatus</code> +0.1, <code>aspergillus_oryzae</code> −0.1</td>
+<td>–</td>
+<td>reported only</td>
+</tr>
+<tr>
+<td>same class</td>
+<td><code>neurospora_crassa</code> −0.2, <code>magnaporthe_grisea</code> −0.5</td>
+<td><code>coccidioides_immitis</code> −0.4, <code>histoplasma_capsulatum</code> −1.3</td>
+<td><code>neurospora_crassa</code> +0.7, <code>fusarium_graminearum</code> +0.1</td>
+<td>mixed</td>
+</tr>
+<tr>
+<td>other class</td>
+<td><code>botrytis_cinerea</code> +1.6, <code>aspergillus_nidulans</code> +1.4</td>
+<td><code>neurospora_crassa</code> −0.5, <code>botrytis_cinerea</code> −0.6</td>
+<td><code>botrytis_cinerea</code> 0.0, <code>aspergillus_nidulans</code> +0.6</td>
+<td>mixed</td>
+</tr>
+<tr>
+<td>Basidiomycota</td>
+<td><code>coprinus</code> 0.0, <code>ustilago_maydis</code> −1.1</td>
+<td><code>coprinus</code> −0.4, <code>ustilago_maydis</code> −1.2</td>
+<td><code>coprinus</code> −0.1, <code>ustilago_maydis</code> −0.4</td>
+<td>mixed</td>
+</tr>
+<tr>
+<td>optimisation (<code>augustus_optimize: true</code>)</td>
+<td>+0.1</td>
+<td>−0.1</td>
+<td>+0.1</td>
+<td>leave off</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="tabbed-block">
+<table>
+<thead>
+<tr>
+<th>Distance</th>
+<th><em>F. graminearum</em></th>
+<th><em>A. nidulans</em></th>
+<th><em>C. parasitica</em></th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>own species</td>
+<td><code>fusarium_graminearum</code> +2.2</td>
+<td><code>aspergillus_nidulans</code> +1.5</td>
+<td>–</td>
+<td>reported only</td>
+</tr>
+<tr>
+<td>same genus</td>
+<td>–</td>
+<td><code>aspergillus_fumigatus</code> +1.0, <code>aspergillus_oryzae</code> +0.7</td>
+<td>–</td>
+<td>reported only</td>
+</tr>
+<tr>
+<td>same class</td>
+<td><code>neurospora_crassa</code> −1.7, <code>magnaporthe_grisea</code> −2.5</td>
+<td><code>coccidioides_immitis</code> −0.9, <code>histoplasma_capsulatum</code> −2.2</td>
+<td><code>neurospora_crassa</code> +2.7, <code>fusarium_graminearum</code> +0.7</td>
+<td>mixed</td>
+</tr>
+<tr>
+<td>other class</td>
+<td><code>botrytis_cinerea</code> +1.5, <code>aspergillus_nidulans</code> +1.9</td>
+<td><code>neurospora_crassa</code> −1.7, <code>botrytis_cinerea</code> −0.7</td>
+<td><code>botrytis_cinerea</code> −0.3, <code>aspergillus_nidulans</code> +1.8</td>
+<td>mixed</td>
+</tr>
+<tr>
+<td>Basidiomycota</td>
+<td><code>coprinus</code> −1.3, <code>ustilago_maydis</code> −4.2</td>
+<td><code>coprinus</code> −3.3, <code>ustilago_maydis</code> −5.7</td>
+<td><code>coprinus</code> 0.0, <code>ustilago_maydis</code> −0.8</td>
+<td>mixed</td>
+</tr>
+<tr>
+<td>optimisation (<code>augustus_optimize: true</code>)</td>
+<td>−0.2</td>
+<td>0.0</td>
+<td>+0.2</td>
+<td>leave off</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<p>With Tiberius on, the default setting, every distance is mixed: at each distance, one or two
+results moved gene F1 by more than 1 point, between −1.3 and +1.6, while all the others stayed
+within 1 point. The two Basidiomycota models never raised gene F1, but lowered it by more than 1 point only
+twice. Optimisation changed gene F1 by 0.1 point or less. Where a model moved gene F1 by more
+than 1 point, exact-CDS F1 moved the same way.</p>
+<ul>
+<li><strong>Own-species models.</strong> <code>fusarium_graminearum</code> gained 1.9 points on its own species, while
+  <code>aspergillus_nidulans</code> gained 0.1. Both may have been trained on gene models of the very strains
+  scored here.</li>
+<li><strong>With Tiberius off</strong>, the models matter more. They moved gene F1 by −5.7 to +2.7 points, and
+  the Basidiomycota models lost 1.3 to 5.7 points on <em>F. graminearum</em> and <em>A. nidulans</em>, though
+  not on <em>C. parasitica</em>. Every distance is still mixed.</li>
+<li><strong>Many genes change, but gains and losses cancel.</strong> A final gene model counts as changed when no
+  final model of the default run has exactly its coding exons. With Tiberius on, a stored model
+  changed 6 to 13 % of the final gene models (optimisation 2 to 6 %), yet gene F1 moved by less
+  than 2 points: about as many changed genes became matches as stopped matching. With Tiberius
+  off, a stored model changed 14 to 30 % of them.</li>
+<li><strong>The partial reference models of <em>C. parasitica</em></strong> change no verdict. Scored on its complete
+  reference models alone, every verdict stays the same, and each change in gene F1 shifts by 0.2
+  point at most.</li>
+<li><strong>BUSCO completeness</strong> stayed within 1 point of the default with Tiberius on, for every model
+  on every genome.</li>
+</ul>
+<h2 id="why-little">Why the AUGUSTUS choice matters so little<a class="headerlink" href="#why-little" title="Permanent link">¶</a></h2>
+<p><a class="glightbox" data-type="image" data-width="auto" data-height="auto" href="../../assets/benchmark/gene_finders_light.svg#only-light" data-desc-position="bottom" data-gallery="light"><img alt="Bar charts in three panels, one per genome, with gene F1 outside the BUSCO training genes for four gene sets: AUGUSTUS alone, Tiberius alone, FunFlux with Tiberius off and FunFlux with the default settings. Tiberius alone scores highest in every genome, slightly above FunFlux's default; AUGUSTUS alone scores lowest." src="../../assets/benchmark/gene_finders_light.svg#only-light"></a>
+<a class="glightbox" data-type="image" data-width="auto" data-height="auto" href="../../assets/benchmark/gene_finders_dark.svg#only-dark" data-desc-position="bottom" data-gallery="dark"><img alt="Bar charts in three panels, one per genome, with gene F1 outside the BUSCO training genes for four gene sets: AUGUSTUS alone, Tiberius alone, FunFlux with Tiberius off and FunFlux with the default settings. Tiberius alone scores highest in every genome, slightly above FunFlux's default; AUGUSTUS alone scores lowest." src="../../assets/benchmark/gene_finders_dark.svg#only-dark"></a></p>
+<p>The predictions of AUGUSTUS and of Tiberius were also scored on their own, the same way as the
+final gene models. AUGUSTUS alone, trained on the genome, scores 12 to 14 points below Tiberius
+alone. Combining all gene finders without Tiberius lifts AUGUSTUS's score by 2 to 4 points, and
+adding Tiberius lifts it by another 7 to 10.</p>
+<table>
+<thead>
+<tr>
+<th>Gene F1, outside the BUSCO genes</th>
+<th><em>F. graminearum</em></th>
+<th><em>A. nidulans</em></th>
+<th><em>C. parasitica</em></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AUGUSTUS alone, trained on the genome</td>
+<td>61.9</td>
+<td>43.5</td>
+<td>32.8</td>
+</tr>
+<tr>
+<td>Tiberius alone</td>
+<td>75.4</td>
+<td>55.9</td>
+<td>46.8</td>
+</tr>
+<tr>
+<td>FunFlux, Tiberius off</td>
+<td>65.5</td>
+<td>46.2</td>
+<td>35.2</td>
+</tr>
+<tr>
+<td>FunFlux, default</td>
+<td>72.8</td>
+<td>54.3</td>
+<td>45.3</td>
+</tr>
+</tbody>
+</table>
+<p>Tiberius alone scores above FunFlux's default on all three genomes, by 1.5 to 2.6 points.
+<a href="#tiberius-weight">Tiberius's weight in EVidenceModeler</a> tests whether giving Tiberius more say
+closes that gap.</p>
+<p>A stored model changes AUGUSTUS's own predictions far more than the final gene models. On
+<em>F. graminearum</em>, AUGUSTUS alone scored 43.9 with <code>ustilago_maydis</code> against 61.9 when trained on
+the genome, 18 points lower, while the final gene models lost 1.1 points. EVidenceModeler absorbs
+most of a poor AUGUSTUS model, because most final gene models are Tiberius models:</p>
+<p><a class="glightbox" data-type="image" data-width="auto" data-height="auto" href="../../assets/benchmark/model_sources_light.svg#only-light" data-desc-position="bottom" data-gallery="light"><img alt="Stacked bars, one per genome, splitting the final gene models of the default run by the gene finders whose model each one is identical to. Tiberius's model but not AUGUSTUS's: 24, 37 and 41 percent; the same model from Tiberius and AUGUSTUS: 67, 53 and 49 percent; AUGUSTUS's model but not Tiberius's, only SNAP's or GlimmerHMM's model, and new combinations made by EVidenceModeler share the remaining 9 to 11 percent." src="../../assets/benchmark/model_sources_light.svg#only-light"></a>
+<a class="glightbox" data-type="image" data-width="auto" data-height="auto" href="../../assets/benchmark/model_sources_dark.svg#only-dark" data-desc-position="bottom" data-gallery="dark"><img alt="Stacked bars, one per genome, splitting the final gene models of the default run by the gene finders whose model each one is identical to. Tiberius's model but not AUGUSTUS's: 24, 37 and 41 percent; the same model from Tiberius and AUGUSTUS: 67, 53 and 49 percent; AUGUSTUS's model but not Tiberius's, only SNAP's or GlimmerHMM's model, and new combinations made by EVidenceModeler share the remaining 9 to 11 percent." src="../../assets/benchmark/model_sources_dark.svg#only-dark"></a></p>
+<p>A final gene model counts as coming from a gene finder when its coding exons are exactly those of
+one of that gene finder's models. Several gene finders can have predicted the same model, so each
+final model goes into one group: Tiberius and AUGUSTUS, Tiberius but not AUGUSTUS, AUGUSTUS but
+not Tiberius, only SNAP or GlimmerHMM, or none of them, a new combination made by
+EVidenceModeler.</p>
+<p>In the default runs, about 90 % of the final gene models (89.5 to 91.2 %) are identical to a
+Tiberius model, and for half to two thirds of all genes AUGUSTUS predicted exactly the same
+model. Models that only AUGUSTUS predicted make up 3 to 5 % of the final genes, models of only
+SNAP or GlimmerHMM 2 to 4 %, and new combinations 2 to 3 %.</p>
+<h2 id="tiberius-unseen">Tiberius on species it has not seen<a class="headerlink" href="#tiberius-unseen" title="Permanent link">¶</a></h2>
+<p>The Tiberius authors list the species they trained the <code>fungi</code> model on, the species they used
+to check it while training (validation species), and the species they held out to measure it
+afterwards (test species). None of the three benchmark species is a training or validation
+species. <em>F. graminearum</em> and <em>A. nidulans</em> have many relatives of the same genus among the
+training species, while <em>C. parasitica</em> has none of its genus or family and is one of the test
+species. Tiberius's lead was not smaller on <em>C. parasitica</em>. The differences come from the
+unrounded scores, so they can differ by 0.1 from the rounded scores in the tables above:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th><em>F. graminearum</em></th>
+<th><em>A. nidulans</em></th>
+<th><em>C. parasitica</em></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Closest relatives in Tiberius's training</td>
+<td>10 <em>Fusarium</em> species</td>
+<td>30 <em>Aspergillus</em> species</td>
+<td>one species of the same order</td>
+</tr>
+<tr>
+<td>Tiberius alone, minus AUGUSTUS alone</td>
+<td>+13.5</td>
+<td>+12.3</td>
+<td>+14.0</td>
+</tr>
+<tr>
+<td>FunFlux with Tiberius, minus FunFlux without</td>
+<td>+7.3</td>
+<td>+8.1</td>
+<td>+10.1</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>The partial reference models</strong> do not explain the lead. On the complete reference models of
+  <em>C. parasitica</em> alone, Tiberius alone scores 50.2, FunFlux's default 48.7 and AUGUSTUS alone
+  35.7.</li>
+<li><strong>The protein evidence</strong> may explain part of it. <em>C. parasitica</em> also had the most distant
+  evidence, two species of another family, which leaves more to the gene finders. The two
+  causes cannot be separated here.</li>
+<li><strong>Further from the training species</strong>, three genomes cannot tell. In the file that describes
+  the model, <code>model_cfg/fungi.yaml</code>
+  (<a href="../../about/citation/#validation-references">Tiberius <code>fungi</code> model</a>), its authors report an
+  intron-chain F1 (genes with every intron right) of 48.7 on 35 Basidiomycota and 62.0 on 44
+  Sordariomycetes kept out of training. Their scoring differs from this page's, so the numbers
+  cannot be compared directly.</li>
+</ul>
+<h2 id="tiberius-weight">Tiberius's weight in EVidenceModeler<a class="headerlink" href="#tiberius-weight" title="Permanent link">¶</a></h2>
+<p>Tiberius alone scored above FunFlux's final gene models on all three genomes, by 1.5 to 2.6
+points. EVidenceModeler gives Tiberius's models weight 1, the same as SNAP's and GlimmerHMM's,
+while AUGUSTUS models with more than 90 % of their exons supported by the proteins count 2. A
+higher weight could bring the final gene models closer to Tiberius's own, so EVidenceModeler was
+run again on the default runs with Tiberius at weight 2 and at weight 3, three times each. The
+rule was fixed before any result: a weight would replace 1 only if it gained more than 1 point of
+gene F1 on all three genomes, with exact-CDS F1 gaining too.</p>
+<p><a class="glightbox" data-type="image" data-width="auto" data-height="auto" href="../../assets/benchmark/tiberius_weight_light.svg#only-light" data-desc-position="bottom" data-gallery="light"><img alt="Line charts in three panels, one per genome, with the change in gene F1 when Tiberius's weight in EVidenceModeler rises from 1, the default, to 2 and 3. A grey band marks plus or minus one point, and a dashed line marks Tiberius alone. On Fusarium graminearum gene F1 rises by 1.80 at weight 2 and 2.46 at weight 3; on Aspergillus nidulans by 0.81 and 0.97, inside the band; on Cryphonectria parasitica by 1.35 and 1.34." src="../../assets/benchmark/tiberius_weight_light.svg#only-light"></a>
+<a class="glightbox" data-type="image" data-width="auto" data-height="auto" href="../../assets/benchmark/tiberius_weight_dark.svg#only-dark" data-desc-position="bottom" data-gallery="dark"><img alt="Line charts in three panels, one per genome, with the change in gene F1 when Tiberius's weight in EVidenceModeler rises from 1, the default, to 2 and 3. A grey band marks plus or minus one point, and a dashed line marks Tiberius alone. On Fusarium graminearum gene F1 rises by 1.80 at weight 2 and 2.46 at weight 3; on Aspergillus nidulans by 0.81 and 0.97, inside the band; on Cryphonectria parasitica by 1.35 and 1.34." src="../../assets/benchmark/tiberius_weight_dark.svg#only-dark"></a></p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th><em>F. graminearum</em></th>
+<th><em>A. nidulans</em></th>
+<th><em>C. parasitica</em></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gene F1 at weight 1, the default</td>
+<td>72.82</td>
+<td>54.32</td>
+<td>45.29</td>
+</tr>
+<tr>
+<td>Gene F1, change at weight 2</td>
+<td>+1.80</td>
+<td>+0.81</td>
+<td>+1.35</td>
+</tr>
+<tr>
+<td>Gene F1, change at weight 3</td>
+<td>+2.46</td>
+<td>+0.97</td>
+<td>+1.34</td>
+</tr>
+<tr>
+<td>Exact-CDS F1, change at weight 2</td>
+<td>+2.11</td>
+<td>+0.82</td>
+<td>+1.03</td>
+</tr>
+<tr>
+<td>Exact-CDS F1, change at weight 3</td>
+<td>+2.87</td>
+<td>+0.97</td>
+<td>+0.93</td>
+</tr>
+<tr>
+<td>Protein-coding genes at weight 1, 2 and 3</td>
+<td>11,651; 11,890; 12,558</td>
+<td>10,014; 10,186; 10,297</td>
+<td>10,766; 11,053; 11,481</td>
+</tr>
+<tr>
+<td>Final gene models identical to a Tiberius model, at weight 1, 2 and 3</td>
+<td>91; 96; 99 %</td>
+<td>90; 95; 97 %</td>
+<td>90; 96; 98 %</td>
+</tr>
+</tbody>
+</table>
+<p>Both weights raised gene F1 on all three genomes, and exact-CDS F1 with it, but on <em>A. nidulans</em>
+by less than 1 point: 0.81 at weight 2 and 0.97 at weight 3. By the rule fixed beforehand, the
+weight stays 1. The changes are given to two decimals because one of them lies so close to the
+line.</p>
+<ul>
+<li><strong>The gains are not noise.</strong> The three runs of each weight differed by 0.01 point at most.</li>
+<li><strong>Weight 2 raised both sensitivity and precision</strong> on all three genomes. Weight 3 added up to
+  907 genes, and precision fell on <em>F. graminearum</em> and <em>C. parasitica</em>.</li>
+<li><strong>At weight 3 FunFlux comes close to Tiberius alone.</strong> 97 to 99 % of the final gene models are
+  then Tiberius's own, and gene F1 lies within 0.6 point of Tiberius alone.</li>
+<li><strong>What is not known</strong> is how a higher weight would do on a species far from every species
+  Tiberius was trained on, where Tiberius may be less accurate and the other gene finders may
+  matter more. Weight 1 leaves them the most say.</li>
+</ul>
+<h2 id="column-4">What to put in column 4<a class="headerlink" href="#column-4" title="Permanent link">¶</a></h2>
+<p>The advice comes from three finished ascomycete genomes, annotated with Tiberius on unless a row
+says otherwise.</p>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Column 4</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>No stored model of your species exists, as for most new genomes</td>
+<td>leave it empty</td>
+<td>no stored model, at any distance, gave better final gene models on all three genomes</td>
+</tr>
+<tr>
+<td>A stored model of your genus exists</td>
+<td>leave it empty</td>
+<td>the two same-genus models, tested on <em>A. nidulans</em> only, changed gene F1 by +0.1 and −0.1</td>
+</tr>
+<tr>
+<td>A stored model of your own species exists</td>
+<td>either; the benchmark cannot settle it</td>
+<td>own-species models gained 1.9 points on one genome and 0.1 on the other, and both may have been trained on the very genes scored</td>
+</tr>
+<tr>
+<td>Training stops with fewer than 200 BUSCO models (<a href="../../analysis/gene-prediction/#augustus-model">Gene prediction</a>)</td>
+<td>a stored model of the same phylum</td>
+<td>no stored model lost more than 1.3 points; the Basidiomycota models never raised gene F1 on these ascomycetes, and lost up to 5.7 points with Tiberius off. A genome that stops was not tested</td>
+</tr>
+<tr>
+<td>Tiberius is switched off</td>
+<td>leave it empty</td>
+<td>stored models moved gene F1 by −5.7 to +2.7 points, and no distance helped on every genome; the own-species models gained 1.5 and 2.2 points, with the caveat above</td>
+</tr>
+<tr>
+<td>Your fungus is not an ascomycete</td>
+<td>leave it empty; untested</td>
+<td>all three genomes are Ascomycota</td>
+</tr>
+<tr>
+<td><code>augustus_optimize</code></td>
+<td>leave it <code>false</code></td>
+<td>it changed gene F1 by 0.2 point at most, for about a quarter of an hour more per sample</td>
+</tr>
+</tbody>
+</table>
+<h2 id="data">Data, software and the score table<a class="headerlink" href="#data" title="Permanent link">¶</a></h2>
+<table>
+<thead>
+<tr>
+<th>Data</th>
+<th>Accession</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><em>F. graminearum</em> PH-1 genome and annotation</td>
+<td>GCA_900044135.1 (assembly GZPH1RResV1)</td>
+</tr>
+<tr>
+<td><em>A. nidulans</em> FGSC A4 genome and annotation</td>
+<td>GCF_000011425.1 (assembly ASM1142v1)</td>
+</tr>
+<tr>
+<td><em>C. parasitica</em> EP155 genome and annotation</td>
+<td>GCF_011745365.1 (assembly Crypa2)</td>
+</tr>
+<tr>
+<td>Column 3 for <em>F. graminearum</em>: <em>F. verticillioides</em> and <em>F. poae</em> proteins</td>
+<td>GCF_000149555.1, GCF_019609905.1</td>
+</tr>
+<tr>
+<td>Column 3 for <em>A. nidulans</em>: <em>A. sydowii</em> and <em>A. versicolor</em> proteins</td>
+<td>GCF_001890705.1, GCF_001890125.1</td>
+</tr>
+<tr>
+<td>Column 3 for <em>C. parasitica</em>: <em>Diaporthe citri</em> and <em>D. batatas</em> proteins</td>
+<td>GCF_014595645.1, GCF_019321695.1</td>
+</tr>
+<tr>
+<td>funannotate database</td>
+<td>Zenodo record 23265189, the snapshot FunFlux 2.1.0 to 2.3.0 use, with the 1,490 Swiss-Prot entries of the three species removed</td>
+</tr>
+</tbody>
+</table>
+<p>The runs used FunFlux 2.1.0 with funannotate 1.8.17, AUGUSTUS 3.5.0, Tiberius 1.1.8 with its
+<code>fungi</code> model of 8 February 2026, and EVidenceModeler 1.1.1, on 24 threads. The scores came from
+gffcompare 0.12.10 and BUSCO 6.0.0.</p>
+<p><a href="../../assets/benchmark/augustus_tiberius_scores.tsv">Download the score table</a>: tab-separated, a
+header line and one line for each of the 235 scored gene sets. Its columns:</p>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Values</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>species</code></td>
+<td>the genome</td>
+</tr>
+<tr>
+<td><code>gene_set</code></td>
+<td><code>final gene models</code>, <code>AUGUSTUS alone</code>, <code>Tiberius alone</code>, or <code>reference annotation</code> (BUSCO completeness only)</td>
+</tr>
+<tr>
+<td><code>augustus</code></td>
+<td><code>trained on the genome</code>, <code>trained and optimised</code>, a stored model, or <code>-</code></td>
+</tr>
+<tr>
+<td><code>distance</code></td>
+<td><code>default</code>, <code>own species</code>, <code>same genus</code>, <code>same class</code>, <code>other class</code>, <code>Basidiomycota</code>, <code>optimisation</code>, or <code>-</code></td>
+</tr>
+<tr>
+<td><code>counts_for_verdict</code></td>
+<td><code>yes</code>, <code>no (reported only)</code>, or <code>-</code></td>
+</tr>
+<tr>
+<td><code>tiberius</code>, <code>tiberius_weight</code></td>
+<td>Tiberius <code>on</code> or <code>off</code>, and its weight in EVidenceModeler: <code>1</code>, <code>2</code>, <code>3</code>, or <code>-</code></td>
+</tr>
+<tr>
+<td><code>seed</code></td>
+<td>EVidenceModeler's seed: <code>0</code>, <code>1</code>, <code>2</code>, <code>none</code>, or <code>-</code></td>
+</tr>
+<tr>
+<td><code>made_by</code></td>
+<td><code>full FunFlux run</code>, <code>full FunFlux run (a second or third one)</code>, <code>AUGUSTUS rerun in a copy of the default run</code>, <code>AUGUSTUS trained again in a copy of the default run</code>, <code>EVidenceModeler rerun</code>, <code>the gene finder's own predictions in the run</code>, or <code>the reference's own proteins</code></td>
+</tr>
+<tr>
+<td><code>used_for</code></td>
+<td><code>decision</code>, <code>noise</code>, <code>check of the copy-based runs</code>, <code>Tiberius weight test</code>, or <code>reported only</code></td>
+</tr>
+<tr>
+<td><code>reference_genes</code> to <code>exact_CDS_F1</code></td>
+<td>the scores outside the BUSCO training genes: reference and FunFlux genes scored, reference genes matched, sensitivity, precision, gene F1 and exact-CDS F1</td>
+</tr>
+<tr>
+<td><code>reference_genes_all</code> to <code>exact_CDS_F1_all</code></td>
+<td>the same counts and scores on all genes</td>
+</tr>
+<tr>
+<td><code>exon_F1_all</code>, <code>intron_chain_F1_all</code>, <code>locus_F1_all</code></td>
+<td>gffcompare's own F1 at the exon, intron-chain and locus levels, on all genes</td>
+</tr>
+<tr>
+<td><code>busco_complete_percent</code></td>
+<td>BUSCO completeness with <code>ascomycota_odb12</code>, for seed 0 only</td>
+</tr>
+</tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden="">
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"></path></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.instant", "navigation.tracking", "navigation.sections", "navigation.top", "navigation.indexes", "toc.follow", "search.suggest", "search.highlight", "content.code.copy", "content.action.edit"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+    
+  
+<script id="init-glightbox">const lightbox = GLightbox({"touchNavigation": true, "loop": false, "zoomable": true, "draggable": true, "openEffect": "zoom", "closeEffect": "zoom", "slideEffect": "slide"});
+document$.subscribe(()=>{ lightbox.reload(); });
+</script></body></html>
